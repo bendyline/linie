@@ -1,0 +1,12 @@
+# Decision records
+
+One file for each decision that would be costly to reverse. Copy the shape of an existing record: context,
+decision, alternatives considered, consequences. To change a decision, add a new record and mark the old
+one as superseded.
+
+| Number | Decision |
+| --- | --- |
+| [0001](0001-toolchain-and-architecture.md) | Gezel's toolchain, DocBlocks' architecture |
+| [0002](0002-content-store.md) | The content store is its own package on `node:sqlite` |
+| [0003](0003-models-get-read-only-tools.md) | Models get only Linie's read-only tools |
+| [0004](0004-ai-cannot-clear-findings.md) | AI cannot clear a deterministic finding |

@@ -1,0 +1,36 @@
+{
+  "name": "@bendyline/linie-cli",
+  "version": "0.0.0",
+  "description": "Command line for the Linie security scanner.",
+  "license": "MIT",
+  "author": "Bendyline",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/bendyline/linie.git",
+    "directory": "packages/cli"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "bin": {
+    "linie": "./dist/bin.js"
+  },
+  "exports": {
+    ".": {
+      "@bendyline/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": ["dist", "!dist/**/*.map", "!dist/**/*.tsbuildinfo"],
+  "dependencies": {
+    "@bendyline/linie-engine": "workspace:*",
+    "commander": "13.1.0"
+  }
+}

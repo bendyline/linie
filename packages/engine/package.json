@@ -1,0 +1,48 @@
+{
+  "name": "@bendyline/linie-engine",
+  "version": "0.0.0",
+  "description": "Linie scan engine: ingestion, analyzers, AI review and reports.",
+  "license": "MIT",
+  "author": "Bendyline",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/bendyline/linie.git",
+    "directory": "packages/engine"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "exports": {
+    ".": {
+      "@bendyline/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./analyzers": {
+      "@bendyline/source": "./src/analyzers/index.ts",
+      "types": "./dist/analyzers/index.d.ts",
+      "import": "./dist/analyzers/index.js"
+    },
+    "./ai": {
+      "@bendyline/source": "./src/ai/index.ts",
+      "types": "./dist/ai/index.d.ts",
+      "import": "./dist/ai/index.js"
+    },
+    "./report": {
+      "@bendyline/source": "./src/report/index.ts",
+      "types": "./dist/report/index.d.ts",
+      "import": "./dist/report/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": ["dist", "!dist/**/*.map", "!dist/**/*.tsbuildinfo"],
+  "dependencies": {
+    "@bendyline/linie": "workspace:*",
+    "@bendyline/linie-store": "workspace:*"
+  }
+}

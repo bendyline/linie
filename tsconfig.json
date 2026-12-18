@@ -1,0 +1,15 @@
+{
+  "files": [],
+  "references": [
+    { "path": "packages/core" },
+    { "path": "packages/store" },
+    { "path": "packages/engine" },
+    { "path": "packages/cli" },
+    { "path": "packages/react" },
+    { "path": "packages/bench" },
+    { "path": "packages/desktop/tsconfig.main.json" },
+    { "path": "packages/desktop/tsconfig.preload.json" },
+    { "path": "packages/desktop/tsconfig.renderer.json" },
+    { "path": "tsconfig.tests.json" }
+  ]
+}

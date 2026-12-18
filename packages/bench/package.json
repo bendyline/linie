@@ -1,0 +1,27 @@
+{
+  "name": "@bendyline/linie-bench",
+  "version": "0.0.0",
+  "description": "Secbench: the security review benchmark for Linie and the models it uses.",
+  "license": "MIT",
+  "author": "Bendyline",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/bendyline/linie.git",
+    "directory": "packages/bench"
+  },
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "exports": {
+    ".": {
+      "@bendyline/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "dependencies": {
+    "@bendyline/linie": "workspace:*"
+  }
+}

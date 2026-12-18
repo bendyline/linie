@@ -1,0 +1,26 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "jsx": "react-jsx",
+    "types": ["node"],
+    "tsBuildInfoFile": "./node_modules/.cache/tsconfig.tests.tsbuildinfo"
+  },
+  "include": [
+    "vitest.config.ts",
+    "packages/*/src/**/*.test.ts",
+    "packages/*/src/**/*.test.tsx",
+    "packages/desktop/*.config.ts",
+    "packages/desktop/e2e/**/*.ts"
+  ],
+  "references": [
+    { "path": "packages/core" },
+    { "path": "packages/store" },
+    { "path": "packages/engine" },
+    { "path": "packages/cli" },
+    { "path": "packages/react" },
+    { "path": "packages/bench" },
+    { "path": "packages/desktop/tsconfig.main.json" }
+  ]
+}

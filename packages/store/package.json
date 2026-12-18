@@ -1,0 +1,32 @@
+{
+  "name": "@bendyline/linie-store",
+  "version": "0.0.0",
+  "description": "Content store that tracks files, trees and scan results over time.",
+  "license": "MIT",
+  "author": "Bendyline",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/bendyline/linie.git",
+    "directory": "packages/store"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "exports": {
+    ".": {
+      "@bendyline/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": ["dist", "!dist/**/*.map", "!dist/**/*.tsbuildinfo"],
+  "dependencies": {
+    "@bendyline/linie": "workspace:*"
+  }
+}

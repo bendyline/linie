@@ -1,0 +1,56 @@
+# Security model
+
+Linie opens hostile files, runs third-party scanners on them and shows them to AI models. This page says what must
+stay true, how it is enforced, and what is not covered.
+
+## Who we defend against
+
+- **The author of a scanned file**, who wants to run code, hide a finding, or use Linie's output to attack the next tool.
+- **A compromised scanner or dependency.** In March 2026 attackers took over releases of the Trivy scanner and used
+  them to steal credentials.
+- **A hijacked model**, following instructions it read in a file.
+
+## Rules
+
+| # | Rule | Enforced by | From |
+| --- | --- | --- | --- |
+| 1 | Models get no network and no file access | Only Linie's read-only tools exist for them ([0003](decisions/0003-models-get-read-only-tools.md)) | M4 |
+| 2 | Only the app downloads, and it records each request | One download module; `egress.log` | M5 |
+| 3 | Scanned content is never executed | No package manager or `git` runs in a scanned folder; Linie unpacks archives itself | M1 |
+| 4 | Scanners and extractors run in an OS sandbox | No network, read-only input, one output folder; without a sandbox they do not run | M5 |
+| 5 | Configuration inside a scanned folder is never obeyed | Scanners run with config discovery off; the files are reported as findings | M2 |
+| 6 | AI cannot clear a deterministic finding | Findings are merged by rule; evidence is compared with the file ([0004](decisions/0004-ai-cannot-clear-findings.md)) | M4 |
+| 7 | Every file is accounted for | Scans record reviewed, skipped with a reason, or failed; reports show the counts | M2 |
+| 8 | Linie writes only its own data and requested exports | Writes go through the store and the exporter | M1 |
+
+Rule 3 covers `git` because settings inside a repository can make git run commands. Linie will read git data with its
+own code.
+
+## Reports are input too
+
+A report quotes hostile code, and people will hand it to AI agents that can edit files. So:
+
+- Quoted content is always marked as quoted data.
+- Hand-off reports are structured, with a separate field for each quotation.
+- Secret values are redacted. A report shows where a secret is, not what it is.
+
+## Websites
+
+- Linie sends only GET requests and follows only links it finds on the site.
+- It asks for paths the site does not link to, such as `/admin.php` or `/.env`, only after you prove you own the site
+  with a DNS record or a file. Asking for them is reconnaissance, and even a GET can have side effects.
+
+## Our own supply chain
+
+- Dependencies are pinned to exact versions and wait seven days after release.
+- An install fails if a package lost its provenance, comes from outside the registry, or wants to run an unapproved
+  install script. Exceptions are listed, with reasons, in `pnpm-workspace.yaml`.
+- CI actions are pinned by commit. CI has read-only access, no secrets and no shared cache.
+
+## Not covered
+
+- **The inference engine is not sandboxed.** A bug in a model parser could be exploited by a malicious model file.
+  [G-3](gezel-workstream.md) addresses this.
+- **Linux has no filesystem sandbox for scanners yet.** They stay off there until [G-1](gezel-workstream.md) lands.
+- **A clean report is not proof of safety.** It means these checks, at these versions, found nothing in the files listed.
+- **Other programs running as you** can read Linie's data directory.

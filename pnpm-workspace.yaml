@@ -1,0 +1,29 @@
+packages:
+  - "packages/*"
+
+# Every direct dependency is pinned to an exact version.
+saveExact: true
+
+# Hold new releases for seven days (pnpm counts minutes). Most malicious
+# releases are found and pulled well inside that window. Exceptions name one
+# exact version and say why; never exempt a whole package.
+minimumReleaseAge: 10080
+
+# Refuse a version whose publisher trust dropped compared with earlier releases
+# (for example, provenance that disappeared), and transitive dependencies that
+# come from git or a bare URL.
+trustPolicy: no-downgrade
+trustPolicyExclude:
+  # Published by hand by its usual maintainer in December 2024, between releases
+  # that carry provenance. No install script, no advisory. Needed by tsup.
+  - "chokidar@4.0.3"
+blockExoticSubdeps: true
+
+# Install scripts run only for packages marked true. An unlisted one fails the install.
+strictDepBuilds: true
+allowBuilds:
+  "@biomejs/biome": true
+  # Has no install script today. It fetches its binary on first use and checks it
+  # against the checksums in the package.
+  "electron": false
+  "esbuild": true

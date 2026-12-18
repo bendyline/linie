@@ -1,0 +1,39 @@
+{
+  "name": "linie-monorepo",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Local-first security scanner that tracks code over time and reports what needs defending.",
+  "license": "MIT",
+  "author": "Bendyline",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/bendyline/linie.git"
+  },
+  "type": "module",
+  "packageManager": "pnpm@11.15.1",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "scripts": {
+    "all": "pnpm typecheck && pnpm lint && pnpm test && pnpm build && pnpm test:desktop",
+    "typecheck": "tsc -b",
+    "lint": "biome check . && node scripts/check-boundaries.mjs",
+    "format": "biome check --write .",
+    "test": "vitest run",
+    "build": "tsc -b && pnpm --filter linie-desktop run bundle",
+    "test:desktop": "pnpm --filter linie-desktop run test:e2e",
+    "dev": "pnpm --filter linie-desktop run dev",
+    "link:gezel": "node scripts/gezel-link.mjs link",
+    "unlink:gezel": "node scripts/gezel-link.mjs unlink",
+    "link:squisq": "node scripts/squisq-link.mjs link",
+    "unlink:squisq": "node scripts/squisq-link.mjs unlink"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "1.9.4",
+    "@commitlint/cli": "19.8.1",
+    "@commitlint/config-conventional": "19.8.1",
+    "@types/node": "24.13.3",
+    "typescript": "6.0.3",
+    "vitest": "4.1.10"
+  }
+}
