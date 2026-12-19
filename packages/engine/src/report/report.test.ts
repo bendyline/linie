@@ -1,4 +1,4 @@
-import type { Assessment, Finding, ScanResult } from '@bendyline/linie';
+import { type Assessment, type Finding, REPORT_SECTIONS, type ScanResult } from '@bendyline/linie';
 import { parseMarkdown } from '@bendyline/squisq/markdown';
 import { describe, expect, it } from 'vitest';
 import { exportReport, scanReport } from './index.ts';
@@ -109,6 +109,12 @@ function hostileAssessment(): Assessment {
     ],
     findings: [],
     failedSteps: [],
+    report: REPORT_SECTIONS.map((name) => ({
+      name,
+      text: all,
+      cites: HOSTILE.map((text, index) => ({ path: text, line: index + 1, code: text })),
+    })),
+    research: { turns: 2, calls: 9, read: HOSTILE },
   };
 }
 

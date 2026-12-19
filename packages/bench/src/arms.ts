@@ -1,5 +1,11 @@
 import { LinieError } from '@bendyline/linie';
-import { type Strategy, type StrategyChanges, StrategySchema } from '@bendyline/linie-engine/ai';
+import {
+  OPTIONAL_TOOLS,
+  type OptionalTool,
+  type Strategy,
+  type StrategyChanges,
+  StrategySchema,
+} from '@bendyline/linie-engine/ai';
 
 /** One way to review. A benchmark compares arms that differ in a single thing. */
 export interface Arm {
@@ -16,6 +22,11 @@ export const PRODUCT = 'product';
 function arm(id: string, label: string, changes: StrategyChanges = {}, assess = true): Arm {
   return { id, label, strategy: StrategySchema.parse(changes), assess };
 }
+
+/** Threats looked into with tools, without some of them. */
+const toolsWithout = (...left: OptionalTool[]): StrategyChanges => ({
+  project: { investigate: 'tools', tools: OPTIONAL_TOOLS.filter((tool) => !left.includes(tool)) },
+});
 
 export const ARMS: readonly Arm[] = [
   arm(PRODUCT, 'What people get'),
@@ -92,6 +103,23 @@ export const ARMS: readonly Arm[] = [
   }),
   arm('thinking', 'Models that can think before they answer do so', { thinking: 'model-default' }),
   arm('thinking-judge', 'The same, only when they check a claim', { thinking: 'second-look' }),
+  arm('tools', 'Threats are looked into with Linie’s tools, and the model writes a report', {
+    project: { investigate: 'tools' },
+  }),
+  arm('tools-directly', 'The same, with threats listed without describing the project first', {
+    project: { steps: [], investigate: 'tools' },
+  }),
+  arm('tools-core', 'Threats are looked into with only grep, read_lines and file_info', {
+    project: { investigate: 'tools', tools: ['grep', 'read_lines', 'file_info'] },
+  }),
+  arm('tools-no-notes', 'As `tools`, without notes', toolsWithout('note')),
+  arm('tools-no-findings', 'As `tools`, without list_findings', toolsWithout('list_findings')),
+  arm(
+    'tools-no-reference',
+    'As `tools`, without the security reference',
+    toolsWithout('search_reference', 'read_reference'),
+  ),
+  arm('tools-no-report', 'As `tools`, without a report', toolsWithout('write_report')),
 ];
 
 export function findArm(id: string): Arm {

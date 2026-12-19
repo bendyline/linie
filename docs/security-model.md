@@ -14,7 +14,7 @@ stay true, how it is enforced, and what is not covered.
 
 | # | Rule | Enforced by | From |
 | --- | --- | --- | --- |
-| 1 | Models get no network and no file access | They get no tools at all: Linie puts text in the question. If they ever get tools, only Linie's read-only ones ([0003](decisions/0003-models-get-read-only-tools.md)) | M4 |
+| 1 | Models get no network and no file access | Most steps give them no tools: Linie puts text in the question. A strategy that investigates with tools gives them only Linie's, which read the store and take no URL, path on disk or command; Gezel runs the loop and adds none of its own ([0003](decisions/0003-models-get-read-only-tools.md), [0010](decisions/0010-research-turns-run-by-gezel.md)) | M4 |
 | 2 | Only the app downloads, and it records each request | One download module. Package checks use two fixed servers; an update of the security reference comes from GitHub and must be [signed](security-reference.md#updating-it); a website check uses the site you named and the public servers its pages load code from; `egress.log` | M7 |
 | 3 | Scanned content is never executed | No package manager or `git` runs in a scanned folder; Linie unpacks archives itself, in memory | M1 |
 | 4 | Scanners and extractors run in an OS sandbox | No network, read-only input, one output folder; without a sandbox they do not run | M5 |

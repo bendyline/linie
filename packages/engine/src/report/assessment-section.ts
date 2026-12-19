@@ -1,4 +1,4 @@
-import type { Assessment } from '@bendyline/linie';
+import type { Assessment, ReportSectionName } from '@bendyline/linie';
 import type { MarkdownBlockNode } from '@bendyline/squisq/markdown';
 import { heading, list, paragraph, quoted, table } from './document.ts';
 
@@ -8,12 +8,21 @@ const OUTCOMES: Record<Assessment['threats'][number]['outcome'], string> = {
   'could not be checked': 'Could not be checked',
 };
 
+const SECTION_TITLES: Record<ReportSectionName, string> = {
+  summary: 'In short',
+  architecture: 'How it is built',
+  'trust-boundaries': 'Where outside data goes',
+  findings: 'What the problems mean together',
+  'next-steps': 'What to look at next',
+};
+
 /**
  * What a model made of the project as a whole. Every word in it is the
  * model's, so it is quoted like text from a file.
  */
 export function assessmentSection(assessment: Assessment, root: string): MarkdownBlockNode[] {
   const { overview, dataFlows, access, threats, basis, model, failedSteps } = assessment;
+  const { report, research } = assessment;
   return [
     heading(2, 'The project as a whole'),
     paragraph(
@@ -75,6 +84,38 @@ export function assessmentSection(assessment: Assessment, root: string): Markdow
               quoted(threat.scenario),
             ]),
           ),
+        ]
+      : []),
+    ...(report.length > 0
+      ? [
+          heading(3, 'The model’s report'),
+          paragraph(
+            'The model wrote this after it looked around the project with Linie’s read-only tools.',
+            ...(research
+              ? [
+                  ` It made ${research.calls.toLocaleString('en-US')} calls in ${research.turns.toLocaleString('en-US')} turns, and read ${research.read.length.toLocaleString('en-US')} files.`,
+                ]
+              : []),
+            ' Linie found each line it cites in the file.',
+          ),
+          ...report.flatMap((section) => [
+            heading(4, SECTION_TITLES[section.name]),
+            ...section.text
+              .split(/\n\s*\n/)
+              .filter((part) => part.trim())
+              .map((part) => paragraph(quoted(part))),
+            ...(section.cites.length > 0
+              ? [
+                  list(
+                    section.cites.map((cite) => [
+                      quoted(`${cite.path}:${cite.line}`),
+                      ' ',
+                      quoted(cite.code),
+                    ]),
+                  ),
+                ]
+              : []),
+          ]),
         ]
       : []),
   ];

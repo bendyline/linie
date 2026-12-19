@@ -124,7 +124,7 @@ describe('linie', () => {
 
   it('says what a scan took to ask, which is nothing without a model', async () => {
     const { usage } = JSON.parse(await linie('scan', project, '--json'));
-    expect(usage).toEqual({ questions: 0, promptTokens: 0, answerTokens: 0, seconds: 0 });
+    expect(usage).toEqual({ questions: 0, turns: 0, promptTokens: 0, answerTokens: 0, seconds: 0 });
   });
 
   it.each([

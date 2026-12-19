@@ -60,6 +60,21 @@ describe('a strategy', () => {
     expect(assessmentVersion(project)).not.toBe(assessmentVersion(DEFAULT_STRATEGY));
   });
 
+  it('can look into threats with tools, and only with Linie’s own', () => {
+    const tools = strategy({ project: { investigate: 'tools' } });
+    expect(tools.project).toMatchObject({ toolCalls: 32 });
+    expect(tools.project.tools).toContain('write_report');
+    expect(assessmentVersion(tools)).not.toBe(assessmentVersion(DEFAULT_STRATEGY));
+    expect(DEFAULT_STRATEGY.project.investigate).toBe('questions');
+    for (const project of [
+      { tools: ['read_file'] },
+      { tools: ['web_fetch'] },
+      { toolCalls: 500 },
+    ]) {
+      expect(StrategySchema.safeParse({ project }).success).toBe(false);
+    }
+  });
+
   it('keeps stored answers when a setting is added that nobody changed', () => {
     const before = versionOf(['question'], { size: 1 }, { size: 1 });
     expect(versionOf(['question'], { size: 1, extra: 'no' }, { size: 1, extra: 'no' })).toBe(

@@ -31,7 +31,8 @@ import { OTHER_SERVERS } from './site/crawl.ts';
 
 const BUILT_IN = 'built-in';
 export const FILE_REVIEW = 'ai-file-review';
-const ASSESSMENT = 'ai-assessment';
+/** The analyzer of the findings that an assessment adds. */
+export const ASSESSMENT = 'ai-assessment';
 
 /** Where the built-in checks' result for a file is stored. */
 export function builtInKey(file: Pick<SnapshotFile, 'path' | 'hash'>) {

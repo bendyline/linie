@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { ScanResult } from '@bendyline/linie';
 import { Engine } from '@bendyline/linie-engine';
-import type { AiPort, Reference } from '@bendyline/linie-engine/ai';
+import type { AiPort, KeptTurns, Reference } from '@bendyline/linie-engine/ai';
 import type { Arm } from './arms.ts';
 import type { Files } from './fixtures.ts';
 
@@ -14,6 +14,8 @@ export interface ReviewOptions {
   arm: Arm;
   assess: boolean;
   reference: Reference | null;
+  /** Where turns with tools are kept, to share them between arms and runs. */
+  turns?: KeptTurns | undefined;
 }
 
 export interface Reviewed extends ScanResult {
@@ -25,7 +27,7 @@ export interface Reviewed extends ScanResult {
 
 /** Review files as the product does, in a data folder that nothing else has touched. */
 export async function reviewProject(files: Files, options: ReviewOptions): Promise<Reviewed> {
-  const { ai, model, seed, arm, assess, reference } = options;
+  const { ai, model, seed, arm, assess, reference, turns } = options;
   const { strategy } = arm;
   const scratch = mkdtempSync(join(tmpdir(), 'liniebench-'));
   const folder = join(scratch, 'project');
@@ -33,7 +35,7 @@ export async function reviewProject(files: Files, options: ReviewOptions): Promi
     mkdirSync(dirname(join(folder, path)), { recursive: true });
     writeFileSync(join(folder, path), text);
   }
-  const engine = new Engine({ home: join(scratch, 'home'), ai, seed, reference });
+  const engine = new Engine({ home: join(scratch, 'home'), ai, seed, reference, turns });
   try {
     engine.addFolder(folder);
     await engine.scan('project', { profile: 'comprehensive', model, strategy });

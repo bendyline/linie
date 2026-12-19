@@ -1,5 +1,11 @@
 import { hash } from 'node:crypto';
-import { type Assessment, type FileFinding, type Severity, severityRank } from '@bendyline/linie';
+import {
+  type Assessment,
+  type FileFinding,
+  LinieError,
+  type Severity,
+  severityRank,
+} from '@bendyline/linie';
 import { z } from 'zod';
 import { type Asker, SYSTEM, ask, fence, numberLines } from './ask.ts';
 import {
@@ -23,6 +29,14 @@ import {
 } from './material.ts';
 import type { AiPort } from './port.ts';
 import type { Reference } from './reference.ts';
+import type { ResearchProject } from './research/project.ts';
+import {
+  Desk,
+  type KeptTurns,
+  investigateWithTools,
+  researchVersionParts,
+  writeReport,
+} from './research/turns.ts';
 import { type AssessStep, DEFAULT_STRATEGY, type Strategy, versionOf } from './strategy.ts';
 
 /**
@@ -47,11 +61,20 @@ export interface AssessOptions {
   reference?: Reference | null | undefined;
   /** For answers that can be repeated. Only the benchmark sets it. */
   seed?: number | undefined;
+  /** What the tools read, for a strategy that investigates with them. */
+  research?: { project: ResearchProject; keep: KeptTurns } | undefined;
 }
 
 type Steps = Pick<
   Assessment,
-  'overview' | 'dataFlows' | 'access' | 'threats' | 'findings' | 'failedSteps'
+  | 'overview'
+  | 'dataFlows'
+  | 'access'
+  | 'threats'
+  | 'findings'
+  | 'failedSteps'
+  | 'report'
+  | 'research'
 >;
 
 const Paths = z.array(z.string()).max(6).describe('Paths exactly as listed.');
@@ -177,6 +200,7 @@ export function assessmentVersion(strategy: Strategy, reference: Reference | nul
       ),
       ...(strategy.project.checkAssumptions ? [ASSUMPTION_TASK] : []),
       ...(strategy.project.bundleChars > 0 ? [BUNDLE_TASK, z.toJSONSchema(BundleSchema)] : []),
+      ...(strategy.project.investigate === 'tools' ? researchVersionParts() : []),
       ...optionalParts({ strategy, reference }),
     ],
     projectSettings(strategy),
@@ -191,6 +215,20 @@ export async function assessProject(
   const { ai, model, signal, seed, strategy, reference } = options;
   const { steps, materialChars, maxThreats, checkAssumptions } = strategy.project;
   const asker: Asker = { ai, model, signal, seed, strategy, reference };
+  const withTools = strategy.project.investigate === 'tools';
+  if (withTools && !options.research) {
+    throw new LinieError('This strategy investigates with tools, which need the project to read.');
+  }
+  const research =
+    withTools && options.research
+      ? {
+          asker,
+          desk: new Desk(options.research.project),
+          keep: options.research.keep,
+          remember: options.remember,
+        }
+      : undefined;
+  const reports = research !== undefined && strategy.project.tools.includes('write_report');
   const takes = (name: AssessStep) => steps.includes(name);
   const known = new Map(material.files.map((file) => [file.path, file]));
   const real = (paths: readonly string[]) => [...new Set(paths)].filter((path) => known.has(path));
@@ -312,7 +350,7 @@ export async function assessProject(
       .slice(0, maxThreats),
     ...(checkAssumptions ? assumptions(material.files, graph).slice(0, maxThreats) : []),
   ];
-  total += candidates.length + bundles.length;
+  total += candidates.length + bundles.length + (reports ? 1 : 0);
 
   const findings: Steps['findings'] = [];
   const addAll = (more: Steps['findings']) => {
@@ -339,13 +377,34 @@ export async function assessProject(
 
   const judged: Steps['threats'] = [];
   for (const threat of candidates) {
-    const result = await investigate(material, known, threat, asker, options, step);
+    signal?.throwIfAborted();
+    const result = research
+      ? await investigateWithTools(research, threat, overview.summary)
+      : await investigate(material, known, threat, asker, options, step);
     addAll(result.findings);
     const { task: _task, ...shown } = threat;
     judged.push({ ...shown, outcome: result.outcome });
     finish();
   }
-  return { overview, dataFlows, access, threats: judged, findings, failedSteps };
+
+  let report: Steps['report'] = [];
+  if (research && reports) {
+    signal?.throwIfAborted();
+    report = await writeReport(research, { overview, threats: judged, findings });
+    if (report.length === 0) failedSteps.push('report');
+    finish();
+  }
+  const desk = research?.desk;
+  return {
+    overview,
+    dataFlows,
+    access,
+    threats: judged,
+    findings,
+    failedSteps,
+    report,
+    research: desk ? { turns: desk.turns, calls: desk.calls, read: [...desk.read] } : null,
+  };
 }
 
 interface Threat {

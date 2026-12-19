@@ -190,7 +190,8 @@ export function packageLines(packages: readonly PackageHealth[]): string[] {
 
 /** An assessment in short. The report has all of it. */
 export function assessmentLines(assessment: Assessment, name: string): string[] {
-  const { overview, threats, findings, basis, failedSteps } = assessment;
+  const { overview, threats, findings, basis, failedSteps, report, research } = assessment;
+  const summary = report.find((section) => section.name === 'summary');
   return [
     printable(overview.summary),
     '',
@@ -206,6 +207,12 @@ export function assessmentLines(assessment: Assessment, name: string): string[] 
     ),
     '',
     count(findings.length, 'problem confirmed in the code', 'problems confirmed in the code'),
+    ...(research
+      ? [
+          `The model used tools: ${count(research.calls, 'call')} in ${count(research.turns, 'turn')}, ${count(research.read.length, 'file')} read`,
+        ]
+      : []),
+    ...(summary ? ['', 'The model’s report, in short:', printable(summary.text)] : []),
     `See everything with: linie report ${JSON.stringify(name)}`,
   ];
 }
