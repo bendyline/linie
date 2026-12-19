@@ -73,4 +73,4 @@ We do not accept pull requests. Suggestions are welcome as issues, ideally writt
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). Fonts, security articles and packages by others have their own terms, listed in [NOTICE.md](NOTICE.md).

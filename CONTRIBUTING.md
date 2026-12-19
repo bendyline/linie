@@ -47,3 +47,5 @@ prompts, examples, and other content, for any purpose, without restriction, attr
 obligation to use or implement it.
 
 Do not submit confidential information or material that you do not have the right to share under these terms.
+
+All participation is subject to the [Code of Conduct](CODE_OF_CONDUCT.md).
