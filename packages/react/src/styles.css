@@ -1,3 +1,5 @@
+@import "@bendyline/gezel-app-kit/react/styles.css";
+
 /* One variable font, so one file has every weight. */
 @font-face {
   font-family: "Hanken Grotesk";
@@ -269,6 +271,8 @@ pre {
 }
 
 .linie-bottom {
+  display: grid;
+  gap: 0.5rem;
   margin-top: auto;
 }
 
@@ -283,6 +287,58 @@ pre {
   min-width: 0;
   padding: 1.25rem 1.5rem;
   overflow-y: auto;
+}
+
+/* The viewer from Gezel's app kit, in Linie's colors. It goes to the edges of the page. */
+.linie-catalog {
+  --gk-text-muted: var(--linie-quiet);
+  --gk-border: var(--linie-line);
+  --gk-radius: var(--linie-radius);
+  --gk-danger: var(--linie-failed);
+  --gk-accent: var(--linie-accent);
+  --gk-surface-hover: var(--linie-panel);
+  --gk-surface-selected: var(--linie-chosen);
+  flex: 1;
+  min-height: 0;
+  margin: -1.25rem -1.5rem;
+}
+
+/* Long addresses and names of functions break rather than make the page scroll sideways. */
+.linie-markdown {
+  overflow-wrap: anywhere;
+}
+
+/* But a column stays wide enough for most words. */
+.linie-markdown :is(th, td) {
+  min-width: 7rem;
+}
+
+.linie-markdown a,
+.linie-app .linie-link {
+  color: var(--linie-accent);
+}
+
+/* A button that reads like a link, because it leads somewhere in the middle of a text. */
+.linie-app .linie-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  text-decoration: underline;
+}
+
+.linie-catalog h1 + p {
+  margin: 0.25rem 0;
+}
+
+.linie-update {
+  display: grid;
+  gap: 0.5rem;
+  justify-items: start;
+}
+
+/* Lines of text that are easy to follow. */
+.linie-catalog .linie-markdown {
+  max-width: 44rem;
 }
 
 .linie-start {
@@ -768,15 +824,14 @@ ul.linie-pane,
 }
 
 .linie-detail pre,
-.linie-report pre {
+.linie-markdown pre {
   padding: 0.75rem;
   border-radius: var(--linie-radius);
   background: var(--linie-panel);
   white-space: pre-wrap;
 }
 
-.linie-detail dl,
-.linie-trust {
+.linie-detail dl {
   display: grid;
   grid-template-columns: max-content 1fr;
   gap: 0.25rem 1rem;
@@ -785,20 +840,6 @@ ul.linie-pane,
 .linie-dialog h3 {
   margin: 1.25rem 0 0.5rem;
   font-size: 1.05rem;
-}
-
-.linie-help h3:first-child,
-.linie-dialog .linie-trust {
-  margin-top: 0;
-}
-
-.linie-dialog .linie-trust {
-  grid-template-columns: 8rem 1fr;
-}
-
-.linie-trust {
-  gap: 0.75rem 1.5rem;
-  max-width: 45rem;
 }
 
 dt {
@@ -854,12 +895,12 @@ dd {
   color: var(--linie-quiet);
 }
 
-.linie-report table {
+.linie-markdown table {
   border-collapse: collapse;
 }
 
-.linie-report th,
-.linie-report td {
+.linie-markdown th,
+.linie-markdown td {
   padding: 0.3rem 0.6rem;
   border: 1px solid var(--linie-line);
   text-align: left;

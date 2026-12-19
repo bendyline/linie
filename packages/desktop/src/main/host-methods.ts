@@ -88,6 +88,13 @@ export function registerHostMethods(engine: EngineClient): void {
     downloadModel: (modelId) => engine.call('downloadModel', modelId),
     getNetworkLog: () => engine.call('getNetworkLog'),
     search: (text) => engine.call('search', text),
+    getCatalogTopics: (catalog) => engine.call('getCatalogTopics', catalog),
+    getCatalogPage: (catalog, request) => engine.call('getCatalogPage', catalog, request),
+    getCatalogArticle: (catalog, id) => engine.call('getCatalogArticle', catalog, id),
+    searchCatalog: (catalog, text) => engine.call('searchCatalog', catalog, text),
+    getReference: () => engine.call('getReference'),
+    findReferenceUpdate: () => engine.call('findReferenceUpdate'),
+    updateReference: () => engine.call('updateReference'),
   };
 
   for (const [method, channel] of Object.entries(HOST_CHANNELS) as [HostMethod, string][]) {

@@ -38,8 +38,11 @@ const ProjectSchema = z.strictObject({
 export const StrategySchema = z.strictObject({
   /** Whether a model that can think before it answers may do so. Slow. */
   thinking: z.enum(['off', 'model-default']).default('off'),
-  /** Room for the answer of a second look. One that is cut off confirms nothing, right or not. */
-  secondLookTokens: z.int().min(100).max(8_000).default(400),
+  /**
+   * Room for the answer of a second look. One that is cut off confirms nothing, right or not. At
+   * 400, answers about several files were.
+   */
+  secondLookTokens: z.int().min(100).max(8_000).default(1_200),
   review: ReviewSchema.prefault({}),
   project: ProjectSchema.prefault({}),
 });

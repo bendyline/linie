@@ -14,6 +14,9 @@ pnpm liniebench local --models <id> --arms product,first-look --label second-loo
 are kept, so running a label again asks only what is new and scores the rest again. Use a new label after a model or its
 engine changes.
 
+`--parallel 3` runs three cases at once. That is much faster on a computer with room for it, but the minutes then include
+waiting, so compare them only within one run.
+
 ## Cases
 
 | Task | Family | Weight | What counts |
@@ -64,7 +67,7 @@ version, so two strategies never mix. An arm is a named strategy to compare, lis
 | `threats-directly` | Lists threats without describing the project first |
 | `overview-only` | Leaves out data flows and access control |
 | `first-look` | Believes a concern without a second look |
-| `longer-second-look` | Gives the second look three times as much room to answer |
+| `short-second-look` | Gives the second look a third of the room to answer |
 | `larger-parts` | Shows twice as much code in one question |
 | `links` | Says which files import each other, and shows the neighbors of a threat's files |
 | `contracts` | Notes what each file relies on others to have checked, and what it passes on unchecked |
@@ -97,7 +100,7 @@ One project, `share-link`, with the same model. A single case proves nothing, bu
 - **The second look runs out of room in questions about several files.** Three of its answers were cut off at 400 tokens, and
   a cut-off answer confirms nothing. With 1,200 tokens none were, three threats that "could not be checked" were settled, and
   a second, more serious finding was confirmed. The fixed version stayed clean. In a scan of real code, one of nine concerns
-  that were set aside had no usable answer either.
+  that were set aside had no usable answer either. So 1,200 is now the default.
 - The notes about what a file relies on are uneven. Some only repeat the question.
 
 ## For the harness
@@ -110,7 +113,7 @@ One project, `share-link`, with the same model. A single case proves nothing, bu
 
 ## Next
 
-1. Run `assumptions`, `only-assumptions` and `longer-second-look` on all projects in `dev`, with a small and a large model.
+1. Run `assumptions` and `only-assumptions` on all projects in `dev`, with a small and a large model.
 2. More arms: bundles of related files, and the security reference at the second look.
 3. Grow `test`, and write the private sets.
 4. The Architecture and Reports families.

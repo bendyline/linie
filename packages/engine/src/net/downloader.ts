@@ -1,12 +1,21 @@
 import { appendFileSync, mkdirSync, readFileSync, renameSync, statSync } from 'node:fs';
+import { open } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { LinieError, type NetworkRequest } from '@bendyline/linie';
 import { PUBLIC, type Reach, SITE, THIS_COMPUTER, leadsToThisComputer } from './addresses.ts';
 import { type PageAnswer, getPage } from './get-page.ts';
 
-/** Servers Linie asks about packages. Gezel downloads models on its own. */
-const ALLOWED_HOSTS = new Set(['registry.npmjs.org', 'api.osv.dev']);
+/**
+ * Servers Linie asks about packages, and about updates of the security
+ * reference. Gezel downloads models on its own.
+ */
+const ALLOWED_HOSTS = new Set(['registry.npmjs.org', 'api.osv.dev', 'api.github.com']);
+/** Where GitHub keeps the files of a release. */
+const GITHUB_STORAGE = new Set([
+  'release-assets.githubusercontent.com',
+  'objects.githubusercontent.com',
+]);
 
 const ATTEMPTS = 3;
 const TIMEOUT_MS = 60_000;
@@ -19,6 +28,11 @@ export interface DownloadOptions {
   why: string;
   maxBytes: number;
   signal?: AbortSignal | undefined;
+}
+
+export interface FileOptions extends DownloadOptions {
+  /** How many bytes there are so far. */
+  onProgress?(bytes: number): void;
 }
 
 export type { PageAnswer };
@@ -41,8 +55,8 @@ export class HttpError extends LinieError {
 
 /**
  * Every network request of Linie goes through here, so that each one is
- * limited and written to `egress.log`. Package checks use two fixed servers. A
- * website check visits the site the user named. Only there can scanned content
+ * limited and written to `egress.log`. Package checks use two fixed servers, and
+ * an update of the security reference comes from GitHub. A website check visits the site the user named. Only there can scanned content
  * name another server, and only through `getPart`, which is stricter.
  */
 export class Downloader {
@@ -72,6 +86,76 @@ export class Downloader {
       headers: { 'content-type': 'application/json' },
     };
     return JSON.parse((await this.#request(url, request, options)).toString('utf8'));
+  }
+
+  /**
+   * Save a file of a release on GitHub. It answers with the address where it
+   * keeps the file, and only its own storage will do. A large file takes a
+   * while, so only a pause in it is too long, not the whole.
+   */
+  async getFile(url: string, path: string, options: FileOptions): Promise<void> {
+    if (!url.startsWith('https://github.com/')) throw new Error(`Linie may not connect to ${url}`);
+    const stalled = new AbortController();
+    const timer = setTimeout(() => stalled.abort(new LinieError('No answer')), TIMEOUT_MS);
+    const signal = AbortSignal.any([stalled.signal, ...(options.signal ? [options.signal] : [])]);
+    try {
+      const storage = await this.#findFile(url, options.why, signal);
+      await this.#saveFile(storage, path, { ...options, signal }, () => timer.refresh());
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async #findFile(url: string, why: string, signal: AbortSignal): Promise<URL> {
+    const entry = { method: 'GET', url, why, bytes: 0 };
+    let status: number;
+    let location: string | null;
+    try {
+      const answer = await this.#fetch(url, { redirect: 'manual', signal });
+      await answer.body?.cancel();
+      status = answer.status;
+      location = answer.headers.get('location');
+    } catch (error) {
+      this.note({ ...entry, result: (error as Error).message });
+      throw error;
+    }
+    this.note({ ...entry, result: String(status) });
+    if (status !== 302 || location === null) throw new HttpError(url, status);
+    const storage = new URL(location, url);
+    if (storage.protocol !== 'https:' || !GITHUB_STORAGE.has(storage.host)) {
+      throw new LinieError(`GitHub keeps this file at ${storage.host}, which Linie does not use`);
+    }
+    return storage;
+  }
+
+  async #saveFile(
+    from: URL,
+    path: string,
+    options: FileOptions,
+    onChunk: () => void,
+  ): Promise<void> {
+    // Without what follows the question mark, which is a pass for this one file.
+    const url = `${from.origin}${from.pathname}`;
+    const entry = { method: 'GET', url, why: options.why };
+    let bytes = 0;
+    const file = await open(path, 'w', 0o600);
+    try {
+      const answer = await this.#fetch(from, { redirect: 'error', signal: options.signal ?? null });
+      if (!answer.ok) throw new HttpError(url, answer.status);
+      for await (const chunk of answer.body ?? []) {
+        onChunk();
+        bytes += chunk.length;
+        if (bytes > options.maxBytes) throw new TooLargeError(url);
+        await file.writeFile(chunk);
+        options.onProgress?.(bytes);
+      }
+      this.note({ ...entry, result: String(answer.status), bytes });
+    } catch (error) {
+      this.note({ ...entry, result: (error as Error).message, bytes });
+      throw error;
+    } finally {
+      await file.close();
+    }
   }
 
   /**

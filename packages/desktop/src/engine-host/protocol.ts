@@ -1,5 +1,11 @@
 import type {
   AiModel,
+  CatalogArticle,
+  CatalogHit,
+  CatalogId,
+  CatalogPage,
+  CatalogPageRequest,
+  CatalogTopic,
   Corpus,
   CorpusSummary,
   Decision,
@@ -8,6 +14,8 @@ import type {
   FileSummary,
   HostEvent,
   NetworkRequest,
+  ReferenceState,
+  ReferenceUpdate,
   SavedReportFormat,
   ScanProfile,
   ScanResult,
@@ -43,6 +51,13 @@ export interface EngineMethods {
   downloadModel(modelId: string): Promise<void>;
   getNetworkLog(): NetworkRequest[];
   search(text: string): SearchResults;
+  getCatalogTopics(catalog: CatalogId): CatalogTopic[];
+  getCatalogPage(catalog: CatalogId, request: CatalogPageRequest): CatalogPage;
+  getCatalogArticle(catalog: CatalogId, articleId: string): CatalogArticle | null;
+  searchCatalog(catalog: CatalogId, text: string): CatalogHit[];
+  getReference(): ReferenceState;
+  findReferenceUpdate(): Promise<ReferenceUpdate | null>;
+  updateReference(): Promise<void>;
   setOnBattery(onBattery: boolean): void;
 }
 

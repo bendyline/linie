@@ -15,8 +15,9 @@ const USAGE = `Liniebench measures how well models, and ways to use them, review
   check [--set <set>]
       Check every case: the key fits the files, and a flaw has a fixed version.
 
-  local --models <id,...> [--arms <id,...>] [--trials <n>] [--label <name>]
+  local --models <id,...> [--arms <id,...>] [--trials <n>] [--parallel <n>] [--label <name>]
       Compare arms on models that Linie has, or on one behind --endpoint. No judge.
+      Several cases at once are faster, but then the minutes include waiting.
 
   describe [--set <set>]
       Print what can be run, as JSON, for a harness.
@@ -42,6 +43,7 @@ const OPTIONS = {
   arms: { type: 'string' },
   trial: { type: 'string' },
   trials: { type: 'string' },
+  parallel: { type: 'string' },
   seed: { type: 'string' },
   label: { type: 'string' },
   'out-dir': { type: 'string' },
@@ -67,7 +69,11 @@ function required(name: 'endpoint' | 'model' | 'models' | 'out-dir'): string {
   return value;
 }
 
-function count(name: 'trial' | 'trials' | 'seed', otherwise: number, least = 0): number {
+function count(
+  name: 'trial' | 'trials' | 'parallel' | 'seed',
+  otherwise: number,
+  least = 0,
+): number {
   const text = values[name];
   if (text === undefined) return otherwise;
   const value = Number(text);
@@ -137,13 +143,17 @@ const COMMANDS: Record<string, () => Promise<void> | void> = {
     const endpoint = values.endpoint ? { url: values.endpoint, model, token } : null;
     // Otherwise the models come from Linie's own data folder. The projects never do.
     const own = endpoint ? null : new Engine();
+    const note = (line: string) => console.error(line);
     try {
       const report = await runLocal({
         ai: endpoint ? createEndpointPort(endpoint) : (own as Engine).ai,
+        // Through the engine, which records a download in the network log.
+        prepare: async (id) =>
+          own?.prepareModel(id, { onProgress: ({ message }) => note(message) }),
         contextWindow: endpoint && (await contextWindow(endpoint)),
-        ...{ models, arms, cases, fixtures, trials },
+        ...{ models, arms, cases, fixtures, trials, note },
+        parallel: count('parallel', 1, 1),
         folder: join(RUNS, (values.label ?? 'latest').replaceAll(/[^\w.-]+/g, '_')),
-        note: (line) => console.error(line),
       });
       console.log(report);
     } finally {

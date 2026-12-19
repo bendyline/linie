@@ -8,6 +8,10 @@ saveExact: true
 # releases are found and pulled well inside that window. Exceptions name one
 # exact version and say why; never exempt a whole package.
 minimumReleaseAge: 10080
+minimumReleaseAgeExclude:
+  # Our own, published with provenance on 2026-12-18. Remove this when Linie
+  # moves to the first release that has the catalog viewer.
+  - "@bendyline/gezel-app-kit@1.0.0"
 
 # Refuse a version whose publisher trust dropped compared with earlier releases
 # (for example, provenance that disappeared), and transitive dependencies that

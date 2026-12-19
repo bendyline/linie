@@ -87,8 +87,8 @@ describe('a strategy', () => {
 
   it('can give the second look more room', async () => {
     const ai = fake();
-    await reviewFile(ai, { ...FILE, strategy: strategy({ secondLookTokens: 1200 }) });
-    expect(ai.requests.map((request) => request.maxTokens)).toEqual([2000, 1200]);
+    await reviewFile(ai, { ...FILE, strategy: strategy({ secondLookTokens: 3000 }) });
+    expect(ai.requests.map((request) => request.maxTokens)).toEqual([2000, 3000]);
   });
 
   it('leaves room to think, when a model may', async () => {

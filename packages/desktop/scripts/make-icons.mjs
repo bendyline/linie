@@ -10,22 +10,22 @@ const STONE = '#f3efe4';
 /**
  * In whole pixels, so that every edge is sharp: the stone beside a tower's
  * notch, the notch, the space between letters, a side of the gate, its opening,
- * the height of the gate, and how much lower the towers are. Windows asks for
- * 20, 24 and 28 on screens at 125, 150 and 175%. Larger icons are the last one,
- * enlarged.
+ * the height of the gate, and how much lower the towers are. The opening starts
+ * as low as the notches end. Windows asks for 20, 24 and 28 on screens at 125,
+ * 150 and 175%. Larger icons are the last one, enlarged.
  *
  * There is no water as in the wordmark. It would push the letters up, out of
  * line with text next to the icon.
  */
 const MEASURES = {
   16: [1, 1, 1, 2, 2, 10, 1],
-  20: [1, 2, 1, 2, 2, 12, 1],
-  24: [1, 2, 2, 3, 2, 14, 1],
+  20: [1, 2, 1, 2, 2, 12, 2],
+  24: [1, 2, 2, 3, 2, 14, 2],
   28: [2, 2, 2, 3, 2, 16, 2],
-  32: [2, 2, 2, 4, 2, 18, 2],
-  40: [3, 2, 2, 5, 2, 22, 2],
-  48: [3, 3, 3, 6, 4, 26, 3],
-  64: [4, 4, 4, 8, 4, 36, 4],
+  32: [2, 2, 2, 4, 2, 18, 3],
+  40: [3, 2, 2, 5, 2, 22, 3],
+  48: [3, 3, 3, 6, 4, 26, 4],
+  64: [4, 4, 4, 8, 4, 36, 6],
 };
 
 /** The stone, as rectangles: x, y, width and height. */
@@ -50,7 +50,7 @@ function shapes(size) {
       [x + stone + notch, roof, stone, tall],
     ]),
     [middle, top, side, height],
-    [middle + side, top, opening, side],
+    [middle + side, top, opening, step + notch],
     [middle + side + opening, top, side, height],
   ];
 }

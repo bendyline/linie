@@ -4,6 +4,12 @@ import { chatRequest, readChatReply } from './chat.ts';
 import type { AiPort } from './port.ts';
 
 type Embedding = typeof import('@bendyline/gezel-app-sdk/host');
+/**
+ * Enough for every question Linie asks. Gezel would otherwise make room for
+ * one very long conversation, and then questions wait for each other.
+ */
+const WINDOW_TOKENS = 32_768;
+
 type Connection = Awaited<ReturnType<Embedding['connectDesktopEmbedding']>>;
 
 /**
@@ -81,6 +87,7 @@ export function createGezelPort(linieHome: string): AiPort {
 async function start(home: string): Promise<Connection> {
   // Gezel reads this once, when it loads. Its progress notes would fill the terminal.
   process.env.GEZEL_LOG_LEVEL ??= 'silent';
+  process.env.GEZEL_LLAMA_NUM_CTX ??= String(WINDOW_TOKENS);
   // Loaded only when AI is used, because it is large.
   const { connectDesktopEmbedding } = await import('@bendyline/gezel-app-sdk/host');
   return connectDesktopEmbedding(

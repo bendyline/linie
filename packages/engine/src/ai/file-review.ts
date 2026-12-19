@@ -36,12 +36,12 @@ const ContractsAnswerSchema = z.object({
   assumes: z
     .string()
     .describe(
-      'What this code relies on its callers or on other files to have checked already, such as "name is a plain file name". Name the function and the argument. "none" if it relies on nothing.',
+      'What has to be true of the values that callers hand to this code, or it is unsafe. Write "function(argument): condition" for each, such as "save(name): name has no path in it". Only conditions that this code does not check itself. "none" if there are none.',
     ),
   passesOn: z
     .string()
     .describe(
-      'Data from outside that this code hands to other files without checking it, and to which function. "none" if there is none.',
+      'Data that a user, a client or a stored record decides, and that this code hands to a function of another file without checking it. Write "data -> function" for each, such as "query.file -> readFile". "none" if there is none.',
     ),
   concerns,
 });

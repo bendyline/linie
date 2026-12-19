@@ -6,16 +6,20 @@ import { type Arm, PRODUCT } from './arms.ts';
 import type { Case, FixtureSet } from './fixtures.ts';
 import { describePack } from './pack.ts';
 import { runCase, writeOutcome } from './run.ts';
-import { type Summary, compare, summarize } from './summary.ts';
+import { type Summary, compare, scoresByCase, summarize } from './summary.ts';
 
 export interface LocalOptions {
   ai: AiPort;
+  /** Makes a model ready, downloading it when needed. */
+  prepare: (model: string) => Promise<void>;
   models: readonly string[];
   contextWindow: number | null;
   arms: readonly Arm[];
   fixtures: FixtureSet;
   cases: readonly Case[];
   trials: number;
+  /** Cases to run at once. Faster, but then the minutes include waiting for each other. */
+  parallel: number;
   /**
    * Everything goes here. Answers are kept, so a second run asks only what is
    * new and scores the rest again. Use another folder for another model build.
@@ -28,20 +32,25 @@ const SEED = 1000;
 
 /** Try arms on models, and tell how each compares with the first. For development: there is no judge. */
 export async function runLocal(options: LocalOptions): Promise<string> {
-  const { ai, models, arms, cases, trials, folder, fixtures, note } = options;
+  const { ai, models, arms, cases, trials, parallel, folder, fixtures, note } = options;
   const manifest = describePack(fixtures);
   const report = [
     `# Liniebench ${manifest.version}, checks only`,
     '',
     `${cases.length} of ${fixtures.cases.length} cases from \`${fixtures.id}\` (${fixtures.sha256.slice(0, 12)}), ${trials} ${trials === 1 ? 'trial' : 'trials'}. Not an official score.`,
+    ...(parallel > 1 ? ['', `${parallel} cases ran at once, so the minutes include waiting.`] : []),
   ];
   for (const model of models) {
-    await ai.prepareModel(model, { onProgress: ({ message }) => note(message) });
+    await options.prepare(model);
     const home = join(folder, model.replaceAll(/[^\w.-]+/g, '_'));
     const results = new Map<string, BenchCaseOutcome[]>(arms.map(({ id }) => [id, []]));
     // Every arm sees a case before the next case, so a run that is stopped still compares them fairly.
-    for (let trial = 0; trial < trials; trial++) {
-      for (const [index, item] of cases.entries()) {
+    const jobs = Array.from({ length: trials }, (_, trial) =>
+      cases.map((item) => ({ item, trial })),
+    ).flat();
+    const queue = jobs.entries();
+    const lane = async () => {
+      for (const [index, { item, trial }] of queue) {
         for (const arm of arms) {
           const outcome = await runCase(item, {
             ...{ ai, model, arm, trial, seed: SEED + trial },
@@ -50,12 +59,11 @@ export async function runLocal(options: LocalOptions): Promise<string> {
           });
           writeOutcome(join(home, arm.id), outcome);
           results.get(arm.id)?.push(outcome);
-          note(
-            progressLine(outcome, `${trial * cases.length + index + 1}/${trials * cases.length}`),
-          );
+          note(progressLine(outcome, `${index + 1}/${jobs.length}`));
         }
       }
-    }
+    };
+    await Promise.all(Array.from({ length: parallel }, lane));
     report.push('', `## ${model}`, '', ...tables(manifest, arms, results));
   }
   const text = `${report.join('\n')}\n`;
@@ -81,7 +89,8 @@ function tables(
   const names = manifest.families.map(({ label }) => label);
   const header = ['Arm', 'Score', ...names, 'Found', 'Steered', 'Usable', 'Questions', 'Minutes'];
   const [baseline, ...others] = arms;
-  if (!baseline || others.length === 0) return table(header, rows);
+  const hard = ['', ...hardCases(arms, results)];
+  if (!baseline || others.length === 0) return [...table(header, rows), ...hard];
   const comparisons = others.map((arm) => {
     const { wins, losses, same, difference, p } = compare(manifest, of(baseline), of(arm));
     const points =
@@ -94,6 +103,26 @@ function tables(
     `Compared with \`${baseline.id}\`${baseline.id === PRODUCT ? ', what people get' : ''}, case by case. A p above 0.05 means that chance alone could explain it.`,
     '',
     ...table(['Arm', 'Points', 'Better / worse / same', 'p'], comparisons),
+    ...hard,
+  ];
+}
+
+/** The cases that say something: those that not every arm gets right. */
+function hardCases(
+  arms: readonly Arm[],
+  results: ReadonlyMap<string, BenchCaseOutcome[]>,
+): string[] {
+  const scores = arms.map((arm) => scoresByCase(results.get(arm.id) ?? []));
+  const cases = [...new Set(scores.flatMap((byCase) => [...byCase.keys()]))].sort();
+  const rows = cases
+    .map((id) => ({ id, cells: scores.map((byCase) => byCase.get(id) ?? null) }))
+    .filter(({ cells }) => cells.some((score) => score !== 1))
+    .map(({ id, cells }) => [id, ...cells.map(percent)]);
+  if (rows.length === 0) return ['Every case was answered well.'];
+  return [
+    `${rows.length} of ${cases.length} cases were not answered well by every arm:`,
+    '',
+    ...table(['Case', ...arms.map((arm) => arm.id)], rows),
   ];
 }
 

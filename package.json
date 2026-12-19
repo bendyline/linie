@@ -21,6 +21,7 @@
     "format": "biome check --write .",
     "test": "vitest run",
     "build": "tsc -b && pnpm --filter linie-desktop run bundle",
+    "build:help": "node ../gezel/packages/cli/dist/bin/gezel.js knowledge build packages/desktop/help --out packages/desktop/help/help.gezk",
     "test:desktop": "pnpm --filter linie-desktop run test:e2e",
     "liniebench": "pnpm --silent --filter @bendyline/linie-bench run liniebench",
     "dev": "pnpm --filter linie-desktop run dev",

@@ -2,7 +2,8 @@
 //
 // Only links inside node_modules change, never a manifest or the lockfile, so
 // a link cannot end up in a commit. A linked package finds its own dependencies
-// in the sibling, so linking what Linie itself declares is enough.
+// in the sibling, so linking what Linie itself declares is enough. Name folders
+// of the sibling's `packages` to link only those.
 import {
   existsSync,
   lstatSync,
@@ -16,11 +17,11 @@ import {
   unlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 
 const SIBLINGS = ['gezel', 'squisq'];
 const root = resolve(import.meta.dirname, '..');
-const [mode, sibling] = process.argv.slice(2);
+const [mode, sibling, ...only] = process.argv.slice(2);
 
 const readJson = (path) => JSON.parse(readFileSync(path, 'utf8'));
 
@@ -74,7 +75,10 @@ const savedFile = (name) => join(root, 'node_modules', '.linie-links', `${name}.
 const readSaved = (name) => (existsSync(savedFile(name)) ? readJson(savedFile(name)) : {});
 
 function link(name) {
-  const places = findPlaces(resolve(root, '..', name));
+  const places = findPlaces(resolve(root, '..', name)).filter(
+    ({ target }) => only.length === 0 || only.includes(basename(target)),
+  );
+  if (places.length === 0) throw new Error(`Linie uses no such package: ${only.join(', ')}`);
   for (const { target } of places) {
     if (!existsSync(join(target, 'dist'))) {
       throw new Error(`Not built: ${target}\nBuild ${name} first, then run this again.`);
@@ -125,7 +129,9 @@ function report(name) {
 try {
   if (mode === 'status') SIBLINGS.forEach(report);
   else if (!SIBLINGS.includes(sibling) || (mode !== 'link' && mode !== 'unlink')) {
-    throw new Error(`Usage: sibling-link.mjs status | (link | unlink) (${SIBLINGS.join(' | ')})`);
+    throw new Error(
+      `Usage: sibling-link.mjs status | (link | unlink) (${SIBLINGS.join(' | ')}) [folder...]`,
+    );
   } else if (mode === 'link') link(sibling);
   else unlink(sibling);
 } catch (error) {

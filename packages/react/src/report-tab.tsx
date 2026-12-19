@@ -1,7 +1,6 @@
 import type { LinieHost, SavedReportFormat, ScanResult } from '@bendyline/linie';
-import { MarkdownRenderer } from '@bendyline/squisq-react/markdown';
-import { parseMarkdown } from '@bendyline/squisq/markdown';
 import { useEffect, useState } from 'react';
+import { Markdown } from './markdown.tsx';
 
 const FORMATS: readonly [SavedReportFormat, string][] = [
   ['html', 'Web page'],
@@ -19,11 +18,11 @@ export interface ReportTabProps {
 }
 
 export function ReportTab({ host, result, attempt }: ReportTabProps) {
-  const [report, setReport] = useState<ReturnType<typeof parseMarkdown> | null>(null);
+  const [report, setReport] = useState<string | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
 
   useEffect(() => {
-    void attempt(async () => setReport(parseMarkdown(await host.getReport(result.corpus.id))));
+    void attempt(async () => setReport(await host.getReport(result.corpus.id)));
   }, [host, result, attempt]);
 
   const save = (format: SavedReportFormat) =>
@@ -40,15 +39,7 @@ export function ReportTab({ host, result, attempt }: ReportTabProps) {
         ))}
       </p>
       {saved && <output>Saved to {saved}</output>}
-      {report && (
-        <MarkdownRenderer
-          className="linie-report"
-          nodes={report.children}
-          // Linie's reports contain no HTML or links. If any appear, show them as text.
-          htmlPolicy="strip"
-          linkSchemes={[]}
-        />
-      )}
+      {report !== null && <Markdown text={report} />}
     </section>
   );
 }

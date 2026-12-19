@@ -33,7 +33,7 @@ app.listen(80);
   });
   try {
     const page = await app.firstWindow();
-    await page.getByRole('button', { name: 'Settings and help…' }).click();
+    await page.getByRole('button', { name: 'Settings…' }).click();
     await page.getByRole('tab', { name: 'AI' }).click();
     const inUse = page.getByRole('button', { name: 'Stop using' });
     const use = page.getByRole('button', { name: 'Use', exact: true });

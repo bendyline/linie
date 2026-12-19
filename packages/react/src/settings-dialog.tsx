@@ -1,14 +1,13 @@
 import type { AppInfo, LinieHost } from '@bendyline/linie';
 import { type KeyboardEvent, useId, useState } from 'react';
-import { AccessHelp } from './access-help.tsx';
 import { AiSettings } from './ai-settings.tsx';
 import { Dialog } from './dialog.tsx';
 import { ErrorMessage } from './error-message.tsx';
 import { GeneralSettings } from './general-settings.tsx';
-import { Help } from './help.tsx';
+import { NetworkLog } from './network-log.tsx';
 import type { SettingsControl } from './use-settings.ts';
 
-const TABS = ['General', 'AI', 'Help', 'What Linie can access'] as const;
+const TABS = ['General', 'AI', 'Network'] as const;
 export type SettingsTab = (typeof TABS)[number];
 
 export interface SettingsDialogProps {
@@ -19,7 +18,7 @@ export interface SettingsDialogProps {
   onClose(): void;
 }
 
-/** Settings, and help next to them. Every change counts at once, so there is nothing to save. */
+/** Every change counts at once, so there is nothing to save. */
 export function SettingsDialog({ host, appInfo, control, firstTab, onClose }: SettingsDialogProps) {
   const [tab, setTab] = useState(firstTab);
   const id = useId();
@@ -34,13 +33,8 @@ export function SettingsDialog({ host, appInfo, control, firstTab, onClose }: Se
   };
 
   return (
-    <Dialog
-      title="Settings and help"
-      className="linie-settings"
-      closeLabel="Done"
-      onClose={onClose}
-    >
-      <div role="tablist" aria-label="Settings and help" className="linie-tabs">
+    <Dialog title="Settings" className="linie-settings" closeLabel="Done" onClose={onClose}>
+      <div role="tablist" aria-label="Settings" className="linie-tabs">
         {TABS.map((name) => (
           <button
             key={name}
@@ -64,8 +58,7 @@ export function SettingsDialog({ host, appInfo, control, firstTab, onClose }: Se
         {settings && tab === 'AI' && (
           <AiSettings host={host} settings={settings} control={control} />
         )}
-        {tab === 'Help' && <Help />}
-        {tab === 'What Linie can access' && <AccessHelp host={host} />}
+        {tab === 'Network' && <NetworkLog host={host} />}
       </div>
       {problem && <ErrorMessage text={problem} />}
     </Dialog>

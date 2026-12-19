@@ -18,6 +18,7 @@ import {
   readAddress,
 } from '@bendyline/linie-engine';
 import { exportReport } from '@bendyline/linie-engine/report';
+import { Catalogs } from './catalogs.ts';
 import type { EngineMessage, EngineMethods, EngineRequest } from './protocol.ts';
 
 // Runs the engine in its own process, so that scanning never freezes a window
@@ -25,6 +26,7 @@ import type { EngineMessage, EngineMethods, EngineRequest } from './protocol.ts'
 
 const linieVersion = process.argv[2] ?? '0.0.0';
 const engine = new Engine();
+const catalogs = new Catalogs(engine.home, engine.downloader);
 const running = new Map<string, RunningScan>();
 
 interface RunningScan {
@@ -231,6 +233,13 @@ const methods: EngineMethods = {
   downloadModel,
   getNetworkLog: () => engine.downloader.history(200),
   search: (text) => engine.search(text),
+  getCatalogTopics: (catalog) => catalogs.open(catalog).topics(),
+  getCatalogPage: (catalog, request) => catalogs.open(catalog).page(request),
+  getCatalogArticle: (catalog, articleId) => catalogs.open(catalog).article(articleId),
+  searchCatalog: (catalog, text) => catalogs.open(catalog).search(text),
+  getReference: () => catalogs.reference(),
+  findReferenceUpdate: () => catalogs.findUpdate(),
+  updateReference: () => catalogs.update(emit),
   setOnBattery: (value) => {
     onBattery = value;
     keepSchedule();

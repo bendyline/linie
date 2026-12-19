@@ -28,6 +28,7 @@
   },
   "files": ["dist", "src/styles.css", "src/fonts", "!dist/**/*.map", "!dist/**/*.tsbuildinfo"],
   "dependencies": {
+    "@bendyline/gezel-app-kit": "1.0.0",
     "@bendyline/linie": "workspace:*",
     "@bendyline/squisq": "2.14.10",
     "@bendyline/squisq-editor-react": "2.14.10",

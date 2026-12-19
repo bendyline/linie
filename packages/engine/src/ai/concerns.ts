@@ -7,6 +7,7 @@ const CATEGORIES = {
   'command-injection': 'CWE-78',
   'code-injection': 'CWE-94',
   'sql-injection': 'CWE-89',
+  'template-injection': 'CWE-1336',
   'cross-site-scripting': 'CWE-79',
   'path-traversal': 'CWE-22',
   'server-side-request-forgery': 'CWE-918',

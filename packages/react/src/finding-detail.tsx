@@ -5,8 +5,9 @@ import {
   isFromModel,
   printable,
 } from '@bendyline/linie';
-import { useId, useState } from 'react';
+import { useContext, useId, useState } from 'react';
 import { PLACE_NAMES } from './text.ts';
+import { OpenReference } from './use-reference.ts';
 
 export function SeverityMark({ severity }: { severity: Severity }) {
   return <span className={`linie-severity linie-${severity}`}>{severity}</span>;
@@ -21,6 +22,7 @@ export interface FindingDetailProps {
 export function FindingDetail({ finding, onDecide }: FindingDetailProps) {
   const [note, setNote] = useState('');
   const noteId = useId();
+  const openReference = useContext(OpenReference);
   const decide = (state: Decision['state']) => onDecide(finding.fingerprint, { state, note });
 
   return (
@@ -48,7 +50,24 @@ export function FindingDetail({ finding, onDecide }: FindingDetailProps) {
         <dt>Rule</dt>
         <dd>
           {finding.rule}
-          {finding.cwe && ` (${finding.cwe})`}
+          {finding.cwe && (
+            <>
+              {' ('}
+              {openReference ? (
+                <button
+                  type="button"
+                  className="linie-link"
+                  title="Read about this kind of weakness"
+                  onClick={() => openReference(finding.cwe?.toLowerCase() ?? '')}
+                >
+                  {finding.cwe}
+                </button>
+              ) : (
+                finding.cwe
+              )}
+              {')'}
+            </>
+          )}
         </dd>
         <dt>Where</dt>
         <dd>{PLACE_NAMES[finding.place]}</dd>

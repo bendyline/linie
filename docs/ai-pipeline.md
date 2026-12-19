@@ -81,7 +81,7 @@ Linie checks every quotation against the file before accepting a finding. See
 ## Not built yet
 
 - Search by meaning, with embeddings kept for each piece of text.
-- Security knowledge (CWE, OWASP) from Bendyline's computer security catalog.
+- Security knowledge (CWE, OWASP) for models, from the [security reference](security-reference.md) that people already have.
 
 ## Which models
 

@@ -1,4 +1,14 @@
 import type { AppInfo } from './app-info.ts';
+import type {
+  CatalogArticle,
+  CatalogHit,
+  CatalogId,
+  CatalogPage,
+  CatalogPageRequest,
+  CatalogTopic,
+  ReferenceState,
+  ReferenceUpdate,
+} from './catalog.ts';
 import type { Corpus, FileChange } from './corpus.ts';
 import type { FileDetails, FileSummary } from './file.ts';
 import type { Severity, Triage } from './finding.ts';
@@ -32,6 +42,13 @@ export const HOST_CHANNELS = {
   downloadModel: 'model:download',
   getNetworkLog: 'network:log',
   search: 'search:find',
+  getCatalogTopics: 'catalog:topics',
+  getCatalogPage: 'catalog:page',
+  getCatalogArticle: 'catalog:article',
+  searchCatalog: 'catalog:search',
+  getReference: 'reference:get',
+  findReferenceUpdate: 'reference:find-update',
+  updateReference: 'reference:update',
 } as const;
 
 /** Sent by the app to the UI, never the other way. */
@@ -92,7 +109,9 @@ export type HostEvent =
   | { type: 'changed'; corpusId: string; error: string | null }
   | { type: 'model'; modelId: string; progress: ModelProgress }
   /** A download ended. When it worked, the model is now the chosen one. */
-  | { type: 'model-done'; modelId: string; error: string | null };
+  | { type: 'model-done'; modelId: string; error: string | null }
+  | { type: 'reference'; progress: ModelProgress }
+  | { type: 'reference-done'; error: string | null };
 
 /**
  * Everything the UI can ask of the app, as `window.linieHost`. The UI never
@@ -141,6 +160,16 @@ export interface LinieHost {
   getNetworkLog(): Promise<NetworkRequest[]>;
   /** Find projects, open findings and files that contain every word of the text. */
   search(text: string): Promise<SearchResults>;
+  getCatalogTopics(catalog: CatalogId): Promise<CatalogTopic[]>;
+  getCatalogPage(catalog: CatalogId, request: CatalogPageRequest): Promise<CatalogPage>;
+  /** Null when the catalog has no such article. */
+  getCatalogArticle(catalog: CatalogId, articleId: string): Promise<CatalogArticle | null>;
+  searchCatalog(catalog: CatalogId, text: string): Promise<CatalogHit[]>;
+  getReference(): Promise<ReferenceState>;
+  /** Ask GitHub for a newer security reference. Null when there is none. */
+  findReferenceUpdate(): Promise<ReferenceUpdate | null>;
+  /** Download the update that was found. Progress arrives as events. */
+  updateReference(): Promise<void>;
   onEvent(listener: (event: HostEvent) => void): () => void;
 }
 

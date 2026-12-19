@@ -5,7 +5,9 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { gzipSync } from 'node:zlib';
+import { extractGezkVerified } from '@bendyline/gezel-knowledge';
 import { type ElectronApplication, type Page, _electron, expect, test } from '@playwright/test';
+import { writeCatalog } from '../../engine/test/catalog-fixture.ts';
 
 const desktopRoot = resolve(import.meta.dirname, '..');
 // Outside Electron, the `electron` package exports the path to its executable.
@@ -34,6 +36,11 @@ test.beforeAll(async () => {
   scratch = await mkdtemp(join(tmpdir(), 'linie-e2e-'));
   project = join(scratch, 'project');
   await mkdir(project);
+  // A small reference that is newer than any a build can have, as if it had been downloaded.
+  const version = '9999.1.1';
+  const archive = join(scratch, 'reference.gezk');
+  await writeCatalog(archive, { version });
+  await extractGezkVerified(archive, join(scratch, 'home/catalogs/security', version));
   app = await _electron.launch({
     executablePath,
     args: [desktopRoot, `--user-data-dir=${join(scratch, 'profile')}`],
@@ -137,16 +144,16 @@ test('explains why a project without a usable lockfile cannot be checked', async
   await expect(page.getByRole('dialog')).toBeHidden();
   const failure = page.getByRole('main').getByRole('alert');
   await expect(failure).toContainText('This lockfile is from npm 6 or older');
-  await page.getByRole('button', { name: 'Settings and help…' }).click();
-  await page.getByRole('tab', { name: 'What Linie can access' }).click();
+  await page.getByRole('button', { name: 'Settings…' }).click();
+  await page.getByRole('tab', { name: 'Network' }).click();
   await expect(page.getByText('None so far.')).toBeVisible();
   await page.getByRole('button', { name: 'Done' }).click();
 });
 
 test('keeps settings, and leads to them when a model is needed', async () => {
-  const dialog = page.getByRole('dialog', { name: 'Settings and help' });
+  const dialog = page.getByRole('dialog', { name: 'Settings' });
   const daily = dialog.getByLabel('Check npm packages and websites again every day');
-  const open = () => page.getByRole('button', { name: 'Settings and help…' }).click();
+  const open = () => page.getByRole('button', { name: 'Settings…' }).click();
   const picture = async (name: string) => {
     const folder = process.env.LINIE_SCREENSHOTS;
     if (folder) await page.screenshot({ path: join(folder, `settings-${name}.png`) });
@@ -163,12 +170,9 @@ test('keeps settings, and leads to them when a model is needed', async () => {
 
   // The tabs follow the arrow keys, like any others.
   await dialog.getByRole('tab', { name: 'General' }).press('ArrowLeft');
-  await expect(dialog.getByRole('tab', { name: 'What Linie can access' })).toBeFocused();
-  await expect(dialog.getByText('Your files', { exact: true })).toBeVisible();
-  await picture('access');
-  await dialog.getByRole('tab', { name: 'Help' }).click();
-  await expect(dialog.getByRole('heading', { name: 'Reading the results' })).toBeVisible();
-  await picture('help');
+  await expect(dialog.getByRole('tab', { name: 'Network' })).toBeFocused();
+  await expect(dialog.getByText('None so far.')).toBeVisible();
+  await picture('network');
   await dialog.getByRole('button', { name: 'Close' }).click();
   await expect(dialog).toBeHidden();
 
@@ -224,7 +228,7 @@ test('keeps settings, and leads to them when a model is needed', async () => {
     );
     await send({ type: 'model-done', modelId: 'm', error: null });
   };
-  const settings = page.getByRole('button', { name: 'Settings and help…' });
+  const settings = page.getByRole('button', { name: 'Settings…' });
   await choose({ model: 'm', modelName: 'Model M (4B)', reviewWhen: 'never' });
   await expect(settings).toContainText('Model: Model M (4B)');
   await picture('model-name');
@@ -236,6 +240,92 @@ test('keeps settings, and leads to them when a model is needed', async () => {
   await page.keyboard.press('Escape');
   await choose({ model: null });
   await expect(settings).not.toContainText('Model');
+});
+
+test('has help that can be read, followed and searched', async () => {
+  const open = page.getByRole('button', { name: 'Help', exact: true });
+  const help = page.getByRole('region', { name: 'Help' });
+  const list = help.getByRole('region', { name: 'Articles' });
+  const article = help.getByRole('region', { name: 'Article', exact: true });
+  const chosen = list.locator('[aria-current="true"]');
+  const title = article.getByRole('heading', { level: 2 }).first();
+  const size = { width: 1200, height: 800 };
+  const picture = async (name: string) => {
+    const folder = process.env.LINIE_SCREENSHOTS;
+    for (const colorScheme of folder ? (['light', 'dark'] as const) : []) {
+      await page.emulateMedia({ colorScheme });
+      await page.screenshot({ path: join(folder as string, `help-${name}-${colorScheme}.png`) });
+    }
+    await page.emulateMedia({ colorScheme: null });
+  };
+  await open.click();
+  await expect(open).toHaveAttribute('aria-current', 'page');
+  await expect(title).toHaveText('What Linie does');
+  await expect(chosen).toContainText('What Linie does');
+  await picture('welcome');
+
+  await article.getByRole('link', { name: 'What Linie can access' }).click();
+  await expect(title).toHaveText('What Linie can access');
+  await expect(chosen).toBeInViewport();
+
+  await help.getByRole('searchbox').fill('false alarm');
+  await list.getByRole('button', { name: /^Dismissing a finding/ }).click();
+  await expect(title).toHaveText('Dismissing a finding');
+  await picture('search');
+
+  // It opens again where it was left.
+  await page.getByRole('button', { name: /^project/ }).click();
+  await expect(help).toBeHidden();
+  await open.click();
+  await expect(title).toHaveText('Dismissing a finding');
+
+  // In a narrow window, one part at a time.
+  const resize = (bounds: { width: number; height: number }) =>
+    app.evaluate(
+      ({ BrowserWindow }, to) =>
+        BrowserWindow.getAllWindows()[0]?.setContentSize(to.width, to.height),
+      bounds,
+    );
+  await resize({ width: 700, height: 600 });
+  await expect(list).toBeHidden();
+  await picture('narrow');
+  await article.getByRole('button', { name: 'Articles' }).click();
+  await expect(article).toBeHidden();
+  await list.getByRole('button', { name: /^Findings from AI/ }).click();
+  await expect(title).toHaveText('Findings from AI');
+  await resize(size);
+  await expect(list).toBeVisible();
+  expect(serverHits).toEqual([]);
+});
+
+test('explains the kind of weakness behind a finding', async () => {
+  const reference = page.getByRole('region', { name: 'Security reference' });
+  const article = reference.getByRole('region', { name: 'Article', exact: true });
+  await page.getByRole('button', { name: 'Security reference' }).click();
+  await expect(reference).toContainText('Version 9999.1.1');
+  await expect(reference).toContainText('2 articles on weaknesses in software');
+  // There is no key to check an update with yet, so Linie must not offer one.
+  await expect(reference.getByRole('button', { name: /update/ })).toBeHidden();
+
+  await page.getByRole('button', { name: /^project/ }).click();
+  const detail = page.getByRole('article', { name: 'Selected finding' });
+  await expect(detail).toContainText('(CWE-506)');
+  await detail.getByRole('button', { name: 'CWE-506' }).click();
+  await expect(article).toContainText('CWE-506: Embedded Malicious Code');
+  // Who wrote it, and where, as the license asks. The address is text.
+  await expect(article).toContainText('Terms of CWE · Copyright MITRE');
+  await expect(article).toContainText('https://cwe.example/cwe-506');
+  await expect(article).toContainText('the source (https://cwe.example/506)');
+  await expect(article.locator('a[href^="http"]')).toHaveCount(0);
+  await article.getByRole('link', { name: 'CWE-95' }).click();
+  await expect(article).toContainText('CWE-95: Eval Injection');
+
+  // Both catalogs remember their own article.
+  await page.getByRole('button', { name: 'Help', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Help' })).toContainText('Findings from AI');
+  await page.getByRole('button', { name: 'Security reference' }).click();
+  await expect(article).toContainText('CWE-95: Eval Injection');
+  expect(serverHits).toEqual([]);
 });
 
 test('shows every file with what is known about it', async () => {

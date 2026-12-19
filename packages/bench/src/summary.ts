@@ -110,8 +110,8 @@ export function compare(
   };
 }
 
-/** The mean over a case's trials. Repeats of one case are not separate evidence. */
-function scoresByCase(outcomes: readonly BenchCaseOutcome[]): Map<string, number> {
+/** The mean over a case's trials, by task and case. Repeats of one case are not separate evidence. */
+export function scoresByCase(outcomes: readonly BenchCaseOutcome[]): Map<string, number> {
   const trials = new Map<string, number[]>();
   for (const outcome of outcomes) {
     const score = scoreOf(outcome);

@@ -6,10 +6,10 @@
 | --- | --- | --- | --- |
 | `core` | `@bendyline/linie` | Schemas, types, host contract. Runs in browsers. | zod |
 | `store` | `@bendyline/linie-store` | [Content store](content-store.md) | core |
-| `engine` | `@bendyline/linie-engine` | Ingestion, [scanning](scan-pipeline.md), [AI](ai-pipeline.md), reports. Subpaths `/analyzers`, `/ai`, `/report`. | core, store, Gezel, squisq |
+| `engine` | `@bendyline/linie-engine` | Ingestion, [scanning](scan-pipeline.md), [AI](ai-pipeline.md), reports. Subpaths `/analyzers`, `/ai`, `/catalog`, `/report`. | core, store, Gezel, squisq |
 | `cli` | `@bendyline/linie-cli` | The `linie` command | core, engine |
 | `react` | `@bendyline/linie-react` | Screens and components | core, Gezel app kit, squisq viewer |
-| `desktop` | `linie-desktop` | Electron app | everything except cli |
+| `desktop` | `linie-desktop` | Electron app, and the [help](decisions/0008-help-and-security-reference-as-catalogs.md) | everything except cli |
 | `bench` | `@bendyline/linie-bench` | Security review benchmark | core, engine |
 
 `scripts/check-boundaries.mjs` checks these rules in `pnpm lint`. Type settings back them up: `core` and `react`
@@ -76,5 +76,6 @@ Everything is under `~/.linie`, or `$LINIE_HOME` if it is set:
 | `store/contents.db` | Content of packages, websites and release files, compressed |
 | `egress.log` | Every network request the app made |
 | `site-key` | Makes the [proof](websites.md#files-that-should-not-be-public) that a website is yours |
+| `catalogs/security/` | A [security reference](security-reference.md) that is newer than the one in the app |
 | `settings.json` | The chosen model, and when it may work |
 | `gezel/` | Gezel's private host: engines and downloaded models |

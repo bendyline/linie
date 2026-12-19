@@ -1,5 +1,6 @@
 export * from './app-info.ts';
 export * from './assessment.ts';
+export * from './catalog.ts';
 export * from './corpus.ts';
 export * from './error.ts';
 export * from './file.ts';

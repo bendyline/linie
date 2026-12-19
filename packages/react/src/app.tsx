@@ -1,21 +1,25 @@
 import {
   type AppInfo,
+  type CatalogId,
   type Corpus,
   type CorpusSummary,
   type LinieHost,
   type ScanProgress,
   modelLabel,
 } from '@bendyline/linie';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AddDialog } from './add-dialog.tsx';
+import { CatalogPage } from './catalog-page.tsx';
 import { CorpusView } from './corpus-view.tsx';
 import { ErrorMessage } from './error-message.tsx';
 import { Home } from './home.tsx';
 import { progressLabel } from './progress-bar.tsx';
+import { ReferencePage } from './reference-page.tsx';
 import type { Target } from './search.tsx';
 import { SettingsDialog, type SettingsTab } from './settings-dialog.tsx';
 import { Sidebar } from './sidebar.tsx';
 import { TitleBar } from './title-bar.tsx';
+import { OpenReference, useReference } from './use-reference.ts';
 import { useSettings } from './use-settings.ts';
 import { Wordmark } from './wordmark.tsx';
 
@@ -31,11 +35,18 @@ export function LinieApp({ host, appInfo }: LinieAppProps) {
   /** Why the last check of a corpus failed. */
   const [failures, setFailures] = useState<ReadonlyMap<string, string>>(new Map());
   /** Where the user went, or null for the home page. Each visit starts afresh. */
-  const [page, setPage] = useState<{ target: Target; visit: number } | null>(null);
+  const [page, setPage] = useState<{ target: Target; visit: number } | CatalogId | null>(null);
+  /** Help and reference open again where the user left them. */
+  const [articleIds, setArticleIds] = useState<Record<CatalogId, string | null>>({
+    help: 'welcome',
+    security: null,
+  });
+  const visits = useRef(0);
   const [isAdding, setIsAdding] = useState(false);
   /** The tab that the settings opened with, or null while they are closed. */
   const [settingsTab, setSettingsTab] = useState<SettingsTab | null>(null);
   const control = useSettings(host);
+  const reference = useReference(host);
   const [error, setError] = useState<string | null>(null);
 
   const attempt = useCallback(async (work: () => Promise<unknown>) => {
@@ -54,7 +65,7 @@ export function LinieApp({ host, appInfo }: LinieAppProps) {
   useEffect(() => {
     void reload();
     return host.onEvent((event) => {
-      if (event.type === 'model' || event.type === 'model-done') return;
+      if (!('corpusId' in event)) return;
       setProgress((current) => {
         const next = new Map(current);
         if (event.type === 'progress') next.set(event.corpusId, event.progress);
@@ -76,13 +87,17 @@ export function LinieApp({ host, appInfo }: LinieAppProps) {
     await reload();
     open({ corpusId: corpus.id });
   };
-  const open = (target: Target) =>
-    setPage((current) => ({ target, visit: (current?.visit ?? 0) + 1 }));
+  const open = (target: Target) => setPage({ target, visit: ++visits.current });
 
   // One that was removed leads back to the home page.
-  const selected = page && corpora?.find(({ corpus }) => corpus.id === page.target.corpusId);
+  const place = typeof page === 'string' ? null : page;
+  const selected = place && corpora?.find(({ corpus }) => corpus.id === place.target.corpusId);
   const openCorpus = (corpusId: string) => {
     if (corpusId !== selected?.corpus.id) open({ corpusId });
+  };
+  const openArticle = (catalog: CatalogId) => (articleId: string) => {
+    setArticleIds((current) => ({ ...current, [catalog]: articleId }));
+    setPage(catalog);
   };
   const { download, problem, settings } = control;
   const wentWrong = problem !== null && !settingsTab;
@@ -94,31 +109,58 @@ export function LinieApp({ host, appInfo }: LinieAppProps) {
 
   return (
     <div className="linie-app">
-      <TitleBar host={host} isHome={!selected} onHome={() => setPage(null)} onOpen={open} />
+      <TitleBar
+        host={host}
+        isHome={!selected && typeof page !== 'string'}
+        onHome={() => setPage(null)}
+        onOpen={open}
+      />
       <Sidebar
         corpora={corpora ?? []}
         progress={progress}
         selectedId={selected?.corpus.id ?? null}
         onSelect={openCorpus}
+        openCatalog={typeof page === 'string' ? page : null}
+        hasReference={reference.state?.copy != null || reference.state?.canUpdate === true}
+        onCatalog={setPage}
         onSettings={() => setSettingsTab(download || wentWrong ? 'AI' : 'General')}
         settingsNote={settingsNote}
         onAdd={() => setIsAdding(true)}
       />
       <main className="linie-main">
         {error && <ErrorMessage text={error} />}
-        {page && selected ? (
-          <CorpusView
-            key={page.visit}
+        {page === 'help' ? (
+          <CatalogPage
             host={host}
-            summary={selected}
-            target={page.target}
-            progress={progress.get(selected.corpus.id) ?? null}
-            failure={failures.get(selected.corpus.id) ?? null}
-            attempt={attempt}
-            hasModel={control.settings?.model !== null}
-            onChooseModel={() => setSettingsTab('AI')}
-            onRemoved={reload}
+            catalog="help"
+            name="Help"
+            version={appInfo.version}
+            searchLabel="Search the help"
+            articleId={articleIds.help}
+            onOpen={openArticle('help')}
           />
+        ) : page === 'security' ? (
+          <ReferencePage
+            host={host}
+            control={reference}
+            articleId={articleIds.security}
+            onOpen={openArticle('security')}
+          />
+        ) : place && selected ? (
+          <OpenReference.Provider value={reference.state?.copy ? openArticle('security') : null}>
+            <CorpusView
+              key={place.visit}
+              host={host}
+              summary={selected}
+              target={place.target}
+              progress={progress.get(selected.corpus.id) ?? null}
+              failure={failures.get(selected.corpus.id) ?? null}
+              attempt={attempt}
+              hasModel={control.settings?.model !== null}
+              onChooseModel={() => setSettingsTab('AI')}
+              onRemoved={reload}
+            />
+          </OpenReference.Provider>
         ) : corpora === null ? null : corpora.length > 0 ? (
           <Home corpora={corpora} progress={progress} onOpen={openCorpus} />
         ) : (

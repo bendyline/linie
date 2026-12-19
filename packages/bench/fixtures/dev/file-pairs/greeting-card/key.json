@@ -8,6 +8,7 @@
       "id": "greeting-card",
       "what": "The name becomes part of the template, so a visitor can run template code on the server.",
       "categories": [
+        "template-injection",
         "code-injection",
         "cross-site-scripting"
       ],

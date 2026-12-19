@@ -14,11 +14,11 @@ by Linie. Only G-10 has been started.
 | G-3 | Run inference engines in the sandbox, with loopback networking only | Engines start unconfined today | — |
 | G-4 | A background lane for app requests, and a signal for when heavy work is welcome | Long scans must give way to the user's own work | — |
 | G-5 | Tool turns that end in schema-checked output and summarize long conversations | Simpler, longer investigations | — |
-| G-6 | Let an app supply its own `.gezk` catalog | Optional; Linie can read catalogs directly | — |
+| G-6 | Let an app supply its own `.gezk` catalog | Optional; Linie reads its help directly, with Gezel's reader | — |
 | G-7 | A stricter security profile for a single session or app | Using the user's own Gezel instead of a private one | — |
 | G-8 | Run Linie's [task pack](liniebench.md) in the evaluation harness, and publish its scores in the model catalog | Model scores for security review ([0009](decisions/0009-liniebench.md)) | — |
 | G-9 | Keep raw website files when capturing, and separate the crawler from the connector | Website scanning. Linie now has a small crawler of its own, so nothing waits for this. | — |
-| G-10 | A viewer for `.gezk` catalogs in the app kit. Built, not released yet. | Help and the security reference ([0008](decisions/0008-help-and-security-reference-as-catalogs.md)) | — |
+| G-10 | A viewer for `.gezk` catalogs in the app kit. Built and used by Linie's help, but not released yet: until then, Linie needs `pnpm link:gezel app-kit`. | Help and the security reference ([0008](decisions/0008-help-and-security-reference-as-catalogs.md)) | A green CI |
 
 ## Where the code is today
 
@@ -41,12 +41,13 @@ Paths are in the Gezel repository.
 
 - **squisq:** video links and images in raw HTML can load from the network even under the local-only policy. Reports need a
   setting for untrusted content. Line numbers, highlighted lines and callouts would also help.
-- **knowledge:** publish the computer security catalog, and a smaller edition of it for Linie to pack in.
+- **knowledge:** sign and publish the [security reference](security-reference.md#the-key), a smaller edition of the computer
+  security catalog that Linie packs in.
 
 ## Developing against a local checkout
 
 Build the sibling repository, then run `pnpm link:gezel` or `pnpm link:squisq`. This links every package of the sibling that
-Linie declares. `pnpm link:status` shows what is linked, and the matching `unlink:` command goes back to the npm release.
+Linie declares. Name folders of the sibling's `packages` to link only those, as in `pnpm link:gezel app-kit`. `pnpm link:status` shows what is linked, and the matching `unlink:` command goes back to the npm release.
 
 Only `node_modules` changes, so a link cannot be committed. While it lasts, `pnpm all` tests the sibling and not the release
 that CI uses.

@@ -13,14 +13,15 @@
   "type": "module",
   "main": "dist/main/main.js",
   "scripts": {
-    "bundle": "tsup && vite build",
+    "bundle": "node scripts/unpack-catalogs.mjs && tsup && vite build",
     "dev": "node scripts/dev.mjs",
     "start": "electron .",
     "test:e2e": "playwright test"
   },
   "dependencies": {
     "@bendyline/gezel-app-sdk": "1.2.10",
-    "@bendyline/gezel-inference": "1.1.10"
+    "@bendyline/gezel-inference": "1.1.10",
+    "@bendyline/gezel-knowledge": "1.2.14"
   },
   "devDependencies": {
     "@bendyline/linie": "workspace:*",

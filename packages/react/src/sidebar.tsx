@@ -1,4 +1,10 @@
-import { type CorpusSummary, SEVERITIES, type ScanProgress, printable } from '@bendyline/linie';
+import {
+  type CatalogId,
+  type CorpusSummary,
+  SEVERITIES,
+  type ScanProgress,
+  printable,
+} from '@bendyline/linie';
 import { amount, progressText } from './text.ts';
 import { Wall, wallFor } from './wall.tsx';
 
@@ -7,6 +13,10 @@ export interface SidebarProps {
   progress: ReadonlyMap<string, ScanProgress>;
   selectedId: string | null;
   onSelect(corpusId: string): void;
+  openCatalog: CatalogId | null;
+  /** There is a security reference, or Linie can get one. */
+  hasReference: boolean;
+  onCatalog(catalog: CatalogId): void;
   onSettings(): void;
   /** The model in use, or what the settings are busy with, such as a download. */
   settingsNote: string | null;
@@ -39,15 +49,28 @@ export function Sidebar(props: SidebarProps) {
       <button type="button" aria-haspopup="dialog" onClick={props.onAdd}>
         Add…
       </button>
-      <button
-        type="button"
-        className="linie-bottom"
-        aria-haspopup="dialog"
-        onClick={props.onSettings}
-      >
-        Settings and help…
-        {props.settingsNote && <small>{props.settingsNote}</small>}
-      </button>
+      <div className="linie-bottom">
+        {props.hasReference && (
+          <button
+            type="button"
+            aria-current={props.openCatalog === 'security' ? 'page' : undefined}
+            onClick={() => props.onCatalog('security')}
+          >
+            Security reference
+          </button>
+        )}
+        <button
+          type="button"
+          aria-current={props.openCatalog === 'help' ? 'page' : undefined}
+          onClick={() => props.onCatalog('help')}
+        >
+          Help
+        </button>
+        <button type="button" aria-haspopup="dialog" onClick={props.onSettings}>
+          Settings…
+          {props.settingsNote && <small>{props.settingsNote}</small>}
+        </button>
+      </div>
     </nav>
   );
 }

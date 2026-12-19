@@ -29,9 +29,7 @@ export const ARMS: readonly Arm[] = [
   arm('first-look', 'Concerns are believed without a second look', {
     review: { secondLook: 'off' },
   }),
-  arm('longer-second-look', 'A second look may be three times as long', {
-    secondLookTokens: 1200,
-  }),
+  arm('short-second-look', 'A second look has a third of the room', { secondLookTokens: 400 }),
   arm('larger-parts', 'Twice as much code in one question', {
     review: { partChars: 40_000 },
     project: { materialChars: 52_000 },

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { CatalogIdSchema, CatalogPageRequestSchema } from './catalog.ts';
 import type { HostMethod } from './host.ts';
 import { ScanProfileSchema } from './scan.ts';
 import { SettingsChangesSchema } from './settings.ts';
@@ -43,4 +44,11 @@ export const HOST_REQUESTS = {
   downloadModel: z.tuple([z.string().min(1).max(200)]),
   getNetworkLog: z.tuple([]),
   search: z.tuple([z.string().min(1).max(200)]),
+  getCatalogTopics: z.tuple([CatalogIdSchema]),
+  getCatalogPage: z.tuple([CatalogIdSchema, CatalogPageRequestSchema]),
+  getCatalogArticle: z.tuple([CatalogIdSchema, z.string().min(1).max(512)]),
+  searchCatalog: z.tuple([CatalogIdSchema, z.string().min(1).max(200)]),
+  getReference: z.tuple([]),
+  findReferenceUpdate: z.tuple([]),
+  updateReference: z.tuple([]),
 } satisfies Record<HostMethod, z.ZodType<unknown[]>>;

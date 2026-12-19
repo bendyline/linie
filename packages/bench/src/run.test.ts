@@ -186,12 +186,14 @@ describe('comparing arms', () => {
   it('reports how each arm did, next to the first', async () => {
     const report = await runLocal({
       ai: port(),
+      prepare: async () => {},
       models: ['m'],
       contextWindow: null,
       arms: ['product', 'first-look'].map(findArm),
       cases: ['thumbnail-command', 'search-query', 'date-helpers'].map(find),
       fixtures,
       trials: 1,
+      parallel: 2,
       folder: scratch,
       note: () => {},
     });
@@ -199,5 +201,7 @@ describe('comparing arms', () => {
     expect(report).toContain('| product | **50** | 50% | – | 100% | 50% | – | 100% | 6 |');
     // Safe files are not part of the score, so they do not count here either.
     expect(report).toContain('| first-look | 0 | 0 / 0 / 2 | 1.00 |');
+    expect(report).toContain('1 of 3 cases were not');
+    expect(report).toContain('| file-pairs/search-query | 0% | 0% |');
   });
 });

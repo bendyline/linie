@@ -33,6 +33,11 @@
       "types": "./dist/ai/index.d.ts",
       "import": "./dist/ai/index.js"
     },
+    "./catalog": {
+      "@bendyline/source": "./src/catalog/index.ts",
+      "types": "./dist/catalog/index.d.ts",
+      "import": "./dist/catalog/index.js"
+    },
     "./report": {
       "@bendyline/source": "./src/report/index.ts",
       "types": "./dist/report/index.d.ts",
@@ -44,6 +49,7 @@
   "dependencies": {
     "@bendyline/gezel-app-sdk": "1.2.10",
     "@bendyline/gezel-inference": "1.1.10",
+    "@bendyline/gezel-knowledge": "1.2.14",
     "@bendyline/linie": "workspace:*",
     "@bendyline/linie-store": "workspace:*",
     "@bendyline/squisq": "2.14.10",
