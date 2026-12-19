@@ -1,0 +1,162 @@
+import type { Corpus, Scan, ScanProfile, ScanProgress } from '@bendyline/linie';
+import {
+  type ContentStore,
+  type ResultKey,
+  type SnapshotFile,
+  WorkerPool,
+  workerUrl,
+} from '@bendyline/linie-store';
+import type { FileAnalysis } from './analyzers/analyze-content.ts';
+import { fileKind } from './analyzers/file-kind.ts';
+import type { AnalyzeRequest } from './analyzers/worker.ts';
+import { snapshotRelease } from './archive/release.ts';
+import { contentRequest } from './content.ts';
+import { builtInKey } from './findings.ts';
+import { snapshotGitRange } from './git/compare.ts';
+import { type Downloader, inLanes } from './net/downloader.ts';
+import { type Collected, collectPackages, comparePackages } from './npm/collect.ts';
+import { type ReviewOptions, reviewFiles } from './review.ts';
+import { snapshotWebsite } from './site/website.ts';
+
+export interface ScanOptions {
+  /** Linie's data directory. */
+  home: string;
+  profile?: ScanProfile | undefined;
+  /** Needed for every profile but `light`. */
+  review?: ReviewOptions | undefined;
+  /** Used only for corpora that have to be downloaded. */
+  downloader: Downloader;
+  signal?: AbortSignal | undefined;
+  onProgress?: ((progress: ScanProgress) => void) | undefined;
+}
+
+/** Results saved together. A scan that dies repeats at most this many files. */
+const RESULT_BATCH = 500;
+const HEARTBEAT_MS = 5_000;
+/** No honest file needs this long. One built to stall the checks does. */
+const FILE_TIMEOUT_MS = 30_000;
+/** Enough to keep every worker thread busy. */
+const JOBS_AT_ONCE = 64;
+
+/**
+ * Bring a corpus up to date: record its current state, then check every file
+ * that has no result yet. Stopping and starting again repeats nothing.
+ */
+export async function runScan(
+  store: ContentStore,
+  corpus: Corpus,
+  options: ScanOptions,
+): Promise<Scan> {
+  const scan = store.startScan(corpus.id, options.profile ?? 'light');
+  const heartbeat = setInterval(() => store.updateScan(scan.id, {}), HEARTBEAT_MS);
+  try {
+    const { snapshot, comparisons } = await takeSnapshot(store, corpus, options);
+    store.updateScan(scan.id, { snapshotId: snapshot.id });
+    const { kind } = corpus.source;
+    const before = (kind === 'git-range' || kind === 'release') && snapshot.parentId;
+    const roots = [
+      snapshot.root,
+      ...comparisons.map((comparison) => comparison.before.tree),
+      // What it is compared with. Otherwise every finding would look new.
+      ...(before ? [store.getSnapshot(before)?.root ?? snapshot.root] : []),
+    ];
+    await runBuiltInChecks(store, corpus, roots, scan, options);
+    comparePackages(store, comparisons);
+    if (options.review && scan.profile !== 'light') {
+      await reviewFiles(store, corpus, snapshot, scan, options.review, options);
+    }
+    store.updateScan(scan.id, { state: 'done' });
+  } catch (error) {
+    store.updateScan(scan.id, { state: 'stopped' });
+    throw error;
+  } finally {
+    clearInterval(heartbeat);
+  }
+  return store.latestScan(corpus.id) as Scan;
+}
+
+/** Record what the corpus looks like now, downloading it first when it is not on this computer. */
+async function takeSnapshot(
+  store: ContentStore,
+  corpus: Corpus,
+  options: ScanOptions,
+): Promise<Collected> {
+  if (corpus.source.kind === 'git-range') {
+    return { snapshot: snapshotGitRange(store, corpus), comparisons: [] };
+  }
+  if (corpus.source.kind === 'release') {
+    return { snapshot: snapshotRelease(store, corpus), comparisons: [] };
+  }
+  if (corpus.source.kind === 'website') {
+    return { snapshot: await snapshotWebsite(store, corpus, options), comparisons: [] };
+  }
+  if (corpus.source.kind !== 'folder') return collectPackages(store, corpus, options);
+  const { snapshot } = await store.snapshotFolder(corpus, {
+    signal: options.signal,
+    onProgress: (done) => options.onProgress?.({ stage: 'reading', done, total: null }),
+  });
+  return { snapshot, comparisons: [] };
+}
+
+async function runBuiltInChecks(
+  store: ContentStore,
+  corpus: Corpus,
+  roots: readonly string[],
+  scan: Scan,
+  options: ScanOptions,
+): Promise<void> {
+  const jobs = planBuiltInChecks(store, roots);
+  const total = jobs.length;
+  let done = 0;
+  const report = () => {
+    store.updateScan(scan.id, { done, total });
+    options.onProgress?.({ stage: 'checking', done, total });
+  };
+  report();
+  if (total === 0) return;
+
+  let unsaved: { key: ResultKey; value: FileAnalysis }[] = [];
+  const save = () => {
+    store.putResults(unsaved);
+    done += unsaved.length;
+    unsaved = [];
+    report();
+  };
+
+  const pool = new WorkerPool<AnalyzeRequest, FileAnalysis>(
+    workerUrl(import.meta.url, './analyzers/worker'),
+    { timeoutMs: FILE_TIMEOUT_MS },
+  );
+  try {
+    // A limited number at a time, because downloaded content has to fit in memory.
+    await inLanes(jobs, JOBS_AT_ONCE, async ({ key, file }) => {
+      const request = { ...contentRequest(store, corpus, file), kind: fileKind(file.path) };
+      const value = await pool.run(request).catch((error: Error): FileAnalysis => {
+        options.signal?.throwIfAborted();
+        return { status: 'failed', reason: error.message };
+      });
+      options.signal?.throwIfAborted();
+      unsaved.push({ key, value });
+      if (unsaved.length >= RESULT_BATCH) save();
+    });
+  } finally {
+    await pool.close();
+    if (unsaved.length > 0) save();
+  }
+}
+
+/** One job for each distinct content that has no usable result. */
+function planBuiltInChecks(store: ContentStore, roots: readonly string[]) {
+  const jobs = new Map<string, { key: ResultKey; file: SnapshotFile }>();
+  for (const root of roots) {
+    for (const file of store.listFiles(root)) {
+      if (file.kind !== 'file') continue;
+      const key = builtInKey(file);
+      const id = `${key.settings}:${file.hash}`;
+      if (jobs.has(id)) continue;
+      const existing = store.getResult(key) as FileAnalysis | undefined;
+      if (!existing || existing.status === 'failed') jobs.set(id, { key, file });
+    }
+  }
+  return [...jobs.values()];
+}

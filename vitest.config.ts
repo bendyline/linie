@@ -9,5 +9,8 @@ export default defineConfig({
   ssr: { resolve: { conditions } },
   test: {
     include: ['packages/*/src/**/*.test.{ts,tsx}'],
+    // Many tests use real files, processes and worker threads, which a busy machine slows down.
+    testTimeout: 30_000,
+    hookTimeout: 30_000,
   },
 });

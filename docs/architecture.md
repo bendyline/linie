@@ -7,7 +7,7 @@
 | `core` | `@bendyline/linie` | Schemas, types, host contract. Runs in browsers. | zod |
 | `store` | `@bendyline/linie-store` | [Content store](content-store.md) | core |
 | `engine` | `@bendyline/linie-engine` | Ingestion, [scanning](scan-pipeline.md), [AI](ai-pipeline.md), reports. Subpaths `/analyzers`, `/ai`, `/report`. | core, store, Gezel, squisq |
-| `cli` | `@bendyline/linie-cli` | The `linie` command | engine |
+| `cli` | `@bendyline/linie-cli` | The `linie` command | core, engine |
 | `react` | `@bendyline/linie-react` | Screens and components | core, Gezel app kit, squisq viewer |
 | `desktop` | `linie-desktop` | Electron app | everything except cli |
 | `bench` | `@bendyline/linie-bench` | Security review benchmark | core, engine |
@@ -26,22 +26,23 @@ Electron main ─► engine host ───┘      │
    renderer (sandboxed)
 ```
 
-- **There is no daemon and no HTTP API.** The engine is a library. The CLI runs it in-process; the desktop app will
-  run it in a utility process, so a long scan never blocks a window.
-- **Both use the same store on disk.** SQLite's write-ahead log and leases on queue items keep them from colliding.
+- **There is no daemon and no HTTP API.** The engine is a library. The CLI runs it in-process; the desktop app
+  runs it in a utility process, so a long scan never blocks a window.
+- **Both use the same store on disk.** SQLite's write-ahead log and a claim on each corpus keep them from colliding.
 - **Other programs have three ways in:** the engine's TypeScript API, the CLI with `--json`, and a read-only MCP
   server over standard input and output.
 
-Today only the CLI, the renderer and Electron main exist. The engine host arrives with M3, the Gezel host with M4 and
-the sandboxed scanners with M5.
+The sandboxed scanners wait for Gezel's sandbox. The rest exists.
 
 ## Gezel
 
-- The engine talks to AI through one interface, `AiPort`: chat with a JSON schema, tool turns, embeddings and model
-  details. The Gezel adapter implements it. Tests use a fake.
-- Linie starts its own inference-only Gezel host, with its state in `~/.gezel/apps/linie/`. That mode offers only
-  models on this computer.
-- The desktop app uses Gezel's app kit for AI settings, the model picker and downloads.
+- The engine talks to AI through one interface, `AiPort`: questions with an answer in a JSON schema, and the list of models. The Gezel adapter implements it. Tests use a fake.
+- Linie starts its own inference-only Gezel host, with its state in Linie's own data folder. That mode offers only
+  models on this computer. It can read, but not change, models the user already has in Gezel.
+- The host runs inside the engine's process, so the CLI and the desktop app use models the same way, and the inference
+  code stays out of Electron's main process.
+- The screen for choosing a model is Linie's own. Gezel's app kit expects to own the host in the main process; it is worth
+  another look when Linie needs more than a model picker.
 
 ## Reports
 
@@ -49,10 +50,10 @@ The engine builds a report as a squisq document tree, never by joining strings, 
 end up as text or code. Squisq then exports Markdown, HTML without scripts, PDF and DOCX. Findings are also available
 as JSON and SARIF 2.1.0.
 
-Report types: scan summary, per-file report, snapshot diff, whole-project documents, and a hand-off with one
-self-contained task per finding.
+Report types: a summary, which includes changes and the assessment, and a hand-off with one self-contained task for each
+finding.
 
-The viewer must use squisq's local-only resource policy and strip raw HTML. Two squisq gaps need handling first; see
+The viewer shows raw HTML as text and turns no link into something to click. Two squisq gaps still matter elsewhere; see
 [Related work](gezel-workstream.md#related-work).
 
 ## Desktop window
@@ -69,8 +70,9 @@ Everything is under `~/.linie`, or `$LINIE_HOME` if it is set:
 
 | Path | Holds |
 | --- | --- |
-| `store/store.db` | Snapshots, results, findings and the scan queue |
-| `components/` | Scanner binaries, pinned by version and hash |
-| `advisories/` | Vulnerability and malware data the app downloaded |
-| `reports/` | Default place for exports |
+| `store/store.db` | Snapshots, results, findings and your decisions about them |
+| `store/contents.db` | Content of packages, websites and release files, compressed |
 | `egress.log` | Every network request the app made |
+| `site-key` | Makes the [proof](websites.md#files-that-should-not-be-public) that a website is yours |
+| `settings.json` | The chosen model, and when it may work |
+| `gezel/` | Gezel's private host: engines and downloaded models |

@@ -2,7 +2,7 @@
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
     "composite": true,
-    "rootDir": "./src/main",
+    "rootDir": "./src",
     "outDir": "./node_modules/.cache/types/main",
     "tsBuildInfoFile": "./node_modules/.cache/types/main.tsbuildinfo",
     "emitDeclarationOnly": true,
@@ -10,11 +10,14 @@
     "moduleResolution": "Bundler",
     "types": ["node"]
   },
-  "include": ["src/main"],
+  "include": ["src/main", "src/engine-host"],
   "exclude": ["src/**/*.test.ts", "src/**/*.test.tsx"],
   "references": [
     {
       "path": "../core"
+    },
+    {
+      "path": "../engine"
     }
   ]
 }

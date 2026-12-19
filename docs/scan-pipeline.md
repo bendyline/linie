@@ -10,54 +10,70 @@ work pays off, and makes every step resumable.
 | --- | --- | --- | --- |
 | 0 Inventory | Walk, hash, compare, classify | Seconds | Worker threads |
 | 1 Hotspots | Built-in checks, dependency list, ranking | Seconds to minutes | Worker threads |
-| 2 Static analysis | External scanners with pinned rules | Minutes | Sandboxed processes |
+| 2 Static analysis (not built yet) | External scanners with pinned rules | Minutes | Sandboxed processes |
 | 3 File review | AI report on each file, most important first | Hours to days | Gezel host |
-| 4 Whole project | AI documents, investigations, verification | Hours | Gezel host |
+| 4 Whole project | Overview, threats and investigations, when you ask for them | Minutes | Gezel host |
 
 ## Profiles
 
-- **Light:** tiers 0 and 1, plus an optional AI look at the top few hotspots. For a quick answer.
-- **Standard:** adds tier 2 and AI review of the most important files.
-- **Comprehensive:** everything, for as long as it takes.
+- **Light:** tiers 0 and 1, without a model. For a quick answer.
+- **Standard:** adds AI review of the 40 most important files.
+- **Comprehensive:** AI review of every file worth reading, for as long as it takes.
+
+`linie assess` does tier 4. It is separate, because it works best after one of the last two.
 
 ## Built-in checks
 
-Written in TypeScript, with nothing to install:
+Written in TypeScript, with nothing to install. They see one file at a time and run on worker threads. A file that
+keeps a check busy for 30 seconds is stopped and reported as not checked, so a crafted file cannot stall a scan.
+
+They look for:
 
 - risky code patterns and high-entropy strings
 - secrets
 - hidden or misleading Unicode
 - text that tries to instruct an AI reviewer
 - files that would switch scanners off, such as `.semgrepignore`
-- manifests and lockfiles
+- files that run code by themselves: install scripts, git settings and hooks, editor tasks, AI tool hooks, `.pth` files
+- npm manifests and lockfiles that point somewhere unexpected
+- GitHub workflows that give strangers access
+
+The rules live in `packages/engine/src/analyzers`. When one changes, `version.test.ts` asks for a new version number, so
+old results are never mistaken for new ones. Try a change on several real projects before keeping it: a rule that is
+usually wrong teaches people to ignore the rest.
 
 ## Priority
 
-Each item gets a score from:
+A model reads the files that matter most first. A file's score goes up if:
 
-- whether it changed since the last snapshot
-- what the deterministic checks found in it
-- use of sensitive APIs: network, processes, cryptography, deserialization, authentication
-- its distance from an entry point in the import graph
-- what kind of file it is, and whether Linie has seen it before in any project
-- whether the user pinned it
+- it changed since the last snapshot
+- the built-in checks found something in it
+- it uses sensitive abilities, such as network, processes, credentials or sign-in
+- its name suggests that outside data enters there, such as `routes` or `upload`
 
-The planner picks the highest score per unit of estimated cost that fits the budget. The weights are versioned, and the
-[benchmark](roadmap.md#the-benchmark-secbench) will tune them.
+It goes down for tests, third-party code and built files, and for length, because long files take more time. The weights in
+`packages/engine/src/ai/priority.ts` are a first guess. Distance from an entry point, followed through imports, would be a
+good next signal.
 
 ## Running in the background
 
-- Comprehensive scans run overnight by default, and only on mains power if the user wants that.
-- A scan can be paused, and resumes where it stopped.
-- Hashing and built-in checks use a pool of worker threads. Scanners run side by side, up to the number of cores. AI work
-  uses as many slots as the engine offers.
+- The desktop app checks a folder when its files change, and npm packages and websites once a day.
+- It can also have a model review files on its own: never (the default), at night, or whenever there are files left. It never
+  does so on battery.
+- A scan can be stopped at any time and continues where it was.
+- Hashing and built-in checks use a pool of worker threads. A model reads up to three files at once.
 - Scans should give way to the user's own AI work. Gezel has no way to ask for that yet; see
   [G-4](gezel-workstream.md).
 
 ## Findings
 
 A finding has a stable fingerprint, the file's hash, a location, severity, confidence, a CWE category, quoted evidence,
-and a record of exactly what produced it.
+and a record of exactly what produced it. It also says what part the file plays: source, test, third-party or generated.
+Reports show the project's own source first and count the rest, because odd code is common in tests and built files, and
+malware can hide there too.
+
+The fingerprint comes from the path, the rule and the quoted code, not the line number. It survives edits elsewhere in the
+file.
 
 Findings belong to file content, so comparing two snapshots shows which are new, which remain and which are gone. A
 user's decision about a finding, with a note, is stored separately and survives rescans.

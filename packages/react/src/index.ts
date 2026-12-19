@@ -1,1 +1,1 @@
-export { LinieShell, type LinieShellProps } from './linie-shell.js';
+export { LinieApp, type LinieAppProps } from './app.tsx';

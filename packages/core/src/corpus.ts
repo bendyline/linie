@@ -1,0 +1,152 @@
+import { z } from 'zod';
+
+/** A SHA-256 in lowercase hex. */
+export const HashSchema = z.string().regex(/^[0-9a-f]{64}$/);
+
+const FolderSourceSchema = z.strictObject({
+  kind: z.literal('folder'),
+  path: z.string().min(1),
+});
+
+/** Every package that a lockfile installs. */
+const NpmProjectSourceSchema = z.strictObject({
+  kind: z.literal('npm-project'),
+  /** The lockfile. */
+  path: z.string().min(1),
+});
+
+const NpmPackageSourceSchema = z.strictObject({
+  kind: z.literal('npm-package'),
+  name: z.string().min(1),
+  version: z.string().min(1),
+});
+
+/** The files that one branch changes compared with another. */
+const GitRangeSourceSchema = z.strictObject({
+  kind: z.literal('git-range'),
+  /** A folder in the repository. */
+  path: z.string().min(1),
+  base: z.string().min(1),
+  head: z.string().min(1),
+});
+
+/** Everything inside an archive, package or installer. */
+const ReleaseSourceSchema = z.strictObject({
+  kind: z.literal('release'),
+  path: z.string().min(1),
+  /** The release to compare it with. */
+  previous: z.string().min(1).nullable(),
+});
+
+/** What a website sends to everyone who visits it. */
+const WebsiteSourceSchema = z.strictObject({
+  kind: z.literal('website'),
+  /** The page to start from. */
+  url: z.url({ protocol: /^https?$/ }).max(2000),
+});
+
+/** Where a corpus comes from. */
+export const CorpusSourceSchema = z.discriminatedUnion('kind', [
+  FolderSourceSchema,
+  NpmProjectSourceSchema,
+  NpmPackageSourceSchema,
+  GitRangeSourceSchema,
+  ReleaseSourceSchema,
+  WebsiteSourceSchema,
+]);
+export type CorpusSource = z.infer<typeof CorpusSourceSchema>;
+
+/** One line that tells people where a corpus comes from. */
+export function describeSource(source: CorpusSource): string {
+  switch (source.kind) {
+    case 'npm-package':
+      return `npm package ${source.name}@${source.version}`;
+    case 'git-range':
+      return `${source.path}, ${source.head} compared with ${source.base}`;
+    case 'release':
+      return source.previous ? `${source.path}, compared with ${source.previous}` : source.path;
+    case 'website':
+      return source.url;
+    default:
+      return source.path;
+  }
+}
+
+/** Installed packages are third-party code with its own kind of scan. */
+export const DEFAULT_IGNORE: readonly string[] = ['node_modules'];
+
+export const CorpusSettingsSchema = z.strictObject({
+  /**
+   * Files and folders to leave out. A rule without a slash matches that name
+   * anywhere; a rule with one matches that path from the root. No wildcards.
+   */
+  ignore: z.array(z.string().min(1)),
+});
+export type CorpusSettings = z.infer<typeof CorpusSettingsSchema>;
+
+export const CorpusSchema = z.strictObject({
+  id: z.string().min(1),
+  name: z.string().min(1).max(200),
+  source: CorpusSourceSchema,
+  settings: CorpusSettingsSchema,
+  createdAt: z.number().int(),
+});
+export type Corpus = z.infer<typeof CorpusSchema>;
+
+/** Something that exists in the corpus but is not in its snapshot, and why. */
+export const OmissionSchema = z.strictObject({
+  path: z.string(),
+  reason: z.enum([
+    /** An ignore rule in the corpus settings. */
+    'ignored',
+    /** Git's own storage. Its config and hooks are still included. */
+    'git-internals',
+    /** Linie's own data directory. */
+    'linie-data',
+    /** Not a file, folder or link: a device, pipe or socket. */
+    'special',
+    /** The system refused to read it. */
+    'unreadable',
+    /** A package or page that Linie could not get or unpack. */
+    'not-downloaded',
+    /** A file in a release that Linie cannot look inside. */
+    'not-opened',
+    /** An address on a website that Linie chose not to ask for. */
+    'not-requested',
+  ]),
+  detail: z.string().optional(),
+});
+export type Omission = z.infer<typeof OmissionSchema>;
+
+export const SnapshotSchema = z.strictObject({
+  id: z.number().int(),
+  corpusId: z.string(),
+  /** Hash of the root tree. Equal roots mean equal content. */
+  root: HashSchema,
+  parentId: z.number().int().nullable(),
+  createdAt: z.number().int(),
+  /** When a scan last found the corpus in this state. */
+  checkedAt: z.number().int(),
+  files: z.number().int(),
+  bytes: z.number().int(),
+  omissions: z.array(OmissionSchema),
+});
+export type Snapshot = z.infer<typeof SnapshotSchema>;
+
+export const FileChangeSchema = z.discriminatedUnion('type', [
+  z.strictObject({ type: z.literal('added'), path: z.string(), hash: HashSchema }),
+  z.strictObject({ type: z.literal('removed'), path: z.string(), hash: HashSchema }),
+  z.strictObject({
+    type: z.literal('modified'),
+    path: z.string(),
+    hash: HashSchema,
+    previousHash: HashSchema,
+  }),
+  z.strictObject({
+    type: z.literal('renamed'),
+    path: z.string(),
+    previousPath: z.string(),
+    hash: HashSchema,
+  }),
+]);
+export type FileChange = z.infer<typeof FileChangeSchema>;

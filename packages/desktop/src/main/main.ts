@@ -1,13 +1,24 @@
 import { watch } from 'node:fs';
 import { join } from 'node:path';
-import { type AppInfo, HOST_CHANNELS } from '@bendyline/linie';
-import { BrowserWindow, Menu, type Session, app, ipcMain, protocol, session } from 'electron';
-import { assertTrustedCall } from './ipc-authority.js';
-import { RENDERER_URL, isLocalUrl, isTrustedRendererUrl } from './renderer-origin.js';
-import { serveRenderer } from './renderer-protocol.js';
+import { HOST_EVENT_CHANNEL } from '@bendyline/linie';
+import { BrowserWindow, Menu, type Session, app, powerMonitor, protocol, session } from 'electron';
+import { EngineClient } from './engine-client.ts';
+import { registerHostMethods } from './host-methods.ts';
+import { RENDERER_URL, isLocalUrl, isTrustedRendererUrl } from './renderer-origin.ts';
+import { serveRenderer } from './renderer-protocol.ts';
 
 const RENDERER_ROOT = join(import.meta.dirname, '..', 'renderer');
 const PRELOAD = join(import.meta.dirname, '..', 'preload', 'preload.cjs');
+
+const engine = new EngineClient({
+  entry: join(import.meta.dirname, 'engine-host.js'),
+  version: app.getVersion(),
+  onEvent: (event) => {
+    for (const window of BrowserWindow.getAllWindows()) {
+      window.webContents.send(HOST_EVENT_CHANNEL, event);
+    }
+  },
+});
 
 // Both calls must run before the app is ready.
 app.enableSandbox();
@@ -25,11 +36,12 @@ function lockDownSession(target: Session): void {
   });
 }
 
-function registerIpc(): void {
-  ipcMain.handle(HOST_CHANNELS.appInfo, (event, ...args: unknown[]): AppInfo => {
-    assertTrustedCall(event, args, 0);
-    return { name: 'Linie', version: app.getVersion() };
-  });
+/** Unattended reviews wait while the computer runs on its battery. */
+function watchPower(): void {
+  const tell = (onBattery: boolean) => engine.call('setOnBattery', onBattery).catch(() => {});
+  powerMonitor.on('on-battery', () => tell(true));
+  powerMonitor.on('on-ac', () => tell(false));
+  void tell(powerMonitor.isOnBatteryPower());
 }
 
 // The default menu adds a Help entry that opens external websites.
@@ -94,6 +106,8 @@ app.on('web-contents-created', (_event, contents) => {
   });
 });
 
+app.on('quit', () => engine.stop());
+
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();
 });
@@ -105,7 +119,8 @@ app.on('activate', () => {
 void app.whenReady().then(async () => {
   lockDownSession(session.defaultSession);
   protocol.handle('app', (request) => serveRenderer(RENDERER_ROOT, request.url));
-  registerIpc();
+  registerHostMethods(engine);
+  watchPower();
   setMenu();
   await openWindow();
 });

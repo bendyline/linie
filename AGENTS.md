@@ -18,6 +18,18 @@ The [security model](docs/security-model.md) explains each one.
 
 A change that weakens one of these needs a decision record and the maintainer's approval first.
 
+## Git belongs to the user
+
+- **Do not create branches, worktrees or pull requests.** The user owns all branch, pull request and worktree
+  management.
+- **Do not commit or push** unless the user explicitly asks for it in the current request. One request does not
+  cover later ones.
+- **Work on the branch that is checked out**, in the main checkout. Leave changes uncommitted for the user to
+  review. Do not stash, reset or discard anything you did not create.
+- If a task seems to need a new branch or a pull request, say so and let the user decide.
+
+Reading git state is fine.
+
 ## Commands
 
 | Command | Does |
@@ -50,9 +62,10 @@ A change that weakens one of these needs a decision record and the maintainer's 
 - **Treat every boundary as hostile.** Files, IPC arguments, tool output and model output arrive as
   `unknown`. Parse them, and limit their size.
 - **Paths from the UI are data, not permission.** Check them again in the main process.
-- **Exact dependency versions.** New releases wait seven days. A new dependency, or one that wants to run
-  an install script, needs a reason in the pull request.
-- **Relative imports end in `.js`**, because the libraries run in Node without a bundler.
+- **Exact dependency versions.** New releases wait seven days. Tell the user about each new dependency and
+  why it is needed, above all one that wants to run an install script.
+- **Relative imports end in `.ts` or `.tsx`.** Node 24 runs the source directly, worker threads included, and `tsc`
+  rewrites the extension when it builds.
 - **Tests sit beside the code** as `name.test.ts`. Desktop window tests are in `packages/desktop/e2e`.
 - **Commit messages follow [Conventional Commits](https://www.conventionalcommits.org)**; CI checks them.
 - **Record decisions** that are hard to reverse in [`docs/decisions`](docs/decisions/README.md).
@@ -61,4 +74,5 @@ A change that weakens one of these needs a decision record and the maintainer's 
 
 [Roadmap](docs/roadmap.md) · [Architecture](docs/architecture.md) · [Security model](docs/security-model.md) ·
 [Content store](docs/content-store.md) · [Scan pipeline](docs/scan-pipeline.md) ·
-[AI pipeline](docs/ai-pipeline.md) · [Gezel workstream](docs/gezel-workstream.md)
+[AI pipeline](docs/ai-pipeline.md) · [npm](docs/npm.md) · [Releases](docs/releases.md) ·
+[Websites](docs/websites.md) · [Gezel workstream](docs/gezel-workstream.md)

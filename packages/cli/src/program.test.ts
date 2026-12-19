@@ -1,39 +1,147 @@
-import { describe, expect, it } from 'vitest';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import manifest from '../package.json' with { type: 'json' };
-import { createProgram } from './index.js';
+import { createProgram } from './index.ts';
 
-function run(...args: string[]): { output: string; exitCode: number } {
+let scratch: string;
+let project: string;
+
+beforeEach(() => {
+  scratch = realpathSync(mkdtempSync(join(tmpdir(), 'linie-cli-')));
+  project = join(scratch, 'project');
+  mkdirSync(project);
+  writeFileSync(join(project, 'a.js'), 'one');
+});
+
+afterEach(() => rmSync(scratch, { recursive: true, force: true }));
+
+async function linie(...args: string[]): Promise<string> {
   let output = '';
-  const program = createProgram()
-    .exitOverride()
-    .configureOutput({
-      writeOut: (text) => {
-        output += text;
-      },
-      writeErr: (text) => {
-        output += text;
-      },
-    });
-  try {
-    program.parse(args, { from: 'user' });
-    return { output, exitCode: 0 };
-  } catch (error) {
-    return { output, exitCode: (error as { exitCode: number }).exitCode };
-  }
+  const program = createProgram({
+    home: join(scratch, 'home'),
+    write: (text) => {
+      output += text;
+    },
+  });
+  await program.parseAsync(args, { from: 'user' });
+  return output;
 }
 
 describe('linie', () => {
-  it('prints the package version', () => {
-    expect(run('--version')).toEqual({ output: `${manifest.version}\n`, exitCode: 0 });
+  it('tracks a folder and shows what changed', async () => {
+    expect(await linie('corpus', 'list')).toContain('Nothing yet');
+    expect(await linie('corpus', 'add', project)).toBe(`Added project: ${project}\n`);
+    expect(await linie('snapshot', 'project')).toContain('Snapshot 1: 1 file, 3 B');
+    expect(await linie('corpus', 'list')).toContain('1 file, checked');
+
+    writeFileSync(join(project, 'a.js'), 'two!');
+    writeFileSync(join(project, 'b.js'), 'new');
+    expect(await linie('snapshot', 'project')).toContain('1 added, 1 modified');
+    expect(await linie('snapshot', 'project')).toContain('Nothing changed since snapshot 2');
+    expect(await linie('diff', 'project')).toBe(
+      'Snapshot 1 -> 2: 1 added, 1 modified\nmodified  a.js\nadded     b.js\n',
+    );
+
+    expect(await linie('corpus', 'remove', 'project')).toContain('Removed project');
+    expect(await linie('corpus', 'list', '--json')).toBe('[]\n');
   });
 
-  it('prints help', () => {
-    const { output, exitCode } = run('--help');
-    expect(output).toContain('Usage: linie');
-    expect(exitCode).toBe(0);
+  it('scans a folder and reports what it found', async () => {
+    writeFileSync(join(project, 'a.js'), 'eval(input)');
+    mkdirSync(join(project, 'test'));
+    writeFileSync(join(project, 'test', 'a.js'), 'eval(input)');
+
+    const scan = await linie('scan', project);
+    expect(scan).toContain('Checked 2 of 2 files');
+    expect(scan).toContain('1 finding: 1 medium');
+    expect(scan).toContain('1 more finding in tests');
+
+    const list = await linie('findings', 'project');
+    expect(list).toContain('MEDIUM  Runs text as code\n  a.js:1\n  eval(input)\n');
+    expect(await linie('findings', 'project', '--min-severity', 'high')).toContain('No findings');
+
+    const [finding] = JSON.parse(await linie('findings', 'project', '--json'));
+    await linie('dismiss', 'project', finding.fingerprint, '--note', 'a constant');
+    expect(await linie('findings', 'project')).toContain('No findings');
+    expect(await linie('findings', 'project', '--dismissed')).toContain('accepted: a constant');
+    await linie('dismiss', 'project', finding.fingerprint, '--undo');
+    expect(await linie('findings', 'project')).toContain('1 finding');
   });
 
-  it('fails on an unknown option', () => {
-    expect(run('--nope').exitCode).toBe(1);
+  it('writes reports to the terminal and to files', async () => {
+    await linie('scan', project);
+    expect(await linie('report', 'project')).toContain('# Security scan of `project`');
+    await expect(linie('report', 'project', '--format', 'pdf')).rejects.toThrow('--output');
+    const output = join(scratch, 'report.html');
+    await linie('report', 'project', '--format', 'html', '--output', output);
+    expect(readFileSync(output, 'utf8')).toContain('<h1');
+  });
+
+  it('prints JSON that a program can use', async () => {
+    await linie('corpus', 'add', project, '--name', 'mine', '--ignore', 'dist', 'out');
+    const [corpus] = JSON.parse(await linie('corpus', 'list', '--json'));
+    expect(corpus).toMatchObject({
+      name: 'mine',
+      settings: { ignore: ['dist', 'out'] },
+      latestSnapshot: null,
+    });
+    const { snapshot, changed } = JSON.parse(await linie('snapshot', 'mine', '--json'));
+    expect(changed).toBe(true);
+    expect(snapshot.files).toBe(1);
+  });
+
+  it('can leave nothing out', async () => {
+    await linie('corpus', 'add', project, '--no-ignore');
+    const [corpus] = JSON.parse(await linie('corpus', 'list', '--json'));
+    expect(corpus.settings.ignore).toEqual([]);
+  });
+
+  it('explains how to prove that a site is yours, without asking the site', async () => {
+    const text = await linie('site', 'example.com', '--prove');
+    expect(text).toContain('https://example.com/.well-known/linie-verification.txt');
+    expect(text).toMatch(/linie-[0-9a-f]{40}/);
+    expect(await linie('site', 'example.com', '--prove')).toBe(text);
+    expect(await linie('site', 'example.org', '--prove')).not.toBe(text);
+    expect(await linie('network')).toContain('Linie has made no network requests');
+    expect(await linie('corpus', 'list')).toContain('Nothing yet');
+  });
+
+  it('refuses a snapshot number that is not a number', async () => {
+    await linie('corpus', 'add', project);
+    await expect(linie('diff', 'project', 'latest')).rejects.toThrow('not a snapshot number');
+  });
+});
+
+describe('the linie executable', () => {
+  const run = (...args: string[]) =>
+    spawnSync(
+      process.execPath,
+      ['--conditions=@bendyline/source', join(import.meta.dirname, 'bin.ts'), ...args],
+      { encoding: 'utf8', env: { ...process.env, LINIE_HOME: join(scratch, 'home') } },
+    );
+
+  it('prints its version', () => {
+    expect(run('--version')).toMatchObject({ status: 0, stdout: `${manifest.version}\n` });
+  });
+
+  it('exits with 2 and one line for a problem the user can fix', () => {
+    expect(run('snapshot', 'evil\u001b[2J')).toMatchObject({
+      status: 2,
+      stdout: '',
+      stderr: 'There is no corpus named "evil\\u{1b}[2J"\n',
+    });
+  });
+
+  it('exits with 1 only when a finding is serious enough', () => {
+    writeFileSync(join(project, 'a.js'), 'eval(input)');
+    expect(run('scan', project, '--fail-on', 'high').status).toBe(0);
+    expect(run('scan', project, '--fail-on', 'medium').status).toBe(1);
+  });
+
+  it('exits with 2 for an unknown command', () => {
+    expect(run('frobnicate').status).toBe(2);
   });
 });

@@ -23,11 +23,14 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./styles.css": "./src/styles.css",
     "./package.json": "./package.json"
   },
-  "files": ["dist", "!dist/**/*.map", "!dist/**/*.tsbuildinfo"],
+  "files": ["dist", "src/styles.css", "!dist/**/*.map", "!dist/**/*.tsbuildinfo"],
   "dependencies": {
-    "@bendyline/linie": "workspace:*"
+    "@bendyline/linie": "workspace:*",
+    "@bendyline/squisq": "2.14.10",
+    "@bendyline/squisq-react": "2.12.44"
   },
   "peerDependencies": {
     "react": "^18.3.1"

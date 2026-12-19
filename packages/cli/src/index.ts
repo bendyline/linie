@@ -1,1 +1,1 @@
-export { createProgram } from './program.js';
+export { createProgram } from './program.ts';

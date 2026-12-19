@@ -1,0 +1,332 @@
+:root {
+  color-scheme: light dark;
+  --linie-line: light-dark(#d5d9de, #3a4048);
+  --linie-panel: light-dark(#f4f6f8, #1d2126);
+  --linie-page: light-dark(#ffffff, #14171a);
+  --linie-text: light-dark(#1b1f24, #e8eaed);
+  --linie-quiet: light-dark(#59636e, #a3adb8);
+  --linie-accent: light-dark(#0a5bb5, #7db8ff);
+  --linie-chosen: light-dark(#dcebfb, #203650);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--linie-page);
+  color: var(--linie-text);
+  font: 14px / 1.5 system-ui, sans-serif;
+}
+
+h1 {
+  margin: 0;
+  font-size: 1.4rem;
+}
+
+h2 {
+  font-size: 1.1rem;
+}
+
+button,
+select,
+input {
+  font: inherit;
+  color: inherit;
+}
+
+button,
+select,
+input:not([type="checkbox"]) {
+  padding: 0.3rem 0.7rem;
+  border: 1px solid var(--linie-line);
+  border-radius: 6px;
+  background: var(--linie-page);
+}
+
+button:hover {
+  border-color: var(--linie-accent);
+}
+
+:focus-visible {
+  outline: 2px solid var(--linie-accent);
+  outline-offset: 1px;
+}
+
+code,
+pre {
+  font-family: ui-monospace, Consolas, monospace;
+  overflow-wrap: anywhere;
+}
+
+.linie-app {
+  display: grid;
+  grid-template-columns: 16rem 1fr;
+  height: 100vh;
+}
+
+.linie-sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 1rem 0.75rem;
+  overflow-y: auto;
+  border-right: 1px solid var(--linie-line);
+  background: var(--linie-panel);
+}
+
+.linie-sidebar ul,
+.linie-findings ul,
+.linie-files {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.linie-sidebar li button,
+.linie-findings li button {
+  display: block;
+  width: 100%;
+  border-color: transparent;
+  background: none;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.linie-sidebar small,
+.linie-findings small {
+  display: block;
+  color: var(--linie-quiet);
+}
+
+.linie-app [aria-current] {
+  border-color: var(--linie-accent);
+  background: var(--linie-chosen);
+}
+
+.linie-bottom {
+  margin-top: auto;
+}
+
+.linie-main {
+  padding: 1.25rem 1.5rem;
+  overflow-y: auto;
+}
+
+.linie-start {
+  max-width: 36rem;
+  margin: 2rem auto;
+}
+
+.linie-start h2 {
+  margin-bottom: 0;
+}
+
+.linie-start form {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.linie-ownership {
+  overflow-wrap: anywhere;
+}
+
+.linie-app .linie-primary {
+  border-color: var(--linie-accent);
+  background: var(--linie-accent);
+  color: light-dark(#ffffff, #10151b);
+}
+
+.linie-header {
+  display: flex;
+  gap: 0.5rem;
+  align-items: start;
+}
+
+.linie-header div {
+  flex: 1;
+}
+
+.linie-header p {
+  margin: 0;
+  color: var(--linie-quiet);
+  overflow-wrap: anywhere;
+}
+
+.linie-tabs,
+.linie-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  align-items: center;
+  margin: 1rem 0;
+}
+
+.linie-tabs {
+  gap: 0.5rem;
+}
+
+.linie-quiet,
+.linie-filters span {
+  color: var(--linie-quiet);
+}
+
+.linie-findings {
+  display: grid;
+  grid-template-columns: minmax(16rem, 2fr) 3fr;
+  gap: 1rem;
+  align-items: start;
+}
+
+.linie-detail {
+  position: sticky;
+  top: 0;
+  padding: 0 1rem 1rem;
+  border: 1px solid var(--linie-line);
+  border-radius: 8px;
+}
+
+.linie-detail pre,
+.linie-report pre {
+  padding: 0.75rem;
+  border-radius: 6px;
+  background: var(--linie-panel);
+  white-space: pre-wrap;
+}
+
+.linie-detail dl,
+.linie-trust {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.25rem 1rem;
+}
+
+.linie-trust {
+  gap: 0.75rem 1.5rem;
+  max-width: 45rem;
+}
+
+dt {
+  color: var(--linie-quiet);
+}
+
+dd {
+  margin: 0;
+}
+
+.linie-decide {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.linie-decide input {
+  flex: 1 1 12rem;
+}
+
+.linie-severity {
+  display: inline-block;
+  min-width: 4.5rem;
+  padding: 0 0.4rem;
+  border-radius: 4px;
+  background: light-dark(#e3e7eb, #343b43);
+  text-align: center;
+  font-size: 0.85em;
+}
+
+.linie-critical,
+.linie-high {
+  background: light-dark(#b3261e, #ffb4ab);
+  color: light-dark(#ffffff, #410002);
+}
+
+.linie-medium {
+  background: light-dark(#ffe08a, #6b5200);
+  color: light-dark(#3d2f00, #ffefc4);
+}
+
+.linie-error {
+  padding: 0.5rem 0.75rem;
+  border: 1px solid light-dark(#b3261e, #ffb4ab);
+  border-radius: 6px;
+}
+
+.linie-files span {
+  display: inline-block;
+  min-width: 5rem;
+  color: var(--linie-quiet);
+}
+
+.linie-report table {
+  border-collapse: collapse;
+}
+
+.linie-report th,
+.linie-report td {
+  padding: 0.3rem 0.6rem;
+  border: 1px solid var(--linie-line);
+  text-align: left;
+  vertical-align: top;
+}
+
+.linie-models {
+  max-width: 45rem;
+}
+
+.linie-models fieldset {
+  border: 1px solid var(--linie-line);
+  border-radius: 8px;
+}
+
+.linie-models fieldset label {
+  display: block;
+}
+
+.linie-models ul {
+  padding: 0;
+  list-style: none;
+}
+
+.linie-models li {
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--linie-line);
+}
+
+.linie-models li div {
+  flex: 1;
+}
+
+.linie-models small {
+  display: block;
+  color: var(--linie-quiet);
+}
+
+.linie-packages th {
+  padding-right: 1.5rem;
+  text-align: left;
+  font-weight: normal;
+}
+
+.linie-package-list,
+.linie-requests {
+  padding: 0;
+  list-style: none;
+}
+
+.linie-package-list li,
+.linie-requests li {
+  padding: 0.4rem 0;
+  border-bottom: 1px solid var(--linie-line);
+  overflow-wrap: anywhere;
+}
+
+.linie-package-list small,
+.linie-requests small {
+  display: block;
+  color: var(--linie-quiet);
+}

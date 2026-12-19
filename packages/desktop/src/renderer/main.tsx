@@ -1,8 +1,8 @@
 import type { LinieHost } from '@bendyline/linie';
-import { LinieShell } from '@bendyline/linie-react';
+import { LinieApp } from '@bendyline/linie-react';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import './styles.css';
+import '@bendyline/linie-react/styles.css';
 
 declare global {
   interface Window {
@@ -16,6 +16,6 @@ if (!container) throw new Error('index.html has no #root element');
 const appInfo = await window.linieHost.getAppInfo();
 createRoot(container).render(
   <StrictMode>
-    <LinieShell appInfo={appInfo} />
+    <LinieApp host={window.linieHost} appInfo={appInfo} />
   </StrictMode>,
 );

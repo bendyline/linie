@@ -3,8 +3,11 @@ import { type Options, defineConfig } from 'tsup';
 const shared: Options = {
   platform: 'node',
   target: 'node24',
-  external: ['electron'],
+  // Gezel loads its engine parts by name, so it stays a package of its own.
+  external: ['electron', /^@bendyline\/gezel/],
   clean: true,
+  // `node:sqlite` has no name without its prefix.
+  removeNodeProtocol: false,
   // Bundle workspace packages from source, so this never sees a stale build.
   esbuildOptions(options) {
     options.conditions = ['@bendyline/source'];
@@ -14,10 +17,20 @@ const shared: Options = {
 export default defineConfig([
   {
     ...shared,
-    entry: { main: 'src/main/main.ts' },
+    entry: {
+      main: 'src/main/main.ts',
+      'engine-host': 'src/engine-host/engine-host.ts',
+      // The engine starts these by path, relative to its own file.
+      worker: '../store/src/inventory/worker.ts',
+      'analyzers/worker': '../engine/src/analyzers/worker.ts',
+    },
     outDir: 'dist/main',
     format: ['esm'],
     tsconfig: 'tsconfig.main.json',
+    // Some report libraries are CommonJS and expect `require`.
+    banner: {
+      js: "import { createRequire as linieRequire } from 'node:module'; const require = linieRequire(import.meta.url);",
+    },
   },
   {
     ...shared,

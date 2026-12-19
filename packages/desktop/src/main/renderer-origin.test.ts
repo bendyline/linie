@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { RENDERER_URL, isLocalUrl, isTrustedRendererUrl } from './renderer-origin.js';
+import { RENDERER_URL, isLocalUrl, isTrustedRendererUrl } from './renderer-origin.ts';
 
 describe('isTrustedRendererUrl', () => {
   it('accepts the page Linie loads', () => {

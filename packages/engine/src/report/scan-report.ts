@@ -1,0 +1,318 @@
+import {
+  type Finding,
+  type Omission,
+  PACKAGE_VERDICTS,
+  PLACES,
+  type PackageHealth,
+  type Place,
+  type ReviewCoverage,
+  SEVERITIES,
+  type ScanResult,
+  type Severity,
+  isFromModel,
+  severityRank,
+} from '@bendyline/linie';
+import type { MarkdownBlockNode, MarkdownDocument } from '@bendyline/squisq/markdown';
+import { assessmentSection } from './assessment-section.ts';
+import { heading, list, paragraph, quoted, strong, table } from './document.ts';
+
+export interface ReportOptions {
+  linieVersion: string;
+  /** When the report was made, in milliseconds. */
+  now: number;
+}
+
+/** Places listed for one problem. The JSON and SARIF exports hold every one. */
+const MAX_LOCATIONS = 50;
+
+const PLACE_NAMES: Record<Place, string> = {
+  source: 'Source code',
+  test: 'Tests and examples',
+  vendored: 'Third-party code',
+  generated: 'Built or generated files',
+};
+
+const OMISSION_REASONS: Record<Omission['reason'], string> = {
+  ignored: 'left out by your ignore rules',
+  'git-internals': "git's own storage",
+  'linie-data': "Linie's own data",
+  special: 'not a regular file',
+  unreadable: 'could not be read',
+  'not-downloaded': 'could not be downloaded',
+  'not-opened': 'recorded, but Linie could not look inside',
+  'not-requested': 'not asked for',
+};
+
+const number = (value: number) => value.toLocaleString('en-US');
+const files = (value: number) => `${number(value)} ${value === 1 ? 'file' : 'files'}`;
+const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
+/** A summary for people: what was found, what changed, and what was not covered. */
+export function scanReport(result: ScanResult, options: ReportOptions): MarkdownDocument {
+  const open = result.findings.filter((finding) => finding.triage === null);
+  const dismissed = result.findings.length - open.length;
+  const source = open.filter((finding) => finding.place === 'source');
+
+  return {
+    type: 'document',
+    children: [
+      heading(1, 'Security scan of ', quoted(result.corpus.name)),
+      paragraph(
+        `Snapshot ${result.snapshot.id}, taken ${date(result.snapshot.createdAt)}. Report made ${date(options.now)} by Linie ${options.linieVersion}.`,
+      ),
+      ...(result.packages
+        ? billOfHealth(result.packages)
+        : [paragraph(strong(headline(source, open.length - source.length)))]),
+      ...(open.length > 0 ? [severityTable(open)] : []),
+      ...(dismissed > 0
+        ? [paragraph(`${number(dismissed)} more were dismissed earlier and are not shown.`)]
+        : []),
+      ...changes(result),
+      ...coverage(result),
+      ...(source.length > 0 ? [heading(2, 'Findings in source code'), ...problems(source)] : []),
+      ...(result.assessment ? assessmentSection(result.assessment, result.snapshot.root) : []),
+      ...elsewhere(open),
+    ],
+  };
+}
+
+const VERDICTS: Record<PackageHealth['verdict'], string> = {
+  danger: 'Danger: do not use',
+  attention: 'Needs attention',
+  look: 'Worth a look',
+  unknown: 'Could not be checked',
+  ok: 'Nothing found',
+};
+
+/** How each package stands. Packages that could not be checked are never counted as fine. */
+function billOfHealth(packages: readonly PackageHealth[]): MarkdownBlockNode[] {
+  const amount = (verdict: PackageHealth['verdict']) =>
+    packages.filter((item) => item.verdict === verdict).length;
+  const serious = amount('danger') + amount('attention');
+  const notable = packages.filter((item) => item.verdict !== 'ok');
+  return [
+    paragraph(
+      strong(
+        serious > 0
+          ? `${number(serious)} of ${number(packages.length)} packages need attention before you rely on them.`
+          : amount('unknown') > 0
+            ? `Nothing serious was found, but ${number(amount('unknown'))} of ${number(packages.length)} packages could not be checked.`
+            : `Nothing serious was found in ${number(packages.length)} packages.`,
+      ),
+    ),
+    table(
+      ['Verdict', 'Packages'],
+      PACKAGE_VERDICTS.filter((verdict) => amount(verdict) > 0).map((verdict) => [
+        VERDICTS[verdict],
+        number(amount(verdict)),
+      ]),
+    ),
+    paragraph(
+      'Each package was compared with what npm and the public OSV database know about it. Its files were downloaded, checked against their hash and read, but never installed or run. New malware that looks ordinary and that nobody has reported yet can still pass.',
+    ),
+    ...(notable.length > 0
+      ? [
+          heading(2, 'Packages to look at'),
+          table(
+            ['Verdict', 'Package', 'Why'],
+            notable.map((item) => [
+              VERDICTS[item.verdict],
+              quoted(`${item.name}@${item.version}`),
+              quoted(item.reasons.join('; ')),
+            ]),
+          ),
+        ]
+      : []),
+  ];
+}
+
+function headline(source: readonly Finding[], others: number): string {
+  const worst = source[0];
+  if (!worst) {
+    return others > 0
+      ? `Nothing was found in the project's own source. There are ${number(others)} findings in tests, third-party code or built files.`
+      : 'Nothing was found in the files that were checked.';
+  }
+  const serious = source.filter((finding) => severityRank(finding.severity) >= 3).length;
+  return serious > 0
+    ? `${number(serious)} of ${number(source.length)} findings in source code need attention first.`
+    : `${number(source.length)} findings in source code. The most serious is ${worst.severity}.`;
+}
+
+function severityTable(findings: readonly Finding[]): MarkdownBlockNode {
+  const places = PLACES.filter((place) => findings.some((finding) => finding.place === place));
+  const severities = SEVERITIES.filter((severity) =>
+    findings.some((finding) => finding.severity === severity),
+  ).reverse();
+  const amount = (severity: Severity, place: Place) =>
+    findings.filter((finding) => finding.severity === severity && finding.place === place).length;
+  return table(
+    ['Severity', ...places.map((place) => PLACE_NAMES[place])],
+    severities.map((severity) => [
+      capital(severity),
+      ...places.map((place) => number(amount(severity, place))),
+    ]),
+  );
+}
+
+function changes({ changes, findings }: ScanResult): MarkdownBlockNode[] {
+  if (!changes) return [];
+  const added = findings.filter(
+    (finding) => changes.added.includes(finding.fingerprint) && !finding.triage,
+  );
+  const items = [
+    ...added.map((finding) => [strong('New:'), ' ', quoted(finding.title), ', ', at(finding)]),
+    ...changes.resolved.map((finding) => [
+      strong('Gone:'),
+      ' ',
+      quoted(finding.title),
+      ', ',
+      at(finding),
+    ]),
+  ];
+  return [
+    heading(2, `Since snapshot ${changes.sinceSnapshot}`),
+    items.length === 0
+      ? paragraph('The code that changed brought no new findings and removed none.')
+      : list(items.slice(0, MAX_LOCATIONS)),
+    ...(items.length > MAX_LOCATIONS
+      ? [paragraph(`${number(items.length - MAX_LOCATIONS)} more are in the JSON export.`)]
+      : []),
+  ];
+}
+
+function siteCoverage(askedForHidden: boolean): string {
+  const seen =
+    'Linie read what the site links to and what its pages load, as a visitor without an account gets it. Pages that its scripts put together in the browser, and scripts from other sites, are not part of this.';
+  return askedForHidden
+    ? `${seen} It also asked for files that are often left public by mistake.`
+    : `${seen} It did not look for hidden files, which it does only for a site that is proven to be yours.`;
+}
+
+function coverage({ coverage, review, snapshot, askedForHidden }: ScanResult): MarkdownBlockNode[] {
+  const gaps: string[] = [];
+  if (coverage.pending > 0) gaps.push(`${files(coverage.pending)} not checked yet`);
+  if (coverage.failed > 0) {
+    gaps.push(`${files(coverage.failed)} could not be checked; the next scan tries again`);
+  }
+  if (coverage.tooLarge > 0) gaps.push(`${files(coverage.tooLarge)} too large for the text checks`);
+  if (coverage.binary > 0)
+    gaps.push(`${files(coverage.binary)} not text; only recorded, not checked`);
+
+  const omitted = Map.groupBy(snapshot.omissions, (omission) => omission.reason);
+  return [
+    heading(2, 'What was covered'),
+    paragraph(
+      `Linie's built-in checks read ${number(coverage.analyzed)} of ${files(coverage.files)}. They look for known patterns, and a problem that matches none is not reported. Nothing was run.`,
+    ),
+    ...(askedForHidden === null ? [] : [paragraph(siteCoverage(askedForHidden))]),
+    reviewCoverage(review),
+    ...(gaps.length > 0 ? [paragraph('Not checked:'), list(gaps.map((gap) => [gap]))] : []),
+    ...(omitted.size > 0
+      ? [
+          paragraph('Not part of the scan:'),
+          list(
+            [...omitted].flatMap(([reason, group]) => [
+              ...group
+                .slice(0, 10)
+                .map((omission) => [quoted(omission.path), `, ${OMISSION_REASONS[reason]}`]),
+              ...(group.length > 10
+                ? [[`${number(group.length - 10)} more, ${OMISSION_REASONS[reason]}`]]
+                : []),
+            ]),
+          ),
+        ]
+      : []),
+  ];
+}
+
+function reviewCoverage(review: ReviewCoverage | null): MarkdownBlockNode {
+  if (!review) return paragraph('No AI model was used.');
+  const unread = review.eligible - review.reviewed;
+  return paragraph(
+    `An AI model on this computer (${review.models.join(', ') || 'none finished'}) read ${number(review.reviewed)} of the ${files(review.eligible)} worth reading, most important first. ${number(unread)} ${unread === 1 ? 'was' : 'were'} not read by a model. Models miss problems and report some that are not real, so check their findings yourself.`,
+    review.setAside > 0
+      ? ` ${number(review.setAside)} of its concerns were set aside: they misquoted the file, or a second look did not confirm them.`
+      : '',
+  );
+}
+
+/** One section for each kind of problem, worst first. */
+function problems(findings: readonly Finding[]): MarkdownBlockNode[] {
+  return [...Map.groupBy(findings, (finding) => finding.rule).values()].flatMap((group) => {
+    const [first] = group as [Finding, ...Finding[]];
+    if (isFromModel(first)) return opinions(group);
+    return [
+      heading(3, `${capital(first.severity)}: ${first.title}`),
+      paragraph(
+        first.detail,
+        ` Confidence: ${first.confidence}. Rule: ${first.rule}${first.cwe ? ` (${first.cwe})` : ''}.`,
+      ),
+      table(
+        ['Where', 'What', 'Id'],
+        group
+          .slice(0, MAX_LOCATIONS)
+          .map((finding) => [at(finding), quoted(finding.evidence), finding.fingerprint]),
+      ),
+      ...(group.length > MAX_LOCATIONS
+        ? [paragraph(`${number(group.length - MAX_LOCATIONS)} more are in the JSON export.`)]
+        : []),
+    ];
+  });
+}
+
+/** Findings from a model. The words are the model's, so they are quoted like a file's. */
+function opinions(findings: readonly Finding[]): MarkdownBlockNode[] {
+  const [first] = findings as [Finding, ...Finding[]];
+  const kind = first.rule.slice('ai/'.length).replaceAll('-', ' ');
+  return [
+    heading(3, `${capital(first.severity)}: ${kind}, reported by an AI model`),
+    paragraph(
+      `The model confirmed it on a second look, but no person has. Rule: ${first.rule}${first.cwe ? ` (${first.cwe})` : ''}. The quoted code was checked against the file.`,
+    ),
+    ...findings
+      .slice(0, MAX_LOCATIONS)
+      .flatMap((finding) => [
+        list([
+          [at(finding), ` (${finding.severity}, id ${finding.fingerprint})`],
+          [quoted(finding.evidence)],
+          [quoted(finding.title)],
+          [quoted(finding.detail)],
+        ]),
+      ]),
+  ];
+}
+
+/** Findings outside the project's own source, counted by rule. */
+function elsewhere(findings: readonly Finding[]): MarkdownBlockNode[] {
+  const others = findings.filter((finding) => finding.place !== 'source');
+  if (others.length === 0) return [];
+  const groups = Map.groupBy(others, (finding) => `${finding.place}\0${finding.rule}`);
+  return [
+    heading(2, 'Findings elsewhere'),
+    paragraph(
+      'Odd code is often deliberate in tests, and noisy in built files. It can also be where malware hides. The JSON export lists each one.',
+    ),
+    table(
+      ['Severity', 'Where', 'Problem', 'Count', 'First'],
+      [...groups.values()].map((group) => {
+        const [first] = group as [Finding, ...Finding[]];
+        return [
+          capital(first.severity),
+          PLACE_NAMES[first.place],
+          isFromModel(first) ? quoted(first.title) : first.title,
+          number(group.length),
+          at(first),
+        ];
+      }),
+    ),
+  ];
+}
+
+function at(finding: Finding) {
+  return quoted(`${finding.path}:${finding.line}`);
+}
+
+function date(ms: number): string {
+  return `${new Date(ms).toISOString().slice(0, 16).replace('T', ' ')} UTC`;
+}

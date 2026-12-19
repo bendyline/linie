@@ -1,7 +1,7 @@
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { resolveLinieHome } from './index.js';
+import { resolveLinieHome } from './index.ts';
 
 describe('resolveLinieHome', () => {
   it('defaults to .linie in the home directory', () => {

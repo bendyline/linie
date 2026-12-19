@@ -1,55 +1,87 @@
 # AI pipeline
 
-How Linie uses models, from M4. The approach is a hypothesis: the [benchmark](roadmap.md#the-benchmark-secbench) decides
-what stays.
+How Linie uses models. The [benchmark](roadmap.md#the-benchmark-secbench) decides what stays.
 
 ## File review
 
-The model gets one file with line numbers, the deterministic findings for it, and its imports and symbols. It has no
-tools. It must answer in a fixed JSON shape:
+The model gets one file with line numbers, and the places where the fixed checks found something. It has no tools. It
+must answer in a fixed JSON shape: what the file does, what it can do, where outside data enters, whether any text tries
+to influence the reviewer, and its concerns, each quoting the code.
 
-- what the file does
-- behaviour that matters, such as network or process use
-- entry points and trust boundaries
-- concerns, each quoting its evidence
-- whether the file appears to address its reviewer
+Then every concern has to survive two tests:
 
-Large files are split into overlapping windows. A report is cached by file hash, prompt, schema and model.
+1. **Is the quotation in the file?** Linie searches for it. A concern that quotes code the file does not contain is set
+   aside.
+2. **Does it hold up to a second look?** The model is asked again, about that one concern. It must decide whether the file
+   shows the problem, already prevents it, or leaves it to guesswork. To call it real, it must quote where outside data
+   enters, and Linie checks that quotation too.
+
+Whatever fails is counted in the report, never hidden. The second look matters most for small models. On the benchmark's
+23 files, with Qwen 3.5 4B on 18 December 2026:
+
+| | First look only | With the second look |
+| --- | --- | --- |
+| Right when it reports a problem | 48% | 90% |
+| Quiet on safe files | 27% | 91% |
+| Planted problems found | 83% | 75% |
+
+Other details:
+
+- The file sits between two lines with a random mark that it cannot know, so it cannot pretend to end early.
+- Both questions start with the same text, so the model reads the file only once.
+- Long files are split into overlapping parts. Minified and very long files are skipped, and counted.
+- An answer is stored by file content, question and model. Changing the question or the model asks again.
+- Files are read in order of [priority](scan-pipeline.md#priority). A scan can stop at any file and continue later.
 
 ## The ladder
 
-Whole-project analysis climbs in steps. Each step reads the results of earlier ones:
+`linie assess <name>` looks at a project as a whole, in steps. Each one reads the results of earlier ones:
 
 1. Architecture overview
 2. Data flow and trust boundaries
 3. Authentication and authorization review
 4. Threat model
-5. Gap analysis: form hypotheses, then investigate each one
-6. Verification: a separate pass tries to disprove each candidate finding
+5. Investigation: read the files each threat is about, and look for proof
+6. Second look: try to disprove each finding, as in file review
 
-Every step is a cached analysis that records what it read. The steps form a configurable graph, so the benchmark can
-remove or reorder them and compare results with a direct review. Diagrams are drawn by Linie from structured output,
-never from markup a model wrote.
+It works better after a scan with AI, because the steps start from what the model noted about each file.
 
-## Investigations
+- A step sees the project's files in order of importance, and only names files that exist. Made-up paths are dropped.
+- Every answer is kept, so asking again after a small change repeats only what that change affects. An answer that was not
+  usable is not kept, and is asked for again next time.
+- Each threat ends as confirmed, not found in the code, or could not be checked. The report lists all three.
+- A finding disappears once its file changes, until the next assessment.
 
-An investigation is the only time a model has tools. All of them read from Linie's store: list files, read part of a
-file, search, get a file report, get findings, look up a symbol. One more submits the result, and Linie validates it.
+### Does the ladder help?
 
-Gezel limits one turn to 96 tool calls and 80,000 characters per result, and does not yet summarize long conversations.
-So each investigation is one short turn that reads from the store and writes its answer back.
+Not yet, at finding flaws. Five small projects, three with a flaw that spans files and two without, were each reviewed twice
+with Qwen 3.5 4B on 18 December 2026. Each way builds on the same file reviews:
+
+| | Flaws found | False alarms | Extra time |
+| --- | --- | --- | --- |
+| File review only | 4 of 6 | 3 | |
+| Then list threats directly and investigate them | 4 of 6 | 5 | 275 s |
+| Then climb the whole ladder | 4 of 6 | 4 | 414 s |
+
+The same flaw was missed every time, in every way. The sample is small, and a larger model or project may give another
+picture. So an assessment runs only when you ask for it and is not part of any scan. What it adds today is a description of
+the project and a list of threats to think about.
+
+## Tools for models
+
+Models have none today. An investigation gets the files of one threat in the question itself, and that is safer and easier to
+repeat than letting a model look around. Larger projects may need more. Then the tools will be Linie's own and read-only, as
+[0003](decisions/0003-models-get-read-only-tools.md) says.
 
 ## Evidence
 
 Linie checks every quotation against the file before accepting a finding. See
 [0004](decisions/0004-ai-cannot-clear-findings.md).
 
-## Search and knowledge
+## Not built yet
 
-- Embeddings are cached for each chunk by file hash, chunking version and model, so unchanged files are never
-  embedded twice.
-- Search uses Gezel's retrieval package. Symbols and imports come from tree-sitter.
-- Security knowledge (CWE, OWASP, advisories) comes from Bendyline's computer security catalog, a `.gezk` file.
+- Search by meaning, with embeddings kept for each piece of text.
+- Security knowledge (CWE, OWASP) from Bendyline's computer security catalog.
 
 ## Which models
 

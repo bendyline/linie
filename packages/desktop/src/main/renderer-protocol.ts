@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { extname, isAbsolute, relative, resolve } from 'node:path';
-import { isTrustedRendererUrl } from './renderer-origin.js';
+import { isTrustedRendererUrl } from './renderer-origin.ts';
 
 /**
  * The UI talks to the app over IPC only, so the page may not open connections,

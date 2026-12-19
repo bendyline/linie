@@ -42,7 +42,13 @@
   },
   "files": ["dist", "!dist/**/*.map", "!dist/**/*.tsbuildinfo"],
   "dependencies": {
+    "@bendyline/gezel-app-sdk": "1.2.10",
+    "@bendyline/gezel-inference": "1.1.10",
     "@bendyline/linie": "workspace:*",
-    "@bendyline/linie-store": "workspace:*"
+    "@bendyline/linie-store": "workspace:*",
+    "@bendyline/squisq": "2.14.10",
+    "@bendyline/squisq-formats": "2.8.33",
+    "tar": "8.1.7",
+    "zod": "4.6.7"
   }
 }

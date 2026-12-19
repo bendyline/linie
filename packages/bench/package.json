@@ -14,14 +14,12 @@
   "engines": {
     "node": ">=24.0.0"
   },
-  "exports": {
-    ".": {
-      "@bendyline/source": "./src/index.ts",
-      "types": "./dist/index.d.ts",
-      "import": "./dist/index.js"
-    }
-  },
   "dependencies": {
-    "@bendyline/linie": "workspace:*"
+    "@bendyline/linie": "workspace:*",
+    "@bendyline/linie-engine": "workspace:*"
+  },
+  "scripts": {
+    "bench": "node --conditions=@bendyline/source src/cli.ts",
+    "bench:projects": "node --conditions=@bendyline/source src/project-cli.ts"
   }
 }

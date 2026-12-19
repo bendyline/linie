@@ -1,0 +1,53 @@
+import type {
+  AiModel,
+  Corpus,
+  CorpusSummary,
+  Decision,
+  FileChange,
+  HostEvent,
+  NetworkRequest,
+  SavedReportFormat,
+  ScanProfile,
+  ScanResult,
+  Settings,
+} from '@bendyline/linie';
+
+/** What the main process can ask of the engine, which runs in its own process. */
+export interface EngineMethods {
+  listCorpora(): CorpusSummary[];
+  addFolder(path: string): Corpus;
+  addNpmProject(lockfile: string): Promise<Corpus>;
+  addRelease(path: string): Corpus;
+  /** The address as Linie understands it, or an error. Sends nothing. */
+  readAddress(address: string): string;
+  addWebsite(address: string): Corpus;
+  getOwnershipProof(corpusId: string): string[];
+  removeCorpus(corpusId: string): Promise<void>;
+  startScan(corpusId: string, profile: ScanProfile): void;
+  assess(corpusId: string): void;
+  stopScan(corpusId: string): void;
+  getResult(corpusId: string): ScanResult | null;
+  getFileChanges(corpusId: string): FileChange[];
+  decideFinding(corpusId: string, fingerprint: string, decision: Decision | null): void;
+  getReport(corpusId: string): Promise<string>;
+  saveReport(corpusId: string, format: SavedReportFormat, path: string): Promise<void>;
+  getSettings(): Settings;
+  saveSettings(settings: Settings): void;
+  listModels(): Promise<AiModel[]>;
+  downloadModel(modelId: string): Promise<void>;
+  getNetworkLog(): NetworkRequest[];
+  setOnBattery(onBattery: boolean): void;
+}
+
+export type EngineMethod = keyof EngineMethods;
+
+export interface EngineRequest {
+  id: number;
+  method: EngineMethod;
+  args: unknown[];
+}
+
+export type EngineMessage =
+  | { type: 'reply'; id: number; value: unknown }
+  | { type: 'failure'; id: number; message: string }
+  | { type: 'event'; event: HostEvent };

@@ -27,3 +27,8 @@ allowBuilds:
   # against the checksums in the package.
   "electron": false
   "esbuild": true
+
+# Versions of indirect dependencies raised because of a known vulnerability.
+overrides:
+  # GHSA-238p-pmpm-9mq7. Comes with mermaid, through squisq-react.
+  "katex": "0.18.11"

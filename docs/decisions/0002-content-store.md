@@ -1,6 +1,7 @@
 # 0002 — The content store is its own package on `node:sqlite`
 
-Status: Accepted (2026-12). A spike at the start of M1 confirms `node:sqlite` inside an Electron utility process.
+Status: Accepted (2026-12). A spike confirmed that `node:sqlite` and worker threads both work inside an Electron
+utility process (Electron 43, SQLite 3.54).
 
 ## Context
 
@@ -29,4 +30,3 @@ but it holds only the current state of one project.
 
 - A change of line endings counts as a change to the file, and the file is analyzed again.
 - The package has no Linie-specific parts above it, so Gezel could adopt it later.
-- If the spike fails, a native driver replaces `node:sqlite` behind the same interface.

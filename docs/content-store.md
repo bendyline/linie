@@ -1,22 +1,18 @@
 # Content store
 
 The store answers two questions quickly: *what changed?* and *have we already analyzed this?* It is a separate package,
-`@bendyline/linie-store`, and knows nothing about AI or Gezel. Built in M1.
-
+`@bendyline/linie-store`, and knows nothing about AI or Gezel. 
 ## Files, trees and snapshots
 
 - **File:** identified by the SHA-256 of its raw bytes. Nothing is normalized, because whitespace and invisible
   characters can be the attack.
-- **Tree:** identified by the SHA-256 of its sorted entries. Each entry has a name, a kind (file, executable, symlink
-  or folder) and a hash. A fixed prefix keeps a tree hash from ever matching a file hash. Symlinks are recorded and
-  never followed out of the root.
+- **Tree:** identified by the SHA-256 of its sorted entries. Each entry has a name, a kind (file, link or folder) and a
+  hash. A fixed prefix keeps a tree hash from ever matching a file hash. A symlink is recorded by its target and never
+  followed. Empty folders and the executable bit are left out ([0005](decisions/0005-no-executable-bit.md)).
 - **Snapshot:** a root tree, where it came from, and the snapshot before it.
 
 Comparing two snapshots visits only the folders whose hashes differ. It reports files added, removed, modified and
 renamed (same content, new path).
-
-The executable bit does not exist on Windows. M1 must decide how to record it so that the same files give the same hash
-everywhere.
 
 ## Fast rescans
 
@@ -36,21 +32,25 @@ Each result is stored under four things:
 The same file in ten projects is analyzed once. Updating one rule set invalidates only that analyzer's results.
 An analysis of a whole project also records every result it read, and runs again only when one of them changes.
 
-## Scan queue
+## Scans
 
-The queue is a table of work items with a tier, a priority, an estimated cost and a state. A worker takes a lease on an
-item. If the worker dies, the lease expires and another worker takes over. A result is saved before its item is marked
-done, so repeating an item is harmless. This is what lets a scan stop and resume over days.
+There is no queue on disk. Every file without a usable result is work to do, so each scan works out its plan from the
+results it already has. That is what lets a scan stop, or be killed, and later continue without repeating anything.
+
+A scan claims its corpus before it starts and refreshes that claim every few seconds. No other program using the store can
+scan the same corpus at the same time. A claim that goes quiet for a minute belongs to a scan that died, and the next
+one takes over.
 
 ## What is kept
 
 | Source | Kept |
 | --- | --- |
 | Watched folder | Hashes, paths and short evidence quotes. Content is read from the folder and checked against its hash. Keeping full content is a setting. |
-| Packages, archives, websites | Full content, in compressed pack files (from M7) |
+| Packages, archives, websites | Full content, compressed, in a database of its own (`contents.db`) |
 
-Pack files exist because loose copies of malicious files would be quarantined by antivirus software mid-scan, and could
-be run by accident.
+Downloaded content never exists as loose files. Antivirus software would remove hostile ones in the middle of a scan, and
+someone could run them by accident. Linie's own 593 packages take 570 MB, most of it programs that come prebuilt for every
+system. Projects that use the same version share it, and it is deleted with the last corpus that needs it.
 
 ## Ignoring files
 
@@ -59,5 +59,11 @@ priority and nothing more. Every skipped file is recorded with its reason.
 
 ## Speed targets
 
-To be measured in M1, not promises: 100,000 files hashed for the first time in about a minute on an SSD, an unchanged
-folder rescanned in a few seconds, and a diff whose cost depends on the size of the change.
+Measured on 18 December 2026 on a Windows 11 desktop with 20 cores and an SSD, scanning a checkout of Gezel:
+
+| What | Target | Measured |
+| --- | --- | --- |
+| Read and hash 100,000 files | About a minute | 93,004 files (24 GB) in 23 seconds |
+| Rescan with no changes | A few seconds | 1.7 seconds |
+| Run the built-in checks | Minutes | 29,546 text files in 44 seconds, with two other scans running |
+| Compare snapshots | Depends on the change, not the size | Opens only folders that differ (tested) |

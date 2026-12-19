@@ -17,7 +17,7 @@ by Linie. Nothing here has been started.
 | G-6 | Let an app supply its own `.gezk` catalog | Optional; Linie can read catalogs directly | — |
 | G-7 | A stricter security profile for a single session or app | Using the user's own Gezel instead of a private one | — |
 | G-8 | Accept the secbench task pack in the evaluation harness | Model scores for security review | — |
-| G-9 | Keep raw website files when capturing, and separate the crawler from the connector | Website scanning | M9 |
+| G-9 | Keep raw website files when capturing, and separate the crawler from the connector | Website scanning. Linie now has a small crawler of its own, so nothing waits for this. | — |
 
 ## Where the code is today
 
@@ -45,4 +45,4 @@ Paths are in the Gezel repository.
 ## Developing against a local checkout
 
 Build the sibling repository, then run `pnpm link:gezel` or `pnpm link:squisq`. Undo it with the matching `unlink:` command
-before committing. No package depends on either one yet, so linking has no effect until M2 (squisq) and M4 (Gezel).
+before committing.

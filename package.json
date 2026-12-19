@@ -22,6 +22,8 @@
     "test": "vitest run",
     "build": "tsc -b && pnpm --filter linie-desktop run bundle",
     "test:desktop": "pnpm --filter linie-desktop run test:e2e",
+    "bench": "pnpm --filter @bendyline/linie-bench run bench",
+    "bench:projects": "pnpm --filter @bendyline/linie-bench run bench:projects",
     "dev": "pnpm --filter linie-desktop run dev",
     "link:gezel": "node scripts/gezel-link.mjs link",
     "unlink:gezel": "node scripts/gezel-link.mjs unlink",
@@ -34,6 +36,6 @@
     "@commitlint/config-conventional": "19.8.1",
     "@types/node": "24.13.3",
     "typescript": "6.0.3",
-    "vitest": "4.1.10"
+    "vitest": "4.1.12"
   }
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { AppInfoSchema } from './index.js';
+import { AppInfoSchema } from './index.ts';
 
 describe('AppInfoSchema', () => {
   it('accepts a name and version', () => {

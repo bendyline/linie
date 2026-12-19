@@ -18,8 +18,13 @@
     "start": "electron .",
     "test:e2e": "playwright test"
   },
+  "dependencies": {
+    "@bendyline/gezel-app-sdk": "1.2.10",
+    "@bendyline/gezel-inference": "1.1.10"
+  },
   "devDependencies": {
     "@bendyline/linie": "workspace:*",
+    "@bendyline/linie-engine": "workspace:*",
     "@bendyline/linie-react": "workspace:*",
     "@playwright/test": "1.58.2",
     "@types/react": "18.3.28",

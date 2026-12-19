@@ -5,18 +5,27 @@ defending. It never changes the code it scans.
 
 ## Milestones
 
+Everything is built except the parts of M5 and M8 that run other programs. Those wait for a sandbox from Gezel (G-1).
+
+| Status | Milestones |
+| --- | --- |
+| Built | M0 to M4, M6, M7, M9 |
+| Partly built | M5: comparing branches works, scanners do not exist yet. M8: archives open, installers do not. |
+
 | # | Milestone | Delivers | Needs from [Gezel](gezel-workstream.md) |
 | --- | --- | --- | --- |
 | **M0** | Foundations | Design, package structure, CI, an empty desktop window | — |
 | **M1** | Content store | Folder snapshots and diffs; CLI `corpus`, `snapshot`, `diff` | — |
-| **M2** | Light scan | Built-in checks, findings, first reports, the scan queue; CLI `scan`, `findings`, `report` | G-2 helps |
-| **M3** | Desktop app | Add and watch a folder, findings, diffs, report viewer, trust panel, installers | — |
+| **M2** | Light scan | Built-in checks, findings, first reports; CLI `scan`, `findings`, `dismiss`, `report` | — |
+| **M3** | Desktop app | Add and watch a folder, findings, diffs, report viewer, a page on what Linie can access | — |
 | **M4** | AI file review | Per-file review in priority order, resumable over days; first benchmark | G-4, G-5 help |
-| **M5** | External scanners | Opengrep, Gitleaks and zizmor in a sandbox; offline advisories; pull request against main | **G-1** |
-| **M6** | Whole-project analysis | Architecture, data flow, authentication review, threat model, investigations; MCP server | G-3, G-5 help |
+| **M5** | External scanners | Compare a branch with main; Opengrep, Gitleaks and zizmor in a sandbox | **G-1** |
+| **M6** | Whole-project analysis | Architecture, data flow, authentication review, threat model, investigations; hand-off reports; MCP server | G-3, G-5 help |
 | **M7** | npm bill of health | A verdict on every package in a lockfile, and on what changed between versions | — |
-| **M8** | Release files | zip, tgz, deb, exe and msi, including files nested inside them | **G-1**, G-2 |
-| **M9** | Websites | Download and analyze a site; detect changes; probe known paths on sites you prove you own | G-9 |
+| **M8** | [Release files](releases.md) | zip, tgz, deb and asar, also nested; later exe, msi and others | **G-1** |
+| **M9** | [Websites](websites.md) | Read and analyze a site; detect changes; look for exposed files on sites you prove you own | — |
+
+Installers wait for signing certificates. An unsigned installer is the wrong start for a security tool.
 
 Later candidates: opt-in cloud models, signed scan results to ship with a release, an audit of a developer's own
 machine (editor extensions, MCP servers, agent skills), a pre-publish check, and a VS Code extension.
@@ -35,26 +44,32 @@ Each of these is an automated test.
   a scanned folder is reported and has no effect.
 - **M6:** The benchmark compares the [ladder](ai-pipeline.md#the-ladder) with a direct review. A separate tool can
   fetch and work through findings over MCP.
+- **M8:** An archive made to fill the disk or to write outside its folder does neither. A file Linie cannot open is listed.
+- **M9:** Checking a site sends nothing but GET requests to that site, and asks for hidden files only with proof.
 - **M7:** A lockfile produces a bill of health that states its coverage. A known malicious version is flagged
   without AI.
 
-M1 starts with two short spikes: `node:sqlite` in an Electron utility process, and Gezel's private host started
-from both the CLI and the desktop app.
-
 ## The benchmark (secbench)
 
-`packages/bench` will hold security review tasks with known answers. Gezel's evaluation harness runs models on
-them and scores precision, recall and F1.
+`packages/bench` holds security review tasks with known answers: files with planted flaws, safe files that look alike, and
+files with text that tries to talk the reviewer out of a finding. Run it with a model that is installed:
 
-- **First version (M4):** single files with planted flaws, safe look-alikes, and text that tries to talk the
-  reviewer out of a finding.
-- **Second version (M6):** flaws that span files, comparisons of AI strategies, and findings per hour, which is
-  used to tune [scan priorities](scan-pipeline.md#priority).
+```sh
+pnpm bench llama-cpp:qwen3.5-4b-q4
+```
+
+Try every change to a prompt on it, and on a real project. Small, tidy samples make a model look better than it is: the
+first version of file review scored 80% on them, and nearly all of its findings in a real project were guesses.
+
+`pnpm bench:projects <model> [rounds]` does the same for small projects whose flaws span files, and compares ways to review
+a project. [What it showed](ai-pipeline.md#does-the-ladder-help).
+
+- **Next:** more and larger projects, and findings per hour, to tune [scan priorities](scan-pipeline.md#priority).
 
 ## Known risks
 
 - **Local models may not be precise enough.** That is why the benchmark arrives before the whole-project analysis.
 - **Gezel's `runTurn` API is a preview.** The engine reaches it through one interface, so a change stays in one file.
 - **Linux has no filesystem sandbox until G-1.** External scanners stay off there until it lands.
-- **The CLI and the desktop app may each start a Gezel host.** The scan queue prevents duplicate work. Whether
-  Gezel shares memory well between two hosts still needs testing.
+- **Only one program at a time can use Linie's models.** Gezel allows one host for each data folder, so the CLI and the
+  desktop app cannot both review. The second one says so.

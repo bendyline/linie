@@ -14,17 +14,17 @@ stay true, how it is enforced, and what is not covered.
 
 | # | Rule | Enforced by | From |
 | --- | --- | --- | --- |
-| 1 | Models get no network and no file access | Only Linie's read-only tools exist for them ([0003](decisions/0003-models-get-read-only-tools.md)) | M4 |
-| 2 | Only the app downloads, and it records each request | One download module; `egress.log` | M5 |
-| 3 | Scanned content is never executed | No package manager or `git` runs in a scanned folder; Linie unpacks archives itself | M1 |
+| 1 | Models get no network and no file access | They get no tools at all: Linie puts text in the question. If they ever get tools, only Linie's read-only ones ([0003](decisions/0003-models-get-read-only-tools.md)) | M4 |
+| 2 | Only the app downloads, and it records each request | One download module. Package checks use two fixed servers, a website check only the site you named; `egress.log` | M7 |
+| 3 | Scanned content is never executed | No package manager or `git` runs in a scanned folder; Linie unpacks archives itself, in memory | M1 |
 | 4 | Scanners and extractors run in an OS sandbox | No network, read-only input, one output folder; without a sandbox they do not run | M5 |
 | 5 | Configuration inside a scanned folder is never obeyed | Scanners run with config discovery off; the files are reported as findings | M2 |
 | 6 | AI cannot clear a deterministic finding | Findings are merged by rule; evidence is compared with the file ([0004](decisions/0004-ai-cannot-clear-findings.md)) | M4 |
 | 7 | Every file is accounted for | Scans record reviewed, skipped with a reason, or failed; reports show the counts | M2 |
 | 8 | Linie writes only its own data and requested exports | Writes go through the store and the exporter | M1 |
 
-Rule 3 covers `git` because settings inside a repository can make git run commands. Linie will read git data with its
-own code.
+Rule 3 covers `git` because settings inside a repository can make git run commands. Linie reads branches and commits with its
+own code, which handles only the data it needs.
 
 ## Reports are input too
 
@@ -32,13 +32,25 @@ A report quotes hostile code, and people will hand it to AI agents that can edit
 
 - Quoted content is always marked as quoted data.
 - Hand-off reports are structured, with a separate field for each quotation.
+- Links, images and markup in quoted text stay plain text in every export format.
 - Secret values are redacted. A report shows where a secret is, not what it is.
 
 ## Websites
 
-- Linie sends only GET requests and follows only links it finds on the site.
+- Linie sends only GET requests, only to the site you named, and follows only links it finds there.
 - It asks for paths the site does not link to, such as `/admin.php` or `/.env`, only after you prove you own the site
   with a DNS record or a file. Asking for them is reconnaissance, and even a GET can have side effects.
+- A public name may not lead into a private network, so a hostile site cannot aim Linie at your router.
+- The desktop app asks you, in a system dialog, before it contacts a new site. A page that was taken over cannot use an
+  address to send data out.
+
+[Websites](websites.md) has the details, and [0006](decisions/0006-websites-get-only.md) the reasons.
+
+## Agents that read findings
+
+`linie mcp` lets an AI agent list and read findings. It can change nothing, and opens no network port. Findings quote hostile
+code, so the server labels every quotation as data. Whether the agent heeds that is up to the agent: give one that reads
+findings no more access than it needs.
 
 ## Our own supply chain
 
@@ -52,5 +64,6 @@ A report quotes hostile code, and people will hand it to AI agents that can edit
 - **The inference engine is not sandboxed.** A bug in a model parser could be exploited by a malicious model file.
   [G-3](gezel-workstream.md) addresses this.
 - **Linux has no filesystem sandbox for scanners yet.** They stay off there until [G-1](gezel-workstream.md) lands.
+- **Installers are not opened.** Windows and Mac installers, 7z and xz files are listed as not opened.
 - **A clean report is not proof of safety.** It means these checks, at these versions, found nothing in the files listed.
 - **Other programs running as you** can read Linie's data directory.

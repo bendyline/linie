@@ -1,15 +1,12 @@
 import type { IpcMainInvokeEvent } from 'electron';
-import { isTrustedRendererUrl } from './renderer-origin.js';
+import { isTrustedRendererUrl } from './renderer-origin.ts';
 
-/** Throw unless the call came from the main frame of Linie's own page, with the expected arguments. */
-export function assertTrustedCall(
+/** Throw unless the call came from the main frame of Linie's own page. */
+export function assertTrustedSender(
   event: Pick<IpcMainInvokeEvent, 'sender' | 'senderFrame'>,
-  args: readonly unknown[],
-  expectedArguments: number,
 ): void {
   const frame = event.senderFrame;
   if (!frame || frame !== event.sender.mainFrame || !isTrustedRendererUrl(frame.url)) {
     throw new Error('Refused an IPC call from an untrusted frame');
   }
-  if (args.length !== expectedArguments) throw new Error('Refused a malformed IPC call');
 }

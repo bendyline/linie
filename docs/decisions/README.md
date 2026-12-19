@@ -10,3 +10,5 @@ one as superseded.
 | [0002](0002-content-store.md) | The content store is its own package on `node:sqlite` |
 | [0003](0003-models-get-read-only-tools.md) | Models get only Linie's read-only tools |
 | [0004](0004-ai-cannot-clear-findings.md) | AI cannot clear a deterministic finding |
+| [0005](0005-no-executable-bit.md) | Tree hashes leave out the executable bit |
+| [0006](0006-websites-get-only.md) | Websites: GET only, and hidden files only for the owner |
