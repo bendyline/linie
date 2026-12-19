@@ -33,7 +33,8 @@ app.listen(80);
   });
   try {
     const page = await app.firstWindow();
-    await page.getByRole('button', { name: 'AI review' }).click();
+    await page.getByRole('button', { name: 'Settings and help…' }).click();
+    await page.getByRole('tab', { name: 'AI' }).click();
     const inUse = page.getByRole('button', { name: 'Stop using' });
     const use = page.getByRole('button', { name: 'Use', exact: true });
     await expect(inUse.or(use).first()).toBeVisible({ timeout: 30_000 });
@@ -43,11 +44,12 @@ app.listen(80);
       await page.screenshot({ path: join(process.env.LINIE_SCREENSHOTS, 'models.png') });
     }
 
+    await page.getByRole('button', { name: 'Done' }).click();
     await app.evaluate(({ dialog }, path) => {
       Object.assign(dialog, { showOpenDialog: async () => ({ filePaths: [path] }) });
     }, project);
-    await page.getByRole('button', { name: 'Add', exact: true }).click();
-    await page.getByRole('button', { name: 'Add folder' }).click();
+    await page.getByRole('button', { name: 'Add…' }).click();
+    await page.getByRole('button', { name: 'Choose folder…' }).click();
     await expect(page.getByText('Checked 1 of 1 file')).toBeVisible();
     await page.getByRole('button', { name: 'Review with AI' }).click();
     await expect(page.getByText('A model read 1 of 1 file')).toBeVisible({ timeout: 120_000 });

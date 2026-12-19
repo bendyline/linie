@@ -1,6 +1,7 @@
 import { hash } from 'node:crypto';
 import type { Corpus, ScanProgress, Snapshot } from '@bendyline/linie';
 import type { ContentStore } from '@bendyline/linie-store';
+import { leadsToThisComputer } from '../net/addresses.ts';
 import type { Downloader } from '../net/downloader.ts';
 import type { Notes } from '../notes.ts';
 import { type CrawledFile, crawlSite, freePath } from './crawl.ts';
@@ -8,7 +9,7 @@ import { isOwner, probeSite } from './ownership.ts';
 import { checkSite } from './site-checks.ts';
 
 /** Change it when a site would be read or judged differently. */
-const VERSION = 'v1';
+const VERSION = 'v2';
 
 /** Parts of an answer that protect visitors, or say what the site runs on. */
 const KEPT_HEADERS = [
@@ -49,11 +50,14 @@ export async function snapshotWebsite(
     signal,
     onProgress: (done) => onProgress?.({ stage: 'downloading', done, total: null }),
   });
-  const askedForHidden = await isOwner(downloader, home, start, signal);
-  const exposed = askedForHidden ? await probeSite(downloader, start, signal) : [];
+  const thisComputerOnly = await leadsToThisComputer(start);
+  const askedForHidden = thisComputerOnly || (await isOwner(downloader, home, start, signal));
+  const exposed = askedForHidden
+    ? await probeSite(downloader, start, { signal, thisComputerOnly })
+    : [];
 
   const notes: Notes = {
-    findings: [...checkSite(crawl.files), ...exposed],
+    findings: [...checkSite(crawl.files, thisComputerOnly), ...exposed],
     closed: [],
     askedForHidden,
   };
@@ -78,7 +82,9 @@ export async function snapshotWebsite(
 }
 
 /** The lasting part of an answer. Dates and other things that always differ are left out. */
-function describeAnswer({ url, answer }: CrawledFile) {
+function describeAnswer({ url, answer, isElsewhere }: CrawledFile) {
+  // What protects this site matters. How a CDN answers does not, and it differs each time.
+  if (isElsewhere) return { url: url.href, 'content-type': answer.headers['content-type'] };
   const headers = KEPT_HEADERS.flatMap((name) => {
     const value = answer.headers[name];
     return value === undefined ? [] : [[name, value.replace(/'nonce-[^']{0,200}'/g, "'nonce-…'")]];

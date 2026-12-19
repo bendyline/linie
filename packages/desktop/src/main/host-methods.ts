@@ -50,11 +50,12 @@ export function registerHostMethods(engine: EngineClient): void {
     },
     addWebsite: async (typed) => {
       const address = await engine.call('readAddress', typed);
+      const { recheckDaily } = await engine.call('getSettings');
       // A page that was taken over could use an address to send data out, so the user decides here.
       const { response } = await dialog.showMessageBox(focusedWindow(), {
         type: 'question',
         message: `Let Linie read ${new URL(address).host}?`,
-        detail: `${address}\n\nLinie reads the pages this site links to and the scripts they load, now and once a day. It does not sign in or send anything else.`,
+        detail: `${address}\n\nLinie reads the pages this site links to and the code they load, also from other servers such as a CDN. ${recheckDaily ? 'It does so now and once a day. ' : ''}It does not sign in or send anything else.`,
         buttons: ['Read the site', 'Cancel'],
         cancelId: 1,
       });
@@ -67,6 +68,8 @@ export function registerHostMethods(engine: EngineClient): void {
     stopScan: (corpusId) => engine.call('stopScan', corpusId),
     getResult: (corpusId) => engine.call('getResult', corpusId),
     getFileChanges: (corpusId) => engine.call('getFileChanges', corpusId),
+    getFiles: (corpusId) => engine.call('getFiles', corpusId),
+    getFile: (corpusId, path) => engine.call('getFile', corpusId, path),
     decideFinding: (...args) => engine.call('decideFinding', ...args),
     getReport: (corpusId) => engine.call('getReport', corpusId),
     saveReport: async (corpusId, format) => {
@@ -80,10 +83,11 @@ export function registerHostMethods(engine: EngineClient): void {
       return filePath;
     },
     getSettings: () => engine.call('getSettings'),
-    saveSettings: (settings) => engine.call('saveSettings', settings),
+    changeSettings: (changes) => engine.call('changeSettings', changes),
     listModels: () => engine.call('listModels'),
     downloadModel: (modelId) => engine.call('downloadModel', modelId),
     getNetworkLog: () => engine.call('getNetworkLog'),
+    search: (text) => engine.call('search', text),
   };
 
   for (const [method, channel] of Object.entries(HOST_CHANNELS) as [HostMethod, string][]) {

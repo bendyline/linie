@@ -1,8 +1,10 @@
 import type { AppInfo } from './app-info.ts';
 import type { Corpus, FileChange } from './corpus.ts';
+import type { FileDetails, FileSummary } from './file.ts';
 import type { Severity, Triage } from './finding.ts';
 import type { Scan, ScanProfile, ScanProgress, ScanResult } from './scan.ts';
-import type { Settings } from './settings.ts';
+import type { SearchResults } from './search.ts';
+import type { Settings, SettingsChanges } from './settings.ts';
 
 /** IPC channel names, written `domain:verb`. */
 export const HOST_CHANNELS = {
@@ -19,14 +21,17 @@ export const HOST_CHANNELS = {
   stopScan: 'scan:stop',
   getResult: 'scan:result',
   getFileChanges: 'scan:file-changes',
+  getFiles: 'file:list',
+  getFile: 'file:get',
   decideFinding: 'finding:decide',
   getReport: 'report:get',
   saveReport: 'report:save',
   getSettings: 'settings:get',
-  saveSettings: 'settings:save',
+  changeSettings: 'settings:change',
   listModels: 'model:list',
   downloadModel: 'model:download',
   getNetworkLog: 'network:log',
+  search: 'search:find',
 } as const;
 
 /** Sent by the app to the UI, never the other way. */
@@ -72,12 +77,22 @@ export interface AiModel {
   recommended: boolean;
 }
 
+/** How far a model is from being ready. */
+export interface ModelProgress {
+  message: string;
+  /** 0 to 100, or null while the amount is not known. */
+  percent: number | null;
+  /** Null for steps that are not a download. */
+  bytes: { done: number; total: number } | null;
+}
+
 export type HostEvent =
   | { type: 'progress'; corpusId: string; progress: ScanProgress }
   /** A scan ended, or something about the corpus changed. Load it again. */
   | { type: 'changed'; corpusId: string; error: string | null }
-  /** `percent` is null while the amount is not known. */
-  | { type: 'model'; modelId: string; percent: number | null; message: string };
+  | { type: 'model'; modelId: string; progress: ModelProgress }
+  /** A download ended. When it worked, the model is now the chosen one. */
+  | { type: 'model-done'; modelId: string; error: string | null };
 
 /**
  * Everything the UI can ask of the app, as `window.linieHost`. The UI never
@@ -107,6 +122,10 @@ export interface LinieHost {
   getResult(corpusId: string): Promise<ScanResult | null>;
   /** Files that changed in the latest snapshot. */
   getFileChanges(corpusId: string): Promise<FileChange[]>;
+  /** Every file in the latest snapshot. Empty until the first scan. */
+  getFiles(corpusId: string): Promise<FileSummary[]>;
+  /** One file of the latest snapshot with its content, or null when it has no such file. */
+  getFile(corpusId: string, path: string): Promise<FileDetails | null>;
   /** Record a decision about a finding, or take it back with null. */
   decideFinding(corpusId: string, fingerprint: string, decision: Decision | null): Promise<void>;
   /** The report as Markdown, to show in the app. */
@@ -114,12 +133,14 @@ export interface LinieHost {
   /** Let the user choose where to save a report. Null when they cancel. */
   saveReport(corpusId: string, format: SavedReportFormat): Promise<string | null>;
   getSettings(): Promise<Settings>;
-  saveSettings(settings: Settings): Promise<void>;
+  changeSettings(changes: SettingsChanges): Promise<void>;
   listModels(): Promise<AiModel[]>;
-  /** Ends when the model is ready. Progress arrives as events. */
+  /** Download a model and review files with it from then on. Progress arrives as events. */
   downloadModel(modelId: string): Promise<void>;
   /** The last network requests, oldest first. */
   getNetworkLog(): Promise<NetworkRequest[]>;
+  /** Find projects, open findings and files that contain every word of the text. */
+  search(text: string): Promise<SearchResults>;
   onEvent(listener: (event: HostEvent) => void): () => void;
 }
 

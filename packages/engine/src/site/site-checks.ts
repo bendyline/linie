@@ -1,8 +1,7 @@
 import type { FileFinding } from '@bendyline/linie';
-import { isOnThisComputer } from '../net/downloader.ts';
 import type { PlacedFinding } from '../notes.ts';
 import type { CrawledFile } from './crawl.ts';
-import { readReferences, readTags } from './page.ts';
+import { isSameOwner, readReferences, readTags } from './page.ts';
 
 type Facts = Omit<FileFinding, 'line' | 'evidence'>;
 
@@ -97,7 +96,10 @@ const SOURCE_MAP = rule(
 const MAX_EVIDENCE = 200;
 
 /** What the answers of a site say about its protection. Each problem is reported once. */
-export function checkSite(files: readonly CrawledFile[]): PlacedFinding[] {
+export function checkSite(
+  files: readonly CrawledFile[],
+  isOnThisComputer: boolean,
+): PlacedFinding[] {
   const found = new Map<string, PlacedFinding>();
   const report = (facts: Facts, path: string, evidence: string) => {
     const key = `${facts.rule} ${evidence}`;
@@ -118,7 +120,7 @@ export function checkSite(files: readonly CrawledFile[]): PlacedFinding[] {
     const { headers } = home.answer;
     const policy = headers['content-security-policy'] ?? metaPolicy(home) ?? '';
     const isSecure = home.url.protocol === 'https:';
-    if (!isSecure && !isOnThisComputer(home.url)) report(NO_HTTPS, home.path, home.url.origin);
+    if (!isSecure && !isOnThisComputer) report(NO_HTTPS, home.path, home.url.origin);
     if (!policy) report(NO_POLICY, home.path, 'no Content-Security-Policy header');
     else if (allowsInlineScripts(policy)) report(WEAK_POLICY, home.path, policy);
     if (isSecure && !headers['strict-transport-security']) {
@@ -134,8 +136,9 @@ export function checkSite(files: readonly CrawledFile[]): PlacedFinding[] {
     }
   }
 
-  for (const { url, path, answer } of files) {
-    for (const cookie of answer.cookies) {
+  for (const { path, answer, isElsewhere } of files) {
+    // The owner of this site cannot change the cookies of another.
+    for (const cookie of isElsewhere ? [] : answer.cookies) {
       const missing = [
         !/;\s*secure/i.test(cookie) && 'Secure',
         !/;\s*httponly/i.test(cookie) && 'HttpOnly',
@@ -184,10 +187,4 @@ function allowsInlineScripts(policy: string): boolean {
   // Without either, scripts are not limited at all. A hash or nonce switches `unsafe-inline` off.
   if (!scripts) return true;
   return scripts.includes("'unsafe-inline'") && !scripts.some((v) => /^'(?:nonce|sha\d+)-/.test(v));
-}
-
-/** `static.example.com` belongs with `example.com` and `www.example.com`. */
-function isSameOwner(page: URL, other: URL): boolean {
-  const domain = page.hostname.replace(/^www\./, '');
-  return other.hostname === domain || other.hostname.endsWith(`.${domain}`);
 }

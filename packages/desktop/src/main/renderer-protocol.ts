@@ -4,12 +4,15 @@ import { isTrustedRendererUrl } from './renderer-origin.ts';
 
 /**
  * The UI talks to the app over IPC only, so the page may not open connections,
- * frame anything, or run inline or evaluated code.
+ * frame anything, or run inline or evaluated code. Inline styles are allowed
+ * because Monaco, which shows files, is built on them. They cannot load
+ * anything either. See docs/decisions/0007-one-editor-through-squisq.md.
  */
 export const CONTENT_SECURITY_POLICY = [
   "default-src 'none'",
   "script-src 'self'",
-  "style-src 'self'",
+  "worker-src 'self'",
+  "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data:",
   "font-src 'self'",
   "base-uri 'none'",
@@ -23,6 +26,7 @@ const CONTENT_TYPES: Readonly<Record<string, string>> = {
   '.js': 'text/javascript; charset=utf-8',
   '.png': 'image/png',
   '.svg': 'image/svg+xml',
+  '.ttf': 'font/ttf',
   '.woff2': 'font/woff2',
 };
 

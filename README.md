@@ -25,7 +25,8 @@ priority order, over days if needed, and picks up where it stopped.
   can act on them.
 - **AI models get no network and no file access.** They read what Linie shows them and nothing else.
 - **Your code stays on your computer.** Linie uses only local models. Checking npm packages sends their names to
-  npm and OSV. Checking a website asks that site for its pages. Nothing else leaves.
+  npm and OSV. Checking a website asks that site for its pages, and other servers for the code those pages load.
+  Nothing else leaves.
 - **"Not reviewed" never looks like "clean".** Every report says what was covered and what was not.
 
 The [security model](docs/security-model.md) has the full list and how each rule is enforced.

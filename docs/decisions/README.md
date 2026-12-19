@@ -12,3 +12,4 @@ one as superseded.
 | [0004](0004-ai-cannot-clear-findings.md) | AI cannot clear a deterministic finding |
 | [0005](0005-no-executable-bit.md) | Tree hashes leave out the executable bit |
 | [0006](0006-websites-get-only.md) | Websites: GET only, and hidden files only for the owner |
+| [0007](0007-one-editor-through-squisq.md) | One editor, hosted by squisq, and inline styles for it |

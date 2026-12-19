@@ -1,17 +1,23 @@
-import type { AppInfo, Corpus, CorpusSummary, LinieHost, ScanProgress } from '@bendyline/linie';
+import {
+  type AppInfo,
+  type Corpus,
+  type CorpusSummary,
+  type LinieHost,
+  type ScanProgress,
+  modelLabel,
+} from '@bendyline/linie';
 import { useCallback, useEffect, useState } from 'react';
-import { AddPage } from './add-page.tsx';
+import { AddDialog } from './add-dialog.tsx';
 import { CorpusView } from './corpus-view.tsx';
 import { ErrorMessage } from './error-message.tsx';
-import { ModelsPage } from './models-page.tsx';
+import { Home } from './home.tsx';
+import { progressLabel } from './progress-bar.tsx';
+import type { Target } from './search.tsx';
+import { SettingsDialog, type SettingsTab } from './settings-dialog.tsx';
 import { Sidebar } from './sidebar.tsx';
-import { TrustPage } from './trust-page.tsx';
-
-type Page =
-  | { kind: 'corpus'; corpusId: string }
-  | { kind: 'models' }
-  | { kind: 'trust' }
-  | { kind: 'start' };
+import { TitleBar } from './title-bar.tsx';
+import { useSettings } from './use-settings.ts';
+import { Wordmark } from './wordmark.tsx';
 
 export interface LinieAppProps {
   host: LinieHost;
@@ -24,7 +30,12 @@ export function LinieApp({ host, appInfo }: LinieAppProps) {
   const [progress, setProgress] = useState<ReadonlyMap<string, ScanProgress>>(new Map());
   /** Why the last check of a corpus failed. */
   const [failures, setFailures] = useState<ReadonlyMap<string, string>>(new Map());
-  const [page, setPage] = useState<Page>({ kind: 'start' });
+  /** Where the user went, or null for the home page. Each visit starts afresh. */
+  const [page, setPage] = useState<{ target: Target; visit: number } | null>(null);
+  const [isAdding, setIsAdding] = useState(false);
+  /** The tab that the settings opened with, or null while they are closed. */
+  const [settingsTab, setSettingsTab] = useState<SettingsTab | null>(null);
+  const control = useSettings(host);
   const [error, setError] = useState<string | null>(null);
 
   const attempt = useCallback(async (work: () => Promise<unknown>) => {
@@ -43,7 +54,7 @@ export function LinieApp({ host, appInfo }: LinieAppProps) {
   useEffect(() => {
     void reload();
     return host.onEvent((event) => {
-      if (event.type === 'model') return;
+      if (event.type === 'model' || event.type === 'model-done') return;
       setProgress((current) => {
         const next = new Map(current);
         if (event.type === 'progress') next.set(event.corpusId, event.progress);
@@ -60,53 +71,80 @@ export function LinieApp({ host, appInfo }: LinieAppProps) {
     });
   }, [host, reload]);
 
-  const add = (choose: () => Promise<Corpus | null>) =>
-    attempt(async () => {
-      const corpus = await choose();
-      if (!corpus) return;
-      await reload();
-      setPage({ kind: 'corpus', corpusId: corpus.id });
-    });
+  const show = async (corpus: Corpus) => {
+    setIsAdding(false);
+    await reload();
+    open({ corpusId: corpus.id });
+  };
+  const open = (target: Target) =>
+    setPage((current) => ({ target, visit: (current?.visit ?? 0) + 1 }));
 
-  if (corpora === null) return error ? <ErrorMessage text={error} /> : null;
-  const selected =
-    page.kind === 'corpus' ? corpora.find(({ corpus }) => corpus.id === page.corpusId) : undefined;
+  // One that was removed leads back to the home page.
+  const selected = page && corpora?.find(({ corpus }) => corpus.id === page.target.corpusId);
+  const openCorpus = (corpusId: string) => {
+    if (corpusId !== selected?.corpus.id) open({ corpusId });
+  };
+  const { download, problem, settings } = control;
+  const wentWrong = problem !== null && !settingsTab;
+  const model = download
+    ? progressLabel(download.progress)
+    : settings?.modelName || modelLabel(settings?.model ?? '');
+  const settingsNote =
+    wentWrong && !download ? 'Something went wrong' : model ? `Model: ${model}` : null;
 
   return (
     <div className="linie-app">
+      <TitleBar host={host} isHome={!selected} onHome={() => setPage(null)} onOpen={open} />
       <Sidebar
-        corpora={corpora}
+        corpora={corpora ?? []}
         progress={progress}
         selectedId={selected?.corpus.id ?? null}
-        page={page.kind}
-        onSelect={(corpusId) => setPage({ kind: 'corpus', corpusId })}
-        onTrust={() => setPage({ kind: 'trust' })}
-        onModels={() => setPage({ kind: 'models' })}
-        onAdd={() => setPage({ kind: 'start' })}
+        onSelect={openCorpus}
+        onSettings={() => setSettingsTab(download || wentWrong ? 'AI' : 'General')}
+        settingsNote={settingsNote}
+        onAdd={() => setIsAdding(true)}
       />
       <main className="linie-main">
         {error && <ErrorMessage text={error} />}
-        {page.kind === 'trust' ? (
-          <TrustPage host={host} appInfo={appInfo} attempt={attempt} />
-        ) : page.kind === 'models' ? (
-          <ModelsPage host={host} attempt={attempt} />
-        ) : selected ? (
+        {page && selected ? (
           <CorpusView
-            key={selected.corpus.id}
+            key={page.visit}
             host={host}
             summary={selected}
+            target={page.target}
             progress={progress.get(selected.corpus.id) ?? null}
             failure={failures.get(selected.corpus.id) ?? null}
             attempt={attempt}
-            onRemoved={() => {
-              setPage({ kind: 'start' });
-              void reload();
-            }}
+            hasModel={control.settings?.model !== null}
+            onChooseModel={() => setSettingsTab('AI')}
+            onRemoved={reload}
           />
+        ) : corpora === null ? null : corpora.length > 0 ? (
+          <Home corpora={corpora} progress={progress} onOpen={openCorpus} />
         ) : (
-          <AddPage host={host} add={add} />
+          <section className="linie-start">
+            <Wordmark />
+            <h1>Nothing to check yet</h1>
+            <p>
+              Linie can check a folder, the npm packages of a project, a release file or a website.
+              It looks for security problems, and never changes what it checks.
+            </p>
+            <button type="button" className="linie-primary" onClick={() => setIsAdding(true)}>
+              Add something to check…
+            </button>
+          </section>
         )}
       </main>
+      {isAdding && <AddDialog host={host} onAdded={show} onClose={() => setIsAdding(false)} />}
+      {settingsTab && (
+        <SettingsDialog
+          host={host}
+          appInfo={appInfo}
+          control={control}
+          firstTab={settingsTab}
+          onClose={() => setSettingsTab(null)}
+        />
+      )}
     </div>
   );
 }

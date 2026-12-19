@@ -8,11 +8,14 @@ import {
   DEFAULT_IGNORE,
   DEFAULT_SETTINGS,
   type FileChange,
+  type FileDetails,
+  type FileSummary,
   type Finding,
   LinieError,
   type Scan,
   type ScanProfile,
   type ScanResult,
+  type SearchResults,
   type Settings,
   SettingsSchema,
   type Severity,
@@ -33,12 +36,14 @@ import type { AiPort, PrepareOptions } from './ai/port.ts';
 import { decode } from './analyzers/analyze-content.ts';
 import { assessCorpus } from './assessment.ts';
 import { contentOf, contentRequest } from './content.ts';
+import { describeFile, listFiles } from './files.ts';
 import { collectFindings, compareFindings } from './findings.ts';
 import { Downloader } from './net/downloader.ts';
 import { LOCKFILE_NAMES, isPackageName } from './npm/lockfile.ts';
 import { fetchPackage } from './npm/registry.ts';
 import { type ReviewOptions, planReviews } from './review.ts';
 import { type ScanOptions, runScan } from './scan.ts';
+import { search } from './search.ts';
 import { proofInstructions } from './site/ownership.ts';
 
 /** Files a standard scan has a model read. Enough for the hotspots of most projects. */
@@ -215,7 +220,7 @@ export class Engine {
   }
 
   /** How to show that a website is yours, so that Linie may also look for files it exposes. */
-  proofOfOwnership(address: string): string[] {
+  proofOfOwnership(address: string): Promise<string[]> {
     return proofInstructions(this.home, readAddress(address));
   }
 
@@ -265,8 +270,8 @@ export class Engine {
     let noted = false;
     await this.ai.prepareModel(id, {
       ...options,
-      onProgress: (percent, message) => {
-        if (!noted && percent !== null) {
+      onProgress: (progress) => {
+        if (!noted && progress.percent !== null) {
           noted = true;
           this.downloader.note({
             method: 'GET',
@@ -276,7 +281,7 @@ export class Engine {
             bytes: 0,
           });
         }
-        options.onProgress?.(percent, message);
+        options.onProgress?.(progress);
       },
     });
   }
@@ -308,6 +313,30 @@ export class Engine {
       maxFiles: profile === 'standard' ? STANDARD_REVIEW_FILES : undefined,
       minutes: options.minutes,
     };
+  }
+
+  /** Every file in the latest snapshot and how its checks went. */
+  files(nameOrId: string): FileSummary[] {
+    return listFiles(this.store, this.#snapshot(this.corpus(nameOrId)));
+  }
+
+  /** Projects, open findings and files that contain every word of the text. */
+  search(text: string): SearchResults {
+    const all = this.store.listCorpora().map((corpus) => {
+      const snapshot = this.store.latestSnapshot(corpus.id);
+      return {
+        corpus,
+        findings: snapshot ? this.result(corpus.id).findings : [],
+        files: snapshot ? this.store.listFiles(snapshot.root) : [],
+      };
+    });
+    return search(all, text);
+  }
+
+  /** One file of the latest snapshot with its content, or null when it has no such file. */
+  file(nameOrId: string, path: string): FileDetails | null {
+    const corpus = this.corpus(nameOrId);
+    return describeFile(this.store, corpus, this.#snapshot(corpus), path);
   }
 
   /** What is known about a snapshot, by default the latest. */

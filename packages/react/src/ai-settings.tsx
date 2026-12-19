@@ -1,5 +1,8 @@
-import type { AiModel, LinieHost, Settings } from '@bendyline/linie';
-import { useCallback, useEffect, useState } from 'react';
+import { type AiModel, type LinieHost, type Settings, bytes } from '@bendyline/linie';
+import { useEffect, useState } from 'react';
+import { ErrorMessage } from './error-message.tsx';
+import { ProgressBar } from './progress-bar.tsx';
+import type { SettingsControl } from './use-settings.ts';
 
 const WHEN: readonly [Settings['reviewWhen'], string][] = [
   ['never', 'Only when I ask'],
@@ -7,58 +10,48 @@ const WHEN: readonly [Settings['reviewWhen'], string][] = [
   ['always', 'Whenever Linie is open, on mains power'],
 ];
 
-export interface ModelsPageProps {
+export interface AiSettingsProps {
   host: LinieHost;
-  attempt(work: () => Promise<unknown>): Promise<void>;
+  settings: Settings;
+  control: SettingsControl;
 }
 
 /** Choose the model that reads files, and when it may work on its own. */
-export function ModelsPage({ host, attempt }: ModelsPageProps) {
-  const [settings, setSettings] = useState<Settings | null>(null);
+export function AiSettings({ host, settings, control }: AiSettingsProps) {
+  const { download, change, chooseModel } = control;
   const [models, setModels] = useState<AiModel[] | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
-  const [download, setDownload] = useState<{ id: string; text: string } | null>(null);
 
-  const load = useCallback(
-    () =>
-      attempt(async () => {
-        setSettings(await host.getSettings());
-        setModels(await host.listModels());
-      }),
-    [host, attempt],
-  );
+  const isDownloading = download !== null;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: what is installed changes with every download
   useEffect(() => {
-    void load();
-    return host.onEvent((event) => {
-      if (event.type !== 'model') return;
-      const share = event.percent === null ? '' : `: ${Math.round(event.percent)}%`;
-      setDownload({ id: event.modelId, text: `${event.message}${share}` });
-    });
-  }, [host, load]);
+    let current = true;
+    host.listModels().then(
+      (list) => {
+        if (!current) return;
+        setModels(list);
+        // The list also told the app what the chosen model is called.
+        const chosen = list.find(({ id }) => id === settings.model);
+        if (chosen && chosen.name !== settings.modelName) void control.reload();
+      },
+      (error: Error) => current && setProblem(error.message),
+    );
+    return () => {
+      current = false;
+    };
+  }, [host, isDownloading]);
 
-  const save = (next: Settings) =>
-    attempt(async () => {
-      await host.saveSettings(next);
-      setSettings(next);
-    });
-  const use = (model: AiModel) =>
-    attempt(async () => {
-      if (!settings) return;
-      if (!model.installed) {
-        setDownload({ id: model.id, text: 'Starting' });
-        await host.downloadModel(model.id).finally(() => setDownload(null));
-      }
-      await save({ ...settings, model: model.id });
-      await load();
-    });
-
-  if (!settings) return null;
   const shown = (models ?? []).filter(
-    (model) => showAll || model.installed || model.recommended || model.id === settings.model,
+    (model) =>
+      showAll ||
+      model.installed ||
+      model.recommended ||
+      model.id === settings.model ||
+      model.id === download?.id,
   );
   return (
-    <section className="linie-models">
-      <h1>AI review</h1>
+    <div className="linie-models">
       <p>
         A model on this computer can read your files and look for problems that fixed checks miss,
         such as a missing permission check. It starts with the files that matter most, and continues
@@ -73,15 +66,16 @@ export function ModelsPage({ host, attempt }: ModelsPageProps) {
               type="radio"
               name="when"
               checked={settings.reviewWhen === value}
-              onChange={() => save({ ...settings, reviewWhen: value })}
+              onChange={() => change({ reviewWhen: value })}
             />{' '}
             {label}
           </label>
         ))}
       </fieldset>
 
-      <h2>Model</h2>
-      {models === null && <output>Looking for models</output>}
+      <h3>Model</h3>
+      {problem && <ErrorMessage text={problem} />}
+      {models === null && !problem && <output>Looking for models</output>}
       <ul>
         {shown.map((model) => (
           <li key={model.id}>
@@ -98,13 +92,13 @@ export function ModelsPage({ host, attempt }: ModelsPageProps) {
               </small>
             </div>
             {download?.id === model.id ? (
-              <output>{download.text}</output>
+              <ProgressBar progress={download.progress} label={`Download of ${model.name}`} />
             ) : model.id === settings.model ? (
-              <button type="button" onClick={() => save({ ...settings, model: null })}>
+              <button type="button" onClick={() => change({ model: null })}>
                 Stop using
               </button>
             ) : (
-              <button type="button" disabled={download !== null} onClick={() => use(model)}>
+              <button type="button" disabled={isDownloading} onClick={() => chooseModel(model)}>
                 {model.installed ? 'Use' : 'Download and use'}
               </button>
             )}
@@ -116,10 +110,10 @@ export function ModelsPage({ host, attempt }: ModelsPageProps) {
           Show {(models.length - shown.length).toLocaleString()} more
         </button>
       )}
-    </section>
+    </div>
   );
 }
 
-function size(bytes: number | null): string {
-  return bytes === null ? 'Not installed' : `${(bytes / 1e9).toFixed(1)} GB download`;
+function size(amount: number | null): string {
+  return amount === null ? 'Not installed' : `${bytes(amount)} download`;
 }

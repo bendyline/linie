@@ -1,14 +1,18 @@
 import { writeFile } from 'node:fs/promises';
 import {
+  type AiModel,
   type Corpus,
   type HostEvent,
   LinieError,
   type ScanProfile,
   type ScanProgress,
+  type SettingsChanges,
+  changeSettings,
 } from '@bendyline/linie';
 import {
   Engine,
   FolderWatcher,
+  isDueForRecheck,
   mayReviewUnattended,
   nextToReview,
   readAddress,
@@ -79,15 +83,10 @@ function start(
 const UNATTENDED_MINUTES = 30;
 let onBattery = false;
 
-const DAY_MS = 86_400_000;
-
-/** Packages get new advisories and websites new content without a sign, so look once a day. */
-const CHECKED_DAILY = new Set(['npm-project', 'npm-package', 'website']);
 function recheckDaily(): void {
-  for (const { corpus, checkedAt, scan } of engine.summaries()) {
-    const last = Math.max(checkedAt ?? 0, scan?.updatedAt ?? 0);
-    if (CHECKED_DAILY.has(corpus.source.kind) && Date.now() - last > DAY_MS)
-      startScan(corpus.id, 'light');
+  for (const summary of engine.summaries()) {
+    if (isDueForRecheck(engine.settings, summary, new Date()))
+      startScan(summary.corpus.id, 'light');
   }
 }
 
@@ -140,6 +139,48 @@ function added(corpus: Corpus): Corpus {
   return corpus;
 }
 
+function saveSettings(changes: SettingsChanges): void {
+  // The engine checks the result before it saves it.
+  engine.settings = changeSettings(engine.settings, changes);
+  keepSchedule();
+}
+
+/** A model that was chosen by its id alone, such as by an older Linie, gets its name here. */
+async function listModels(): Promise<AiModel[]> {
+  const models = await engine.ai.listModels();
+  const { model, modelName } = engine.settings;
+  const chosen = models.find(({ id }) => id === model);
+  if (chosen && chosen.name !== modelName) {
+    engine.settings = changeSettings(engine.settings, { modelName: chosen.name });
+  }
+  return models;
+}
+
+let isDownloading = false;
+
+/**
+ * Takes a while, and the window may be closed or reload meanwhile. So this
+ * process sees it through: it also chooses the model and tells how it ended.
+ */
+async function downloadModel(modelId: string): Promise<void> {
+  if (isDownloading) throw new LinieError('Linie is already downloading a model.');
+  isDownloading = true;
+  let error: string | null = null;
+  try {
+    await engine.prepareModel(modelId, {
+      onProgress: (progress) => emit({ type: 'model', modelId, progress }),
+    });
+    const model = (await engine.ai.listModels()).find(({ id }) => id === modelId);
+    saveSettings({ model: modelId, modelName: model?.name ?? null });
+  } catch (problem) {
+    error = (problem as Error).message;
+    throw problem;
+  } finally {
+    isDownloading = false;
+    emit({ type: 'model-done', modelId, error });
+  }
+}
+
 const methods: EngineMethods = {
   listCorpora: () => engine.summaries(),
   addFolder: (path) => {
@@ -151,7 +192,7 @@ const methods: EngineMethods = {
   addRelease: (path) => added(engine.release(path, null)),
   readAddress: (address) => readAddress(address).href,
   addWebsite: (address) => added(engine.website(address)),
-  getOwnershipProof: (corpusId) => {
+  getOwnershipProof: async (corpusId) => {
     const { source } = engine.corpus(corpusId);
     return source.kind === 'website' ? engine.proofOfOwnership(source.url) : [];
   },
@@ -175,6 +216,9 @@ const methods: EngineMethods = {
     engine.store.latestSnapshot(engine.corpus(corpusId).id) ? engine.result(corpusId) : null,
   getFileChanges: (corpusId) =>
     engine.store.latestSnapshot(corpusId)?.parentId ? engine.diff(corpusId).changes : [],
+  getFiles: (corpusId) => (engine.store.latestSnapshot(corpusId) ? engine.files(corpusId) : []),
+  getFile: (corpusId, path) =>
+    engine.store.latestSnapshot(corpusId) ? engine.file(corpusId, path) : null,
   decideFinding: (corpusId, fingerprint, decision) => {
     engine.triage(corpusId, fingerprint, decision);
     emit({ type: 'changed', corpusId, error: null });
@@ -182,16 +226,11 @@ const methods: EngineMethods = {
   getReport: async (corpusId) => (await report(corpusId, 'md')) as string,
   saveReport: async (corpusId, format, path) => writeFile(path, await report(corpusId, format)),
   getSettings: () => engine.settings,
-  saveSettings: (settings) => {
-    engine.settings = settings;
-    keepSchedule();
-  },
-  listModels: () => engine.ai.listModels(),
-  downloadModel: (modelId) =>
-    engine.prepareModel(modelId, {
-      onProgress: (percent, message) => emit({ type: 'model', modelId, percent, message }),
-    }),
+  changeSettings: saveSettings,
+  listModels,
+  downloadModel,
   getNetworkLog: () => engine.downloader.history(200),
+  search: (text) => engine.search(text),
   setOnBattery: (value) => {
     onBattery = value;
     keepSchedule();

@@ -9,6 +9,8 @@ import {
   type ScanProgress,
   type ScanResult,
   type Severity,
+  bytes,
+  changeSettings,
   describeSource,
   printable,
   severityRank,
@@ -24,7 +26,6 @@ import {
 import { Command, InvalidArgumentError, Option } from 'commander';
 import {
   assessmentLines,
-  bytes,
   changeLine,
   changeSummary,
   count,
@@ -298,15 +299,18 @@ open, such as Windows installers, are listed as such.`,
     .addHelpText(
       'after',
       `
-Reads the pages that the site links to and the scripts they load. It only sends GET
-requests, one at a time, without signing in. It follows robots.txt and leaves links
-alone that look like they change something. Once you prove that the site is yours, it
-also looks for files that should not be public, such as /.env.`,
+Reads the pages that the site links to and the scripts and styles they load, also from
+other servers such as a CDN. It only sends GET requests, one at a time, without signing
+in. It follows robots.txt and leaves links alone that look like they change something.
+Once you prove that the site is yours, it also looks for files there that should not be
+public, such as /.env. It never does that on other servers.`,
     )
     .action(
       run(async (engine, address: string, flags: { prove?: true; failOn?: Severity }) => {
-        const proof = engine.proofOfOwnership(address);
-        if (flags.prove) return { json: proof, text: proof };
+        if (flags.prove) {
+          const proof = await engine.proofOfOwnership(address);
+          return { json: proof, text: proof };
+        }
         const corpus = engine.website(address);
         await engine.scan(corpus.id, {
           signal: options.signal,
@@ -466,11 +470,14 @@ also looks for files that should not be public, such as /.env.`,
       if (!model.installed) {
         await engine.prepareModel(id, {
           signal: options.signal,
-          onProgress: (percent, message) =>
-            progress(percent === null ? message : `${message}: ${Math.round(percent)}%`),
+          onProgress: ({ message, percent, bytes: size }) => {
+            const share = percent === null ? '' : ` (${Math.round(percent)}%)`;
+            const amount = size ? `: ${bytes(size.done)} of ${bytes(size.total)}` : '';
+            progress(`${message}${amount}${share}`);
+          },
         });
       }
-      engine.settings = { ...engine.settings, model: id };
+      engine.settings = changeSettings(engine.settings, { model: id, modelName: model.name });
       return { json: { model: id }, text: [`Linie will review files with ${model.name}`] };
     }),
   );

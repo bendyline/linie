@@ -45,7 +45,8 @@ Each of these is an automated test.
 - **M6:** The benchmark compares the [ladder](ai-pipeline.md#the-ladder) with a direct review. A separate tool can
   fetch and work through findings over MCP.
 - **M8:** An archive made to fill the disk or to write outside its folder does neither. A file Linie cannot open is listed.
-- **M9:** Checking a site sends nothing but GET requests to that site, and asks for hidden files only with proof.
+- **M9:** Checking a site sends nothing but GET requests. It asks for hidden files only with proof and only on that site, and
+  other servers get requests only for the code its pages load.
 - **M7:** A lockfile produces a bill of health that states its coverage. A known malicious version is flagged
   without AI.
 

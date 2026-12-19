@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { printable } from './index.ts';
+import { modelLabel, printable } from './index.ts';
 
 describe('printable', () => {
   it('leaves ordinary text alone, whatever the language', () => {
@@ -17,4 +17,9 @@ describe('printable', () => {
   ])('escapes %s', (_name, input, expected) => {
     expect(printable(input)).toBe(expected);
   });
+});
+
+it('shows a model without its engine', () => {
+  expect(modelLabel('llama-cpp:qwen3.8-27b-q4')).toBe('qwen3.8-27b-q4');
+  expect(modelLabel('qwen3.8-27b-q4')).toBe('qwen3.8-27b-q4');
 });

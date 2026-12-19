@@ -159,7 +159,12 @@ describe('a scan with a model', () => {
   it('counts a file as failed when the answer is unusable, and tries it last next time', async () => {
     write({ 'login.js': 'login()', 'b.js': 'b()' });
     ai.answer = (path) => (path === 'login.js' ? 'I cannot help with that' : null);
-    engine.settings = { model: MODEL.id, reviewWhen: 'always' };
+    engine.settings = {
+      model: MODEL.id,
+      modelName: MODEL.name,
+      reviewWhen: 'always',
+      recheckDaily: false,
+    };
     await engine.scan('app');
     expect(engine.filesToReview('app')).toBe(2);
     await scan();
@@ -218,7 +223,7 @@ describe('choosing a model', () => {
 
   it('remembers the choice', async () => {
     write({ 'a.js': 'a()' });
-    engine.settings = { model: MODEL.id, reviewWhen: 'never' };
+    engine.settings = { ...engine.settings, model: MODEL.id };
     await engine.scan('app', { profile: 'standard' });
     expect(ai.paths).toEqual(['a.js']);
   });

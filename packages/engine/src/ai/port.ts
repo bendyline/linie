@@ -1,4 +1,4 @@
-import type { AiModel } from '@bendyline/linie';
+import type { AiModel, ModelProgress } from '@bendyline/linie';
 
 /**
  * The only way the engine reaches a model. Gezel implements it; tests use a
@@ -17,8 +17,7 @@ export interface AiPort {
 
 export interface PrepareOptions {
   signal?: AbortSignal | undefined;
-  /** 0 to 100, or null while the amount is not known. */
-  onProgress?: ((percent: number | null, message: string) => void) | undefined;
+  onProgress?: ((progress: ModelProgress) => void) | undefined;
 }
 
 export interface AiRequest {

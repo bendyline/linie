@@ -24,6 +24,7 @@ import { BUILT_IN_VERSION } from './analyzers/version.ts';
 import { latestAssessment } from './assessment.ts';
 import { notesOf } from './notes.ts';
 import { readRecord } from './npm/record.ts';
+import { OTHER_SERVERS } from './site/crawl.ts';
 
 const BUILT_IN = 'built-in';
 export const FILE_REVIEW = 'ai-file-review';
@@ -293,13 +294,21 @@ function concerns(source: CorpusSource, { rule, path }: Finding): boolean {
 
 /**
  * In a package, built files are the product. Only its tests are beside the
- * point. On a website, visitors can reach everything.
+ * point. On a website, visitors can reach everything, and code from another
+ * server can do as much as the site's own. Only its weak spots are up to others.
  */
-function placeIn(source: CorpusSource) {
-  const isProduct = (finding: Finding) =>
+export function placeIn(source: CorpusSource) {
+  type Placed = Pick<Finding, 'path' | 'rule' | 'place'>;
+  const isProduct = (finding: Placed) =>
     source.kind === 'website' || (isNpm(source) && finding.place !== 'test');
-  return (finding: Finding): Finding =>
-    isProduct(finding) ? { ...finding, place: 'source' } : finding;
+  const isOthersWeakness = ({ path, rule }: Placed) =>
+    source.kind === 'website' &&
+    path.startsWith(`${OTHER_SERVERS}/`) &&
+    rule.startsWith('weakness/');
+  return <Item extends Placed>(finding: Item): Item =>
+    isProduct(finding)
+      ? { ...finding, place: isOthersWeakness(finding) ? 'vendored' : 'source' }
+      : finding;
 }
 
 function packageHealth(

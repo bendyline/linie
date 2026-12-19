@@ -10,6 +10,7 @@ import {
   type ScanResult,
   type Severity,
   isFromModel,
+  modelLabel,
   severityRank,
 } from '@bendyline/linie';
 import type { MarkdownBlockNode, MarkdownDocument } from '@bendyline/squisq/markdown';
@@ -183,9 +184,9 @@ function changes({ changes, findings }: ScanResult): MarkdownBlockNode[] {
 
 function siteCoverage(askedForHidden: boolean): string {
   const seen =
-    'Linie read what the site links to and what its pages load, as a visitor without an account gets it. Pages that its scripts put together in the browser, and scripts from other sites, are not part of this.';
+    'Linie read what the site links to and the code its pages load, also from other servers, as a visitor without an account gets it. Pages that scripts put together in the browser, and scripts that other scripts add, are not part of this.';
   return askedForHidden
-    ? `${seen} It also asked for files that are often left public by mistake.`
+    ? `${seen} It also asked the site itself for files that are often left public by mistake.`
     : `${seen} It did not look for hidden files, which it does only for a site that is proven to be yours.`;
 }
 
@@ -230,7 +231,7 @@ function reviewCoverage(review: ReviewCoverage | null): MarkdownBlockNode {
   if (!review) return paragraph('No AI model was used.');
   const unread = review.eligible - review.reviewed;
   return paragraph(
-    `An AI model on this computer (${review.models.join(', ') || 'none finished'}) read ${number(review.reviewed)} of the ${files(review.eligible)} worth reading, most important first. ${number(unread)} ${unread === 1 ? 'was' : 'were'} not read by a model. Models miss problems and report some that are not real, so check their findings yourself.`,
+    `An AI model on this computer (${review.models.map(modelLabel).join(', ') || 'none finished'}) read ${number(review.reviewed)} of the ${files(review.eligible)} worth reading, most important first. ${number(unread)} ${unread === 1 ? 'was' : 'were'} not read by a model. Models miss problems and report some that are not real, so check their findings yourself.`,
     review.setAside > 0
       ? ` ${number(review.setAside)} of its concerns were set aside: they misquoted the file, or a second look did not confirm them.`
       : '',

@@ -2,8 +2,10 @@ import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { resolveTxt } from 'node:dns/promises';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { FileFinding } from '@bendyline/linie';
-import { type Downloader, isOnThisComputer } from '../net/downloader.ts';
+import { type FileFinding, LinieError } from '@bendyline/linie';
+import { decode } from '../analyzers/analyze-content.ts';
+import { leadsToThisComputer } from '../net/addresses.ts';
+import type { Downloader, PageOptions } from '../net/downloader.ts';
 import type { PlacedFinding } from '../notes.ts';
 
 /**
@@ -11,34 +13,54 @@ import type { PlacedFinding } from '../notes.ts';
  * does it only for someone who can change the site or its domain.
  */
 
-const PROOF_PATH = '/.well-known/linie-verification.txt';
 const PROOF_NAME = '_linie';
 
-/** The text that proves ownership of one site to this copy of Linie. */
+/**
+ * The code that proves ownership of one site to this copy of Linie. It is not
+ * a secret: it opens nothing, and no other copy accepts it.
+ */
 export function proofFor(home: string, host: string): string {
-  const path = join(home, 'site-key');
-  let key: string;
-  try {
-    key = readFileSync(path, 'utf8');
-  } catch {
-    key = randomBytes(32).toString('hex');
-    writeFileSync(path, key, { mode: 0o600 });
-  }
-  const digest = createHmac('sha256', key).update(host.toLowerCase()).digest('hex');
+  const digest = createHmac('sha256', siteKey(home)).update(host.toLowerCase()).digest('hex');
   return `linie-${digest.slice(0, 40)}`;
 }
 
-export function proofInstructions(home: string, site: URL): string[] {
-  if (isOnThisComputer(site)) return ['A site on this computer needs no proof.'];
+function siteKey(home: string): string {
+  const path = join(home, 'site-key');
+  try {
+    writeFileSync(path, randomBytes(32).toString('hex'), { mode: 0o600, flag: 'wx' });
+  } catch (error) {
+    // It is made once, and never replaced.
+    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+  }
+  const key = readFileSync(path, 'utf8').trim();
+  // An empty key would make codes that anyone can work out.
+  if (/^[0-9a-f]{64}$/.test(key)) return key;
+  throw new LinieError(
+    `${path} is damaged. Put the right key back, or delete it to get a new one. With a new key, each site needs a new proof.`,
+  );
+}
+
+/**
+ * Where a site can show its proof. The code is in the name, so that several
+ * people and sites can keep theirs side by side in one repository.
+ */
+function proofAddress(site: URL, proof: string): string {
+  return `${site.origin}/${proof}.txt`;
+}
+
+export async function proofInstructions(home: string, site: URL): Promise<string[]> {
+  if (await leadsToThisComputer(site)) return ['A site on this computer needs no proof.'];
   const proof = proofFor(home, site.host);
   return [
-    `To let Linie also ask ${site.host} for paths it does not link to, do one of these:`,
-    `  Serve a file at ${site.origin}${PROOF_PATH} with this text: ${proof}`,
+    `To let Linie also ask ${site.host} for files it does not link to, do one of these:`,
+    `  Put a file named ${proof}.txt in the root folder of the site, with this text: ${proof}`,
     `  Or add a DNS TXT record for ${PROOF_NAME}.${site.hostname} with this text: ${proof}`,
-    'Then check the site again. Linie looks for the proof in every check.',
+    'The code is not a secret, so you can commit the file, even to a public repository. It works only for this site and this copy of Linie.',
+    `Then check the site again. Linie looks for the file at ${proofAddress(site, proof)} in every check.`,
   ];
 }
 
+/** Whether a site on another computer shows the proof. */
 export async function isOwner(
   downloader: Downloader,
   home: string,
@@ -46,12 +68,13 @@ export async function isOwner(
   signal?: AbortSignal,
   lookUp: (name: string) => Promise<string[][]> = resolveTxt,
 ): Promise<boolean> {
-  if (isOnThisComputer(site)) return true;
   const proof = proofFor(home, site.host);
   try {
     const options = { why: `Look for proof that ${site.host} is yours`, maxBytes: 1000, signal };
-    const answer = await downloader.getPage(site.origin, site.origin + PROOF_PATH, options);
-    if (answer.status === 200 && answer.body.toString('utf8').trim() === proof) return true;
+    const answer = await downloader.getPage(site.origin, proofAddress(site, proof), options);
+    // The text counts too, because many sites answer every address with a page.
+    // Some editors and shells on Windows save text as UTF-16, which `decode` reads.
+    if (answer.status === 200 && decode(answer.body)?.trim() === proof) return true;
   } catch {
     signal?.throwIfAborted();
   }
@@ -173,11 +196,14 @@ const PROBES: readonly Probe[] = [
   },
 ];
 
-/** Ask for files that should never be public. Only for sites whose owner was confirmed. */
+/**
+ * Ask for files that should never be public. Only for sites whose owner was
+ * confirmed, or that are on this computer, and then only as long as they are.
+ */
 export async function probeSite(
   downloader: Downloader,
   site: URL,
-  signal?: AbortSignal,
+  { signal, thisComputerOnly }: Pick<PageOptions, 'signal' | 'thisComputerOnly'>,
 ): Promise<PlacedFinding[]> {
   const ask = async (path: string) => {
     const options = {
@@ -185,6 +211,7 @@ export async function probeSite(
       // Enough to recognize a file. Nobody needs a copy of a leaked database.
       maxBytes: 100_000,
       startOnly: true,
+      thisComputerOnly,
       signal,
     };
     try {

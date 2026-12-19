@@ -2,7 +2,7 @@
 
 `linie npm <project>` checks every package a lockfile installs. `linie npm <name>@<version>` checks one. The desktop app
 does the same from a lockfile you choose, and repeats it once a day, because advisories appear while your files stay the
-same.
+same. You can turn that off in its settings.
 
 ## How it works
 

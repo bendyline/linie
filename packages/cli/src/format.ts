@@ -9,23 +9,13 @@ import {
   type ReviewCoverage,
   SEVERITIES,
   type Snapshot,
+  bytes,
   isFromModel,
   printable,
 } from '@bendyline/linie';
 
 export function count(amount: number, singular: string, plural = `${singular}s`): string {
   return `${amount.toLocaleString('en-US')} ${amount === 1 ? singular : plural}`;
-}
-
-export function bytes(amount: number): string {
-  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
-  let value = amount;
-  let unit = 0;
-  while (value >= 1000 && unit < units.length - 1) {
-    value /= 1000;
-    unit += 1;
-  }
-  return `${unit === 0 ? value : value.toFixed(1)} ${units[unit]}`;
 }
 
 export function time(ms: number): string {

@@ -105,22 +105,25 @@ async function runBuiltInChecks(
   scan: Scan,
   options: ScanOptions,
 ): Promise<void> {
-  const jobs = planBuiltInChecks(store, roots);
+  const { jobs, known } = planBuiltInChecks(store, roots);
   const total = jobs.length;
   let done = 0;
-  const report = () => {
-    store.updateScan(scan.id, { done, total });
-    options.onProgress?.({ stage: 'checking', done, total });
-  };
+  let unsaved: { key: ResultKey; value: FileAnalysis }[] = [];
+  const report = () =>
+    options.onProgress?.({
+      stage: 'checking',
+      done: known + done + unsaved.length,
+      total: known + total,
+    });
+  store.updateScan(scan.id, { done, total });
   report();
   if (total === 0) return;
 
-  let unsaved: { key: ResultKey; value: FileAnalysis }[] = [];
   const save = () => {
     store.putResults(unsaved);
     done += unsaved.length;
     unsaved = [];
-    report();
+    store.updateScan(scan.id, { done, total });
   };
 
   const pool = new WorkerPool<AnalyzeRequest, FileAnalysis>(
@@ -137,6 +140,7 @@ async function runBuiltInChecks(
       });
       options.signal?.throwIfAborted();
       unsaved.push({ key, value });
+      report();
       if (unsaved.length >= RESULT_BATCH) save();
     });
   } finally {
@@ -145,18 +149,20 @@ async function runBuiltInChecks(
   }
 }
 
-/** One job for each distinct content that has no usable result. */
+/** One job for each distinct content that has no usable result, and how many do have one. */
 function planBuiltInChecks(store: ContentStore, roots: readonly string[]) {
   const jobs = new Map<string, { key: ResultKey; file: SnapshotFile }>();
+  const known = new Set<string>();
   for (const root of roots) {
     for (const file of store.listFiles(root)) {
       if (file.kind !== 'file') continue;
       const key = builtInKey(file);
       const id = `${key.settings}:${file.hash}`;
-      if (jobs.has(id)) continue;
+      if (jobs.has(id) || known.has(id)) continue;
       const existing = store.getResult(key) as FileAnalysis | undefined;
       if (!existing || existing.status === 'failed') jobs.set(id, { key, file });
+      else known.add(id);
     }
   }
-  return [...jobs.values()];
+  return { jobs: [...jobs.values()], known: known.size };
 }

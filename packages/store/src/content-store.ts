@@ -1,6 +1,6 @@
 import { hash as digest, randomUUID } from 'node:crypto';
 import { join } from 'node:path';
-import type { DatabaseSync } from 'node:sqlite';
+import type { DatabaseSync, StatementSync } from 'node:sqlite';
 import { zstdCompressSync, zstdDecompressSync } from 'node:zlib';
 import {
   type Corpus,
@@ -76,6 +76,8 @@ type Row = Record<string, unknown>;
 export class ContentStore {
   readonly #db: DatabaseSync;
   readonly #home: string;
+  #selectResult: StatementSync | undefined;
+  #selectNewestResult: StatementSync | undefined;
   #contents: DatabaseSync | null = null;
 
   /** Open the store in Linie's data directory, creating it when needed. */
@@ -325,6 +327,12 @@ export class ContentStore {
     return row ? toSnapshot(row) : null;
   }
 
+  /** The size of some content, and when it was first seen in any corpus. */
+  fileFacts(hash: string): { bytes: number; firstSeenAt: number } | null {
+    const row = this.#db.prepare('SELECT size, first_seen_at FROM files WHERE hash = ?').get(hash);
+    return row ? { bytes: row.size as number, firstSeenAt: row.first_seen_at as number } : null;
+  }
+
   /** The entries of one folder. */
   readFolder(tree: string): TreeEntry[] {
     return this.#readTree(tree);
@@ -341,12 +349,12 @@ export class ContentStore {
 
   /** The stored result, or undefined when this exact analysis has not run. */
   getResult(key: ResultKey): unknown {
-    const row = this.#db
-      .prepare(
-        `SELECT value FROM results
-         WHERE subject = ? AND analyzer = ? AND version = ? AND settings = ?`,
-      )
-      .get(key.subject, key.analyzer, key.version, key.settings);
+    // Asked once for every file, so preparing it each time would double the work.
+    this.#selectResult ??= this.#db.prepare(
+      `SELECT value FROM results
+       WHERE subject = ? AND analyzer = ? AND version = ? AND settings = ?`,
+    );
+    const row = this.#selectResult.get(key.subject, key.analyzer, key.version, key.settings);
     return row ? JSON.parse(row.value as string) : undefined;
   }
 
@@ -371,12 +379,11 @@ export class ContentStore {
 
   /** The newest result of one analyzer, whatever its version and settings. */
   getNewestResult(subject: string, analyzer: string): unknown {
-    const row = this.#db
-      .prepare(
-        `SELECT value FROM results WHERE subject = ? AND analyzer = ?
-         ORDER BY created_at DESC LIMIT 1`,
-      )
-      .get(subject, analyzer);
+    this.#selectNewestResult ??= this.#db.prepare(
+      `SELECT value FROM results WHERE subject = ? AND analyzer = ?
+       ORDER BY created_at DESC LIMIT 1`,
+    );
+    const row = this.#selectNewestResult.get(subject, analyzer);
     return row ? JSON.parse(row.value as string) : undefined;
   }
 

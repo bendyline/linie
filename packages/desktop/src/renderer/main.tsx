@@ -3,6 +3,7 @@ import { LinieApp } from '@bendyline/linie-react';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import '@bendyline/linie-react/styles.css';
+import './editor-workers.ts';
 
 declare global {
   interface Window {

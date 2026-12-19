@@ -1,14 +1,15 @@
 import { type CorpusSummary, SEVERITIES, type ScanProgress, printable } from '@bendyline/linie';
 import { amount, progressText } from './text.ts';
+import { Wall, wallFor } from './wall.tsx';
 
 export interface SidebarProps {
   corpora: readonly CorpusSummary[];
   progress: ReadonlyMap<string, ScanProgress>;
   selectedId: string | null;
-  page: string;
   onSelect(corpusId: string): void;
-  onTrust(): void;
-  onModels(): void;
+  onSettings(): void;
+  /** The model in use, or what the settings are busy with, such as a download. */
+  settingsNote: string | null;
   onAdd(): void;
 }
 
@@ -19,6 +20,7 @@ export function Sidebar(props: SidebarProps) {
         {props.corpora.map((summary) => {
           const { corpus } = summary;
           const running = props.progress.get(corpus.id);
+          const wall = running && wallFor(running, null);
           return (
             <li key={corpus.id}>
               <button
@@ -28,32 +30,23 @@ export function Sidebar(props: SidebarProps) {
               >
                 <strong>{printable(corpus.name)}</strong>
                 <small>{running ? progressText(running) : standing(summary)}</small>
+                {wall && <Wall {...wall} small />}
               </button>
             </li>
           );
         })}
       </ul>
-      <button
-        type="button"
-        aria-current={props.page === 'start' ? 'page' : undefined}
-        onClick={props.onAdd}
-      >
-        Add
+      <button type="button" aria-haspopup="dialog" onClick={props.onAdd}>
+        Add…
       </button>
       <button
         type="button"
         className="linie-bottom"
-        aria-current={props.page === 'models' ? 'page' : undefined}
-        onClick={props.onModels}
+        aria-haspopup="dialog"
+        onClick={props.onSettings}
       >
-        AI review
-      </button>
-      <button
-        type="button"
-        aria-current={props.page === 'trust' ? 'page' : undefined}
-        onClick={props.onTrust}
-      >
-        What Linie can access
+        Settings and help…
+        {props.settingsNote && <small>{props.settingsNote}</small>}
       </button>
     </nav>
   );

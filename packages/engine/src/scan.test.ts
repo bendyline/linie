@@ -69,6 +69,19 @@ describe('scan', () => {
     expect(await checked()).toBe(0);
   });
 
+  it('tells how far it is with all files, not only with the changed ones', async () => {
+    const seen: string[] = [];
+    const onProgress = ({ stage, done, total }: ScanProgress) => {
+      if (stage === 'checking') seen.push(`${done} of ${total}`);
+    };
+    write({ 'a.js': '1', 'b.js': '2', 'c.js': '3' });
+    await engine.scan('app', { onProgress });
+    expect(seen).toEqual(['0 of 3', '1 of 3', '2 of 3', '3 of 3']);
+    write({ 'b.js': '4' });
+    await engine.scan('app', { onProgress });
+    expect(seen.slice(4)).toEqual(['2 of 3', '3 of 3']);
+  });
+
   it('shows files as pending, not clean, until they are checked', async () => {
     write({ 'a.js': 'eval(input)' });
     await engine.snapshot('app');

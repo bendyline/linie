@@ -4,12 +4,16 @@ import type {
   CorpusSummary,
   Decision,
   FileChange,
+  FileDetails,
+  FileSummary,
   HostEvent,
   NetworkRequest,
   SavedReportFormat,
   ScanProfile,
   ScanResult,
+  SearchResults,
   Settings,
+  SettingsChanges,
 } from '@bendyline/linie';
 
 /** What the main process can ask of the engine, which runs in its own process. */
@@ -21,21 +25,24 @@ export interface EngineMethods {
   /** The address as Linie understands it, or an error. Sends nothing. */
   readAddress(address: string): string;
   addWebsite(address: string): Corpus;
-  getOwnershipProof(corpusId: string): string[];
+  getOwnershipProof(corpusId: string): Promise<string[]>;
   removeCorpus(corpusId: string): Promise<void>;
   startScan(corpusId: string, profile: ScanProfile): void;
   assess(corpusId: string): void;
   stopScan(corpusId: string): void;
   getResult(corpusId: string): ScanResult | null;
   getFileChanges(corpusId: string): FileChange[];
+  getFiles(corpusId: string): FileSummary[];
+  getFile(corpusId: string, path: string): FileDetails | null;
   decideFinding(corpusId: string, fingerprint: string, decision: Decision | null): void;
   getReport(corpusId: string): Promise<string>;
   saveReport(corpusId: string, format: SavedReportFormat, path: string): Promise<void>;
   getSettings(): Settings;
-  saveSettings(settings: Settings): void;
+  changeSettings(changes: SettingsChanges): void;
   listModels(): Promise<AiModel[]>;
   downloadModel(modelId: string): Promise<void>;
   getNetworkLog(): NetworkRequest[];
+  search(text: string): SearchResults;
   setOnBattery(onBattery: boolean): void;
 }
 

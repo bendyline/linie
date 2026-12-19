@@ -6,7 +6,8 @@ export default defineConfig({
   plugins: [react()],
   resolve: {
     conditions: ['@bendyline/source', ...defaultClientConditions],
-    dedupe: ['react', 'react-dom'],
+    // One copy of each, whichever package asks.
+    dedupe: ['react', 'react-dom', 'monaco-editor'],
   },
   build: {
     outDir: '../../dist/renderer',

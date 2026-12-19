@@ -1,9 +1,15 @@
-import { lookup } from 'node:dns';
 import http from 'node:http';
 import https from 'node:https';
-import { BlockList, type LookupFunction, isIPv6 } from 'node:net';
 import { brotliDecompressSync, gunzipSync, inflateSync } from 'node:zlib';
 import { LinieError } from '@bendyline/linie';
+import {
+  PUBLIC,
+  type Reach,
+  SITE,
+  THIS_COMPUTER,
+  assertWithin,
+  lookupWithin,
+} from './addresses.ts';
 
 /** What a site answered. A redirect is reported, never followed. */
 export interface PageAnswer {
@@ -18,6 +24,8 @@ export interface PageLimits {
   maxBytes: number;
   /** Take only the start of something larger, instead of failing. */
   startOnly?: boolean | undefined;
+  /** Which addresses the request may go to. Defaults to those of a site the user named. */
+  reach?: Reach | undefined;
   signal?: AbortSignal | undefined;
 }
 
@@ -30,20 +38,42 @@ const DECODERS: Record<string, typeof gunzipSync> = {
 };
 
 /**
+ * Each reach has its own connections. Otherwise a request could reuse one that
+ * was opened under other rules, and skip the check.
+ */
+const CONNECTIONS = new Map(
+  [SITE, PUBLIC, THIS_COMPUTER].map((reach) => {
+    const options = { keepAlive: true, timeout: 5000 };
+    const agents = { http: new http.Agent(options), https: new https.Agent(options) };
+    return [reach, { ...agents, lookup: lookupWithin(reach) }];
+  }),
+);
+function connections(reach: Reach) {
+  const found = CONNECTIONS.get(reach);
+  if (!found) throw new Error('Unknown reach');
+  return found;
+}
+
+/**
  * Ask a site for one page. Always a GET, without cookies or anything else that
  * says who is asking.
  */
 export async function getPage(url: URL, limits: PageLimits): Promise<PageAnswer> {
+  const { reach = SITE } = limits;
+  assertWithin(reach, url);
   const timeout = AbortSignal.timeout(TIMEOUT_MS);
   const signal = limits.signal ? AbortSignal.any([limits.signal, timeout]) : timeout;
   const response = await new Promise<http.IncomingMessage>((resolve, reject) => {
-    const { get } = url.protocol === 'https:' ? https : http;
+    const isSecure = url.protocol === 'https:';
+    const { get } = isSecure ? https : http;
     const headers = {
       accept: '*/*',
       'accept-encoding': limits.startOnly ? 'identity' : 'gzip, br',
       'user-agent': 'Linie',
     };
-    const request = get(url, { headers, signal, lookup: guardedLookup }, resolve);
+    const { lookup, http: plain, https: secure } = connections(reach);
+    const agent = isSecure ? secure : plain;
+    const request = get(url, { headers, signal, lookup, agent }, resolve);
     request.on('error', reject);
   });
 
@@ -78,54 +108,3 @@ function unpack(raw: Buffer, encoding: string | undefined, maxBytes: number): Bu
     throw new LinieError(`damaged, or larger than ${maxBytes} bytes`);
   }
 }
-
-/** Also matches IPv4 addresses that are written as IPv6. */
-const PRIVATE = new BlockList();
-for (const [address, prefix] of [
-  ['0.0.0.0', 8],
-  ['10.0.0.0', 8],
-  ['100.64.0.0', 10],
-  ['127.0.0.0', 8],
-  ['169.254.0.0', 16],
-  ['172.16.0.0', 12],
-  ['192.168.0.0', 16],
-  ['198.18.0.0', 15],
-  ['224.0.0.0', 3],
-] as const) {
-  PRIVATE.addSubnet(address, prefix, 'ipv4');
-}
-for (const [address, prefix] of [
-  ['::', 127],
-  ['fc00::', 7],
-  ['fe80::', 10],
-  ['ff00::', 8],
-] as const) {
-  PRIVATE.addSubnet(address, prefix, 'ipv6');
-}
-/** Names that say themselves that they are not on the public internet. */
-const LOCAL_NAME = /^[^.]+$|\.(?:localhost|local|lan|internal|intranet|corp|test|home\.arpa)$/i;
-
-/** Whether a name that looks public leads to a private address. */
-export function isUnexpected(host: string, address: string): boolean {
-  return !LOCAL_NAME.test(host) && PRIVATE.check(address, isIPv6(address) ? 'ipv6' : 'ipv4');
-}
-
-/**
- * A public site could point its name at a device in the user's own network, to
- * have Linie send requests there. This looks at the address that is really
- * used, so the name cannot change between the check and the request.
- */
-const guardedLookup: LookupFunction = (host, options, callback) => {
-  lookup(host, { ...options, all: true }, (error, addresses) => {
-    if (error) return callback(error, '', 0);
-    if (addresses.some(({ address }) => isUnexpected(host, address))) {
-      const refusal = new LinieError(
-        `${host} leads to a private network. To check a site there, give its address instead of this name.`,
-      );
-      return callback(refusal, '', 0);
-    }
-    if (options.all) return callback(null, addresses);
-    const [first] = addresses;
-    return callback(null, first?.address ?? '', first?.family ?? 4);
-  });
-};

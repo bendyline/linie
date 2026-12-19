@@ -30,6 +30,7 @@ export type Scan = z.infer<typeof ScanSchema>;
 
 export interface ScanProgress {
   stage: 'reading' | 'downloading' | 'checking' | 'reviewing' | 'assessing';
+  /** Includes what was already done before this scan. */
   done: number;
   /** Not known while reading files or a website. */
   total: number | null;

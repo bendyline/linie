@@ -1,7 +1,17 @@
 import { watch } from 'node:fs';
 import { join } from 'node:path';
 import { HOST_EVENT_CHANNEL } from '@bendyline/linie';
-import { BrowserWindow, Menu, type Session, app, powerMonitor, protocol, session } from 'electron';
+import {
+  BrowserWindow,
+  Menu,
+  type Session,
+  type TitleBarOverlay,
+  app,
+  nativeTheme,
+  powerMonitor,
+  protocol,
+  session,
+} from 'electron';
 import { EngineClient } from './engine-client.ts';
 import { registerHostMethods } from './host-methods.ts';
 import { RENDERER_URL, isLocalUrl, isTrustedRendererUrl } from './renderer-origin.ts';
@@ -9,6 +19,14 @@ import { serveRenderer } from './renderer-protocol.ts';
 
 const RENDERER_ROOT = join(import.meta.dirname, '..', 'renderer');
 const PRELOAD = join(import.meta.dirname, '..', 'preload', 'preload.cjs');
+// Windows picks the best size from an .ico. A Mac takes the icon of the app bundle instead.
+const ICON = join(
+  import.meta.dirname,
+  '..',
+  '..',
+  'assets',
+  process.platform === 'win32' ? 'icon.ico' : 'icon.png',
+);
 
 const engine = new EngineClient({
   entry: join(import.meta.dirname, 'engine-host.js'),
@@ -57,6 +75,19 @@ function setMenu(): void {
   );
 }
 
+/**
+ * The page draws the title bar, and the system its own buttons on top of it.
+ * The colors are the same as `--linie-bar`, which only the page can read.
+ */
+function titleBarOverlay(): TitleBarOverlay {
+  return {
+    color: nativeTheme.shouldUseDarkColors ? '#183a47' : '#1d4e60',
+    symbolColor: '#f3efe4',
+    // One less than the bar, because rounding can make it stick out below.
+    height: 39,
+  };
+}
+
 async function openWindow(): Promise<void> {
   const window = new BrowserWindow({
     width: 1200,
@@ -65,6 +96,10 @@ async function openWindow(): Promise<void> {
     minHeight: 480,
     show: false,
     title: 'Linie',
+    icon: ICON,
+    titleBarStyle: 'hidden',
+    titleBarOverlay: titleBarOverlay(),
+    trafficLightPosition: { x: 14, y: 13 },
     autoHideMenuBar: true,
     webPreferences: {
       preload: PRELOAD,
@@ -105,6 +140,14 @@ app.on('web-contents-created', (_event, contents) => {
     if (!isTrustedRendererUrl(event.url)) event.preventDefault();
   });
 });
+
+// A Mac keeps its buttons the same in light and dark.
+if (process.platform !== 'darwin') {
+  nativeTheme.on('updated', () => {
+    for (const window of BrowserWindow.getAllWindows())
+      window.setTitleBarOverlay(titleBarOverlay());
+  });
+}
 
 app.on('quit', () => engine.stop());
 

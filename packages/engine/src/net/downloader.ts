@@ -2,6 +2,7 @@ import { appendFileSync, mkdirSync, readFileSync, renameSync, statSync } from 'n
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { LinieError, type NetworkRequest } from '@bendyline/linie';
+import { PUBLIC, type Reach, SITE, THIS_COMPUTER, leadsToThisComputer } from './addresses.ts';
 import { type PageAnswer, getPage } from './get-page.ts';
 
 /** Servers Linie asks about packages. Gezel downloads models on its own. */
@@ -25,6 +26,8 @@ export type { PageAnswer };
 export interface PageOptions extends DownloadOptions {
   /** Take only the start of something larger, instead of failing. */
   startOnly?: boolean | undefined;
+  /** Refuse to ask any other computer, wherever the name leads by now. */
+  thisComputerOnly?: boolean | undefined;
 }
 
 /** A request that got an answer, but not a good one. */
@@ -38,9 +41,9 @@ export class HttpError extends LinieError {
 
 /**
  * Every network request of Linie goes through here, so that each one is
- * limited and written to `egress.log`. Scanned content never chooses a server:
- * package checks use two fixed ones, and a website check stays on the one site
- * the user named.
+ * limited and written to `egress.log`. Package checks use two fixed servers. A
+ * website check visits the site the user named. Only there can scanned content
+ * name another server, and only through `getPart`, which is stricter.
  */
 export class Downloader {
   readonly #log: string;
@@ -78,20 +81,43 @@ export class Downloader {
   async getPage(site: string, address: string, options: PageOptions): Promise<PageAnswer> {
     const url = new URL(address);
     if (url.origin !== site) throw new Error(`Linie may not leave ${site}`);
+    return this.#visit(url, options, options.thisComputerOnly ? THIS_COMPUTER : SITE);
+  }
+
+  /**
+   * Get code that a page of `site` loads from another server. The page chose the
+   * address, so it must be on the public internet and on the usual port, unless
+   * the site is on that very computer too.
+   */
+  async getPart(site: string, address: string, options: PageOptions): Promise<PageAnswer> {
+    const [from, url] = [new URL(site), new URL(address)];
+    if (from.hostname === url.hostname) return this.#visit(url, options, SITE);
+    if ((await leadsToThisComputer(from)) && (await leadsToThisComputer(url))) {
+      return this.#visit(url, options, THIS_COMPUTER);
+    }
+    if (url.port) throw new LinieError('it is on an unusual port');
+    return this.#visit(url, options, PUBLIC);
+  }
+
+  async #visit(url: URL, options: PageOptions, reach: Reach): Promise<PageAnswer> {
+    const isHere = await leadsToThisComputer(url);
     const now = Date.now();
-    const turn = isOnThisComputer(url) ? now : Math.max(now, this.#nextTurn.get(site) ?? 0);
-    this.#nextTurn.set(site, turn + SITE_PAUSE_MS);
+    const { origin } = url;
+    const turn = isHere ? now : Math.max(now, this.#nextTurn.get(origin) ?? 0);
+    this.#nextTurn.set(origin, turn + SITE_PAUSE_MS);
     if (turn > now) await sleep(turn - now, undefined, { signal: options.signal });
 
     const entry = { method: 'GET', url: url.href, why: options.why };
     try {
-      const answer = await getPage(url, options);
+      const answer = await getPage(url, { ...options, reach });
       this.note({ ...entry, result: String(answer.status), bytes: answer.body.length });
       return answer;
     } catch (error) {
-      const { message } = error as Error;
-      this.note({ ...entry, result: message, bytes: 0 });
-      throw error instanceof LinieError ? error : new LinieError(message);
+      // A name with several addresses fails with an empty message.
+      const { message, code } = error as NodeJS.ErrnoException;
+      const problem = message || code || 'no connection';
+      this.note({ ...entry, result: problem, bytes: 0 });
+      throw error instanceof LinieError ? error : new LinieError(problem);
     }
   }
 
@@ -165,10 +191,6 @@ export class Downloader {
       throw error;
     }
   }
-}
-
-export function isOnThisComputer({ hostname }: URL): boolean {
-  return /^(?:localhost|127\.\d+\.\d+\.\d+|\[::1\])$/.test(hostname);
 }
 
 class TooLargeError extends LinieError {

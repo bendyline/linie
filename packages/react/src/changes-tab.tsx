@@ -6,7 +6,7 @@ import {
   printable,
 } from '@bendyline/linie';
 import { useEffect, useState } from 'react';
-import { SeverityMark } from './findings-tab.tsx';
+import { SeverityMark } from './finding-detail.tsx';
 import { amount } from './text.ts';
 
 const MAX_FILES = 500;

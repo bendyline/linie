@@ -1,23 +1,18 @@
-import type { AppInfo, LinieHost, NetworkRequest } from '@bendyline/linie';
+import type { LinieHost, NetworkRequest } from '@bendyline/linie';
 import { printable } from '@bendyline/linie';
 import { useEffect, useState } from 'react';
-
-export interface TrustPageProps {
-  host: LinieHost;
-  appInfo: AppInfo;
-  attempt(work: () => Promise<unknown>): Promise<void>;
-}
+import { ErrorMessage } from './error-message.tsx';
 
 /** What this version can and cannot do. Change it whenever that changes. */
-export function TrustPage({ host, appInfo, attempt }: TrustPageProps) {
+export function AccessHelp({ host }: { host: LinieHost }) {
   const [requests, setRequests] = useState<NetworkRequest[] | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
   useEffect(() => {
-    void attempt(async () => setRequests(await host.getNetworkLog()));
-  }, [host, attempt]);
+    host.getNetworkLog().then(setRequests, (error: Error) => setProblem(error.message));
+  }, [host]);
 
   return (
-    <section>
-      <h1>What Linie can access</h1>
+    <>
       <dl className="linie-trust">
         <dt>Your files</dt>
         <dd>
@@ -27,9 +22,10 @@ export function TrustPage({ host, appInfo, attempt }: TrustPageProps) {
         <dt>The network</dt>
         <dd>
           Three things use it, and only after you ask. Checking npm packages sends their names and
-          versions to npm and to OSV, then downloads the packages, and repeats this once a day.
-          Checking a website reads its pages, also once a day, and sends nothing but the addresses
-          it asks for. Choosing an AI model downloads it through Gezel.
+          versions to npm and to OSV, then downloads the packages. Checking a website reads its
+          pages and the code they load from other servers, and sends nothing but the addresses it
+          asks for. Linie repeats both every day, unless you turn that off under General. Choosing
+          an AI model downloads it through Gezel.
         </dd>
         <dt>AI models</dt>
         <dd>
@@ -48,7 +44,8 @@ export function TrustPage({ host, appInfo, attempt }: TrustPageProps) {
         </dd>
       </dl>
 
-      <h2>Network requests</h2>
+      <h3>Network requests</h3>
+      {problem && <ErrorMessage text={problem} />}
       {requests?.length === 0 && <p>None so far.</p>}
       {requests && requests.length > 0 && (
         <details>
@@ -66,9 +63,6 @@ export function TrustPage({ host, appInfo, attempt }: TrustPageProps) {
           </ul>
         </details>
       )}
-      <p>
-        {appInfo.name} {appInfo.version}
-      </p>
-    </section>
+    </>
   );
 }

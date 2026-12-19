@@ -6,5 +6,5 @@ export {
   type SnapshotDiff,
   readAddress,
 } from './engine.ts';
-export { mayReviewUnattended, nextToReview } from './schedule.ts';
+export { isDueForRecheck, mayReviewUnattended, nextToReview } from './schedule.ts';
 export { FolderWatcher } from './watcher.ts';

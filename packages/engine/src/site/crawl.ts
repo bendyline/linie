@@ -1,11 +1,14 @@
 import { LinieError, type Omission } from '@bendyline/linie';
+import { fileKind } from '../analyzers/file-kind.ts';
 import type { Downloader, PageAnswer } from '../net/downloader.ts';
-import { readCodeReferences, readReferences } from './page.ts';
+import { isSameOwner, readCodeReferences, readImports, readReferences } from './page.ts';
 
 export interface CrawledFile {
   url: URL;
   path: string;
   answer: PageAnswer;
+  /** From another server than the site itself. */
+  isElsewhere: boolean;
 }
 
 export interface Crawl {
@@ -14,7 +17,9 @@ export interface Crawl {
 }
 
 export interface CrawlLimits {
-  files: number;
+  requests: number;
+  /** Other servers that pages load code from. */
+  servers: number;
   bytes: number;
   minutes: number;
 }
@@ -27,9 +32,11 @@ export interface CrawlOptions {
 
 /**
  * When to stop, however much more there is. At five requests a second, this
- * many files take over three minutes. All of them are in memory until the end.
+ * many take over three minutes. All files are in memory until the end.
  */
-const LIMITS: CrawlLimits = { files: 1000, bytes: 500_000_000, minutes: 30 };
+const LIMITS: CrawlLimits = { requests: 1000, servers: 30, bytes: 500_000_000, minutes: 30 };
+/** The folder for files from other servers. */
+export const OTHER_SERVERS = 'other-servers';
 const MAX_FILE_BYTES = 10_000_000;
 const MAX_ADDRESS_LENGTH = 2000;
 /** Every address left out is listed, up to a number that people can still read. */
@@ -45,12 +52,16 @@ const MEDIA =
   /\.(?:png|jpe?g|gif|webp|avif|bmp|ico|woff2?|ttf|otf|eot|mp[34]|m4[av]|webm|ogg|wav|mov)$/i;
 
 /**
- * How an address was found: part of a page, so every visitor's browser asks for
- * it; named in code, so it may not exist; or a link that a visitor can follow.
+ * How an address was found: a script or style that a page loads; something else
+ * it shows, such as a frame; named in code, so it may not exist; or a link that
+ * a visitor can follow.
  */
-type Origin = 'part' | 'code' | 'link';
+type Origin = 'part' | 'embed' | 'code' | 'link';
 
-/** Collect a site as a visitor's browser would get it, by following its own links. */
+/**
+ * Collect a site as a visitor's browser would get it, by following its own
+ * links. From other servers it takes only the code that the site's pages load.
+ */
 export async function crawlSite(
   downloader: Downloader,
   start: URL,
@@ -60,6 +71,8 @@ export async function crawlSite(
   const limits = { ...LIMITS, ...options.limits };
   const deadline = Date.now() + limits.minutes * 60_000;
   let bytes = 0;
+  let requests = 0;
+  const servers = new Set<string>();
   const files: CrawledFile[] = [];
   const omissions: Omission[] = [];
   let unlisted = 0;
@@ -75,17 +88,40 @@ export async function crawlSite(
   const seen = new Set([start.href]);
   const enqueue = (url: URL, from: Origin) => {
     url.hash = '';
-    if (url.origin !== start.origin || seen.has(url.href)) return;
-    if (url.href.length > MAX_ADDRESS_LENGTH) return;
+    // Linie visits as a stranger, also when a page offers it a name and password.
+    url.username = '';
+    url.password = '';
+    const isElsewhere = url.origin !== start.origin;
+    // A link to another site leads away from this one.
+    if (isElsewhere && from === 'link') return;
+    if (seen.has(url.href) || url.href.length > MAX_ADDRESS_LENGTH) return;
     seen.add(url.href);
     const skip = (why: string) => omit(url, 'not-requested', why);
-    const isStatic = STATIC.test(url.pathname);
+    const isLoaded = !isElsewhere && (from === 'part' || from === 'embed');
     if (MEDIA.test(url.pathname)) skip('images, fonts and media are not read');
-    else if (from !== 'part' && !isStatic && RISKY.test(url.pathname + url.search)) {
+    else if (!isLoaded && !STATIC.test(url.pathname) && RISKY.test(url.pathname + url.search)) {
       skip('asking for it may change something');
+    } else if (isElsewhere) {
+      const why = whyNotFrom(url, from);
+      if (why) skip(why);
+      else parts.push({ url, from });
     } else if (from === 'link' && url.search) skip('links with parameters are not followed');
     else if (!mayVisit(url)) skip('robots.txt asks to leave it alone');
     else (from === 'link' ? links : parts).push({ url, from });
+  };
+  /** Other servers never agreed to a check, so Linie takes only what every visitor's browser does. */
+  const whyNotFrom = (url: URL, from: Origin): string | null => {
+    const isCode = from === 'part' || /\.(?:js|mjs|css|wasm)$/i.test(url.pathname);
+    const isOwnMap = url.pathname.endsWith('.map') && isSameOwner(start, url);
+    if (!isCode && !isOwnMap) return 'only scripts and styles are read from other servers';
+    if (start.protocol === 'https:' && url.protocol === 'http:') {
+      return 'browsers refuse to load it without encryption';
+    }
+    if (!servers.has(url.origin) && servers.size >= limits.servers) {
+      return `only the first ${limits.servers} other servers are asked`;
+    }
+    servers.add(url.origin);
+    return null;
   };
 
   for (let next = links.shift(); next; next = parts.shift() ?? links.shift()) {
@@ -93,8 +129,8 @@ export async function crawlSite(
     const isStart = url === start;
     signal?.throwIfAborted();
     const enough =
-      files.length >= limits.files
-        ? `only the first ${limits.files} files are read`
+      requests >= limits.requests
+        ? `only the first ${limits.requests} addresses are asked for`
         : bytes >= limits.bytes
           ? `only the first ${limits.bytes / 1_000_000} MB are read`
           : Date.now() >= deadline
@@ -104,13 +140,20 @@ export async function crawlSite(
       omit(url, 'not-requested', enough);
       continue;
     }
+    const isElsewhere = url.origin !== start.origin;
+    const limit = { maxBytes: MAX_FILE_BYTES, signal };
+    requests += 1;
     let answer: PageAnswer;
     try {
-      answer = await downloader.getPage(start.origin, url.href, {
-        why: `Read ${start.host}`,
-        maxBytes: MAX_FILE_BYTES,
-        signal,
-      });
+      answer = isElsewhere
+        ? await downloader.getPart(start.origin, url.href, {
+            ...limit,
+            why: `Read code that ${start.host} loads from ${url.host}`,
+          })
+        : await downloader.getPage(start.origin, url.href, {
+            ...limit,
+            why: `Read ${start.host}`,
+          });
     } catch (error) {
       signal?.throwIfAborted();
       const { message } = error as Error;
@@ -137,14 +180,24 @@ export async function crawlSite(
       omit(url, 'not-downloaded', `the site answered ${status}`);
       continue;
     }
-    files.push({ url, path: freePath(savedPath(url), files), answer });
+    if (isElsewhere && /html/i.test(type)) {
+      omit(url, 'not-downloaded', 'it answered with a page instead of code');
+      continue;
+    }
+    files.push({
+      url,
+      path: freePath(savedPath(url, type, isElsewhere), files),
+      answer,
+      isElsewhere,
+    });
     bytes += answer.body.length;
     options.onProgress?.(files.length);
 
     const text = answer.body.toString('utf8');
+    for (const target of readImports(text, type, url)) enqueue(target, 'part');
     if (/html/i.test(type)) {
-      for (const { url: target, loaded } of readReferences(text, url)) {
-        enqueue(target, loaded ? 'part' : 'link');
+      for (const { url: target, loaded, isCode } of readReferences(text, url)) {
+        enqueue(target, isCode && loaded ? 'part' : loaded ? 'embed' : 'link');
       }
     } else if (/javascript|css/i.test(type)) {
       for (const target of readCodeReferences(text, url)) enqueue(target, 'code');
@@ -161,8 +214,8 @@ export async function crawlSite(
   return { files, omissions };
 }
 
-/** Where a file from the site goes in the snapshot. Parameters are left out, as they often change. */
-function savedPath(url: URL): string {
+/** Where a file goes in the snapshot. Parameters are left out, as they often change. */
+function savedPath(url: URL, type: string, isElsewhere: boolean): string {
   let path = url.pathname;
   try {
     path = decodeURIComponent(path);
@@ -174,9 +227,19 @@ function savedPath(url: URL): string {
     .filter((part) => part !== '' && part !== '.' && part !== '..')
     .map((part) => part.slice(0, 150));
   if (path.endsWith('/') || parts.length === 0) parts.push('index.html');
-  const last = parts.length - 1;
-  if (!/\.[a-z0-9]{1,8}$/i.test(parts[last] as string)) parts[last] += '.html';
-  return parts.join('/');
+  const name = parts.pop() as string;
+  // The checks go by the name, and `react@18.2.0` or `gtag/js` do not say what they are.
+  const isNamedScript = name.includes('.') && fileKind(name) === 'javascript';
+  const extension =
+    /javascript/i.test(type) && !isNamedScript
+      ? '.js'
+      : /css/i.test(type) && !/\.css$/i.test(name)
+        ? '.css'
+        : /\.[a-z0-9]{1,8}$/i.test(name)
+          ? ''
+          : '.html';
+  const folder = isElsewhere ? [OTHER_SERVERS, url.host.replace(':', '_')] : [];
+  return [...folder, ...parts, name + extension].join('/');
 }
 
 /**

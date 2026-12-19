@@ -20,7 +20,7 @@ const percent = (value: number) => `${Math.round(100 * value)}%`.padStart(5);
 
 try {
   for (const model of models) {
-    await engine.ai.prepareModel(model, { onProgress: (_percent, text) => console.error(text) });
+    await engine.ai.prepareModel(model, { onProgress: ({ message }) => console.error(message) });
     const started = performance.now();
     const queue = tasks.entries();
     const scores: TaskScore[] = [];

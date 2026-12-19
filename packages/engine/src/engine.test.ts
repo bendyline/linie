@@ -19,6 +19,16 @@ afterEach(async () => {
   rmSync(root, { recursive: true, force: true });
 });
 
+it('keeps the choices in a settings file from before a setting existed', () => {
+  writeFileSync(join(root, 'home', 'settings.json'), '{"model":"m","reviewWhen":"overnight"}');
+  expect(engine.settings).toEqual({
+    model: 'm',
+    modelName: null,
+    reviewWhen: 'overnight',
+    recheckDaily: true,
+  });
+});
+
 describe('addFolder', () => {
   it('names the corpus after the folder', () => {
     const corpus = engine.addFolder(join(root, 'app'));

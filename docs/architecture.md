@@ -59,7 +59,9 @@ The viewer shows raw HTML as text and turns no link into something to click. Two
 ## Desktop window
 
 - The page loads from `app://linie`, in development as well as in releases. There is no development server.
-- Its content policy allows Linie's own scripts, styles, images and fonts, and nothing else.
+- The page draws the title bar. The window buttons on it are the system's own.
+- Its content policy allows Linie's own scripts, styles, images and fonts, and nothing else. Inline styles are allowed, because
+  the [file viewer](decisions/0007-one-editor-through-squisq.md) needs them. They cannot load anything.
 - The session blocks every request that is not local and denies every browser permission.
 - One object, `window.linieHost`, reaches the main process. Each call is checked for sender, origin and arguments.
 - `packages/desktop/e2e` tests all of this against a local server that must receive no requests.

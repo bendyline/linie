@@ -53,8 +53,12 @@ export function createGezelPort(linieHome: string): AiPort {
         allowDownload: true,
         ...(options.signal && { signal: options.signal }),
         onProgress: ({ percent, bytesWritten, totalBytes, message }) => {
-          const share = totalBytes ? (100 * (bytesWritten ?? 0)) / totalBytes : percent;
-          options.onProgress?.(share ?? null, message);
+          const done = bytesWritten ?? 0;
+          options.onProgress?.({
+            message,
+            percent: (totalBytes ? (100 * done) / totalBytes : percent) ?? null,
+            bytes: totalBytes ? { done, total: totalBytes } : null,
+          });
         },
       });
     },

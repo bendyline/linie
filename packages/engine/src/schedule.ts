@@ -11,6 +11,25 @@ export function mayReviewUnattended(settings: Settings, now: Date, onBattery: bo
   return settings.reviewWhen === 'overnight' && (hour >= NIGHT_STARTS || hour < NIGHT_ENDS);
 }
 
+/** These change without a sign: packages get new advisories, and websites new content. */
+const CHECKED_DAILY = new Set<CorpusSummary['corpus']['source']['kind']>([
+  'npm-project',
+  'npm-package',
+  'website',
+]);
+const DAY_MS = 86_400_000;
+
+/** Whether it is time to check a corpus again without being asked. */
+export function isDueForRecheck(
+  settings: Settings,
+  { corpus, checkedAt, scan }: CorpusSummary,
+  now: Date,
+): boolean {
+  if (!settings.recheckDaily || !CHECKED_DAILY.has(corpus.source.kind)) return false;
+  // A check that failed counts too. Otherwise it would be tried every minute.
+  return now.getTime() - Math.max(checkedAt ?? 0, scan?.updatedAt ?? 0) > DAY_MS;
+}
+
 /** The corpus to review next: the one whose last scan is longest ago, among those with work left. */
 export function nextToReview(
   candidates: readonly { summary: CorpusSummary; remaining: number }[],

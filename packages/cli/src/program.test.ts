@@ -101,8 +101,9 @@ describe('linie', () => {
 
   it('explains how to prove that a site is yours, without asking the site', async () => {
     const text = await linie('site', 'example.com', '--prove');
-    expect(text).toContain('https://example.com/.well-known/linie-verification.txt');
-    expect(text).toMatch(/linie-[0-9a-f]{40}/);
+    const code = /linie-[0-9a-f]{40}/.exec(text)?.[0];
+    expect(text).toContain(`a file named ${code}.txt in the root folder of the site`);
+    expect(text).toContain(`https://example.com/${code}.txt`);
     expect(await linie('site', 'example.com', '--prove')).toBe(text);
     expect(await linie('site', 'example.org', '--prove')).not.toBe(text);
     expect(await linie('network')).toContain('Linie has made no network requests');

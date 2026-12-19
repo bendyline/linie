@@ -15,7 +15,7 @@ stay true, how it is enforced, and what is not covered.
 | # | Rule | Enforced by | From |
 | --- | --- | --- | --- |
 | 1 | Models get no network and no file access | They get no tools at all: Linie puts text in the question. If they ever get tools, only Linie's read-only ones ([0003](decisions/0003-models-get-read-only-tools.md)) | M4 |
-| 2 | Only the app downloads, and it records each request | One download module. Package checks use two fixed servers, a website check only the site you named; `egress.log` | M7 |
+| 2 | Only the app downloads, and it records each request | One download module. Package checks use two fixed servers; a website check uses the site you named and the public servers its pages load code from; `egress.log` | M7 |
 | 3 | Scanned content is never executed | No package manager or `git` runs in a scanned folder; Linie unpacks archives itself, in memory | M1 |
 | 4 | Scanners and extractors run in an OS sandbox | No network, read-only input, one output folder; without a sandbox they do not run | M5 |
 | 5 | Configuration inside a scanned folder is never obeyed | Scanners run with config discovery off; the files are reported as findings | M2 |
@@ -35,12 +35,20 @@ A report quotes hostile code, and people will hand it to AI agents that can edit
 - Links, images and markup in quoted text stay plain text in every export format.
 - Secret values are redacted. A report shows where a secret is, not what it is.
 
+## Showing hostile files
+
+The app can show the source of every file it checked. A file opens as plain text in a read-only editor: no links to click, no
+preview, and no language service that analyzes it. Hidden and direction-changing characters are made visible. Linie opens a file
+only if it is in the last snapshot and still has the content that was checked.
+
 ## Websites
 
-- Linie sends only GET requests, only to the site you named, and follows only links it finds there.
+- Linie sends only GET requests, and follows links only on the site you named. From other servers it takes only the scripts
+  and styles that the site's pages load.
 - It asks for paths the site does not link to, such as `/admin.php` or `/.env`, only after you prove you own the site
-  with a DNS record or a file. Asking for them is reconnaissance, and even a GET can have side effects.
-- A public name may not lead into a private network, so a hostile site cannot aim Linie at your router.
+  with a DNS record or a file, and only on that site. Asking for them is reconnaissance, and even a GET can have side effects.
+- A public name may not lead into a private network. Code from other servers may not come from one at all, however its address
+  is written. So a hostile site cannot aim Linie at your router.
 - The desktop app asks you, in a system dialog, before it contacts a new site. A page that was taken over cannot use an
   address to send data out.
 

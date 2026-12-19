@@ -57,7 +57,8 @@ good next signal.
 
 ## Running in the background
 
-- The desktop app checks a folder when its files change, and npm packages and websites once a day.
+- The desktop app checks a folder when its files change, and npm packages and websites once a day, unless you turn
+  that off.
 - It can also have a model review files on its own: never (the default), at night, or whenever there are files left. It never
   does so on battery.
 - A scan can be stopped at any time and continues where it was.
