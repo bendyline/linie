@@ -6,6 +6,8 @@ import { createRequire } from 'node:module';
 import { build as bundleMain } from 'tsup';
 import { build as bundleRenderer } from 'vite';
 
+// Skips a catalog that is already unpacked and current.
+await import('./unpack-catalogs.mjs');
 await bundleMain({});
 const watcher = await bundleRenderer({ build: { watch: {} } });
 await new Promise((ready) => {

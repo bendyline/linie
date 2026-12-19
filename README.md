@@ -38,7 +38,7 @@ You need Node.js 24 and pnpm 11.15.1 (`corepack enable` provides it).
 ```sh
 pnpm install
 pnpm all     # typecheck, lint, test, build and the desktop window test
-pnpm dev     # open the desktop app and reload it as the UI changes
+pnpm app     # build and open the desktop app, and reload it as the UI changes (same as pnpm dev)
 ```
 
 Try a scan with the command line after `pnpm build`:

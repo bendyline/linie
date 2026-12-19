@@ -38,6 +38,7 @@ Reading git state is fine.
 | `pnpm typecheck` | Builds every library incrementally with `tsc -b` |
 | `pnpm lint` / `pnpm format` | Biome plus the layering check / fix what Biome can |
 | `pnpm test` | Unit tests. They read TypeScript source, so no build is needed. |
+| `pnpm app` | Builds and opens the debug desktop app, and reloads it as the UI changes. Same as `pnpm dev`. |
 | `pnpm build` | Libraries plus the desktop bundle |
 | `pnpm liniebench` | Measures models and review strategies. See [Liniebench](docs/liniebench.md). |
 | `pnpm test:desktop` | Opens the built desktop app and tests it. Run `pnpm build` first. |

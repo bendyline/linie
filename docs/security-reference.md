@@ -13,7 +13,8 @@ credit, and the app shows them below it.
 
 ## Packing it in
 
-`pnpm build` unpacks the catalog into the app and checks every file in it against its hash. It takes, in this order:
+`pnpm build` and `pnpm app` unpack the catalog into the app and check every file in it against its hash. They take, in
+this order:
 
 1. the file that `LINIE_SECURITY_REFERENCE` names,
 2. the newest one that was built in a knowledge checkout next to this one,
