@@ -82,7 +82,7 @@ function write(files: Record<string, string>): void {
 }
 
 const scan = (options: EngineScanOptions = {}) =>
-  engine.scan('app', { profile: 'comprehensive', model: MODEL.id, ...options });
+  engine.scan('app', { profile: 'project', model: MODEL.id, ...options });
 
 describe('a scan with a model', () => {
   it('adds what the model found, next to what the checks found', async () => {
@@ -199,9 +199,9 @@ describe('a scan with a model', () => {
 
   it('reads only the top files in a standard scan', async () => {
     write(Object.fromEntries(Array.from({ length: 60 }, (_, n) => [`f${n}.js`, `f(${n})`])));
-    await scan({ profile: 'standard' });
+    await scan({ profile: 'core' });
     expect(ai.paths).toHaveLength(40);
-    await scan({ profile: 'standard' });
+    await scan({ profile: 'core' });
     expect(ai.paths).toHaveLength(40);
   });
 
@@ -213,6 +213,7 @@ describe('a scan with a model', () => {
       modelName: MODEL.name,
       reviewWhen: 'always',
       recheckDaily: false,
+      elsewhere: null,
     };
     await engine.scan('app');
     expect(engine.filesToReview('app')).toBe(2);
@@ -264,7 +265,7 @@ describe('a scan with a model', () => {
 describe('choosing a model', () => {
   it('explains what to do when there is none to use', async () => {
     write({ 'a.js': 'a()' });
-    const deep = { profile: 'standard' } as const;
+    const deep = { profile: 'core' } as const;
     await expect(engine.scan('app', deep)).rejects.toThrow('Choose a model first');
     await expect(scan({ model: 'nope' })).rejects.toThrow('no model "nope"');
     await expect(scan({ model: 'test:missing' })).rejects.toThrow('Download the model first');
@@ -303,7 +304,7 @@ describe('choosing a model', () => {
   it('remembers the choice', async () => {
     write({ 'a.js': 'a()' });
     engine.settings = { ...engine.settings, model: MODEL.id };
-    await engine.scan('app', { profile: 'standard' });
+    await engine.scan('app', { profile: 'core' });
     expect(ai.paths).toEqual(['a.js']);
   });
 });

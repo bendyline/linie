@@ -22,7 +22,7 @@
   --linie-quiet: light-dark(#566165, #a3aeb0);
   --linie-accent: light-dark(#1d4e60, #8fc1d1);
   --linie-chosen: light-dark(#d5e1e4, #23404a);
-  /* The app colors the window buttons to match. See main.ts in the desktop package. */
+  /* Also behind the window buttons. On Linux the app colors those to match, in main.ts. */
   --linie-bar: light-dark(#1d4e60, #183a47);
   --linie-on-bar: #f3efe4;
   --linie-stone: light-dark(#1d4e60, #8fc1d1);
@@ -171,6 +171,24 @@ pre {
   position: relative;
 }
 
+/* The end of the bar: where the files go when they leave this computer, and what the AI does. */
+.linie-titlebar-end {
+  display: flex;
+  gap: 0.6rem;
+  align-items: center;
+  justify-self: end;
+}
+
+/* The other way round than the bar, because nobody may miss it. */
+.linie-app .linie-elsewhere {
+  height: 28px;
+  padding: 0 0.7rem;
+  border: 0;
+  background: var(--linie-on-bar);
+  color: #183a47;
+  white-space: nowrap;
+}
+
 /* Gezel's engine pill, in Linie's colors, as tall as the search field. */
 .linie-titlebar .gk-engine {
   --gk-text: var(--linie-text);
@@ -272,6 +290,8 @@ pre {
 }
 
 .linie-sidebar {
+  /* Puts text under the logo: the rest is the padding of the sidebar and the border of a button. */
+  --inset: calc(var(--linie-margin) - 0.75rem - 1px);
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
@@ -292,10 +312,32 @@ pre {
   position: relative;
   display: block;
   width: 100%;
+  padding-inline: var(--inset);
   border-color: transparent;
   background: none;
   text-align: left;
   overflow-wrap: anywhere;
+}
+
+/* What a project depends on is a part of it, so it hangs below. */
+.linie-sidebar .linie-part button {
+  padding-left: calc(var(--inset) + 1rem);
+}
+
+.linie-sidebar .linie-part strong {
+  font-weight: 500;
+}
+
+/* The button to add something reads like the end of the list, until someone goes for it. */
+.linie-sidebar > button {
+  padding-inline: var(--inset);
+  text-align: left;
+}
+
+.linie-sidebar > button:not(:hover, :focus-visible, :active) {
+  border-color: transparent;
+  background: none;
+  color: var(--linie-quiet);
 }
 
 .linie-sidebar small {
@@ -325,6 +367,59 @@ pre {
   min-width: 0;
   padding: var(--linie-margin);
   overflow-y: auto;
+}
+
+/* The outline that index.html in the desktop package shows until the app has started. */
+.linie-loading h1 {
+  color: var(--linie-quiet);
+}
+
+.linie-loading .linie-search {
+  height: 28px;
+  background: rgb(255 255 255 / 14%);
+}
+
+.linie-loading .linie-home ul {
+  margin-top: 2.85rem;
+}
+
+.linie-loading li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 1rem;
+  padding: 0.75rem 0.7rem;
+}
+
+.linie-loading .linie-bottom > div {
+  height: 2rem;
+  border: 1px solid var(--linie-line);
+  background: var(--linie-page);
+}
+
+/* Two lines of text, as bars. */
+.linie-ghost {
+  height: 2.4rem;
+  padding: 0.3rem 0;
+}
+
+.linie-sidebar .linie-ghost {
+  height: 2.6rem;
+  padding: 0.6rem calc(var(--inset) + 1px) 0;
+}
+
+.linie-ghost::before,
+.linie-ghost::after {
+  content: "";
+  display: block;
+  width: 45%;
+  height: 0.7rem;
+  background: var(--linie-line);
+}
+
+.linie-ghost::after {
+  width: 70%;
+  height: 0.5rem;
+  margin-top: 0.5rem;
 }
 
 /* The viewer from Gezel's app kit, in Linie's colors. It goes to the edges of the page. */
@@ -533,12 +628,102 @@ pre {
 
 .linie-header {
   display: flex;
-  gap: 0.5rem;
+  flex-wrap: wrap;
+  gap: 0.75rem 1rem;
   align-items: start;
 }
 
-.linie-header div {
-  flex: 1;
+.linie-header > :first-child {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+
+/* One bar for all that can be done here. The lines between its parts are gaps, so they also fit when it wraps. */
+.linie-actions {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1px;
+  border: 1px solid var(--linie-line);
+  background: var(--linie-line);
+}
+
+.linie-actions button {
+  flex: 1 0 auto;
+  border: 0;
+  background: var(--linie-panel);
+}
+
+.linie-actions button:hover {
+  background: var(--linie-chosen);
+}
+
+/* Inside, because the next part would cover it. */
+.linie-actions :focus-visible {
+  outline-offset: -2px;
+}
+
+/* A button, and a narrow one next to it that opens the other things it can do. */
+.linie-split-button {
+  display: flex;
+  flex: 1 0 auto;
+  gap: 1px;
+}
+
+.linie-actions .linie-split-opener {
+  flex: none;
+  padding-inline: 0.55rem;
+}
+
+.linie-split-opener[aria-expanded="true"] {
+  background: var(--linie-chosen);
+}
+
+.linie-split-opener svg {
+  display: block;
+  width: 10px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+}
+
+/* Below the whole bar and as far right as it, because it is wider than the button. */
+.linie-menu {
+  position: absolute;
+  z-index: 1;
+  inset: calc(100% + 4px) -1px auto auto;
+  width: min(27rem, calc(100vw - 2rem));
+  border: 1px solid var(--linie-line);
+  background: var(--linie-page);
+  box-shadow: 0 0.5rem 1.5rem rgb(0 0 0 / 30%);
+}
+
+.linie-actions .linie-menu button {
+  display: block;
+  width: 100%;
+  padding: 0.6rem 0.9rem;
+  border-left: 3px solid transparent;
+  background: none;
+  text-align: left;
+  white-space: normal;
+}
+
+.linie-actions .linie-menu button + button {
+  border-top: 1px solid var(--linie-line);
+}
+
+/* As with the tabs, the chosen one has a thicker piece of line. */
+.linie-actions .linie-menu [aria-checked="true"] {
+  border-left-color: var(--linie-accent);
+}
+
+.linie-actions .linie-menu button:is(:hover, :focus-visible) {
+  background: var(--linie-chosen);
+}
+
+.linie-menu small {
+  display: block;
+  color: var(--linie-quiet);
 }
 
 .linie-header p {
@@ -583,7 +768,7 @@ pre {
 
 .linie-status {
   display: block;
-  margin-top: 0.9rem;
+  margin-top: 0.6rem;
 }
 
 /*
@@ -594,7 +779,6 @@ pre {
   display: flex;
   flex-wrap: wrap;
   gap: 0 1rem;
-  max-width: 46rem;
   min-height: 1.5em;
   margin: 0.4rem 0 0;
   padding: 0;
@@ -624,8 +808,6 @@ pre {
 .linie-wall {
   display: grid;
   gap: 3px;
-  max-width: 46rem;
-  margin: 0.4rem 0 0;
 }
 
 .linie-wall > span {
@@ -726,12 +908,24 @@ pre {
 .linie-wall-small {
   position: absolute;
   inset: auto 0.7rem 0;
-  margin: 0;
+}
+
+.linie-sidebar .linie-wall-small {
+  inset-inline: var(--inset);
 }
 
 .linie-wall-small > span {
   gap: 1px;
   height: 4px;
+}
+
+/* What a project stands on: one course of long stones, a little apart from its wall. */
+.linie-wall-foundation {
+  margin-top: 0.5rem;
+}
+
+.linie-wall-foundation > span {
+  height: 18px;
 }
 
 /* Too low for a texture. */
@@ -1084,24 +1278,18 @@ dd {
   display: block;
 }
 
-.linie-models ul {
-  padding: 0;
-  list-style: none;
+/* The list of models and the dialog that adds more are Gezel's, in Linie's colors. */
+.linie-models,
+.linie-add-model {
+  --gk-text-muted: var(--linie-quiet);
+  --gk-border: var(--linie-line);
+  --gk-danger: var(--linie-failed);
+  --gk-error: var(--linie-failed);
+  --gk-accent: var(--linie-accent);
+  --gk-accent-text: light-dark(#ffffff, #10191c);
 }
 
-.linie-models li {
-  display: flex;
-  gap: 1rem;
-  align-items: center;
-  padding: 0.5rem 0;
-  border-bottom: 1px solid var(--linie-line);
-}
-
-.linie-models li div {
-  flex: 1;
-}
-
-.linie-models li .linie-progress {
+.linie-progress {
   flex: 0 1 16rem;
 }
 
@@ -1145,24 +1333,25 @@ dd {
   }
 }
 
-.linie-models small {
-  display: block;
-  color: var(--linie-quiet);
-}
-
 .linie-packages th {
   padding-right: 1.5rem;
   text-align: left;
   font-weight: normal;
 }
 
+.linie-dependencies > p {
+  max-width: 44rem;
+}
+
 .linie-package-list,
+.linie-unread,
 .linie-requests {
   padding: 0;
   list-style: none;
 }
 
 .linie-package-list li,
+.linie-unread li,
 .linie-requests li {
   padding: 0.4rem 0;
   border-bottom: 1px solid var(--linie-line);

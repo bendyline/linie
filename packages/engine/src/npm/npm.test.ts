@@ -45,9 +45,10 @@ const rules = () => engine.result('app packages').findings.map((finding) => find
 describe('a project with a lockfile', () => {
   it('gives an ordinary package a clean bill of health', async () => {
     registry.set('@scope/tool', { '2.0.0': PLAIN });
+    const fine = { verdict: 'ok', reasons: [], stage: 'analyzed' };
     expect(await check('plain@1.0.0', '@scope/tool@2.0.0')).toEqual({
-      'plain@1.0.0': { name: 'plain', version: '1.0.0', verdict: 'ok', reasons: [] },
-      '@scope/tool@2.0.0': { name: '@scope/tool', version: '2.0.0', verdict: 'ok', reasons: [] },
+      'plain@1.0.0': { ...fine, name: 'plain', version: '1.0.0' },
+      '@scope/tool@2.0.0': { ...fine, name: '@scope/tool', version: '2.0.0' },
     });
     expect(engine.result('app packages').coverage).toMatchObject({ files: 4, analyzed: 4 });
   });
@@ -118,7 +119,7 @@ describe('a project with a lockfile', () => {
   it('never calls a package fine that it could not check', async () => {
     registry.broken = '/plain/-/';
     const { 'plain@1.0.0': plain } = await check('plain@1.0.0');
-    expect(plain).toMatchObject({ verdict: 'unknown' });
+    expect(plain).toMatchObject({ verdict: 'unknown', stage: 'failed' });
     expect(engine.result('app packages').snapshot.omissions).toMatchObject([
       { path: 'plain@1.0.0', reason: 'not-downloaded' },
     ]);
@@ -147,7 +148,7 @@ describe('a project with a lockfile', () => {
     writeFileSync(join(scratch, 'app', 'package-lock.json'), JSON.stringify({ packages }));
     const health = await check();
     expect(health['forked@1.0.0']).toMatchObject({ verdict: 'unknown' });
-    expect(health['private@1.0.0']).toMatchObject({ verdict: 'unknown' });
+    expect(health['private@1.0.0']).toMatchObject({ verdict: 'unknown', stage: 'failed' });
     // Their names stay here: nobody is asked about them.
     expect(registry.requests.filter((url) => /forked|private/.test(url))).toEqual([]);
   });

@@ -55,9 +55,7 @@ export function SettingsDialog({ host, appInfo, control, firstTab, onClose }: Se
         {settings && tab === 'General' && (
           <GeneralSettings appInfo={appInfo} settings={settings} onChange={control.change} />
         )}
-        {settings && tab === 'AI' && (
-          <AiSettings host={host} settings={settings} control={control} />
-        )}
+        {settings && tab === 'AI' && <AiSettings settings={settings} control={control} />}
         {tab === 'Network' && <NetworkLog host={host} />}
       </div>
       {problem && <ErrorMessage text={problem} />}

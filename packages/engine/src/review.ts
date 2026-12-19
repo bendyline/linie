@@ -8,7 +8,7 @@ import { DEFAULT_STRATEGY, type Strategy } from './ai/strategy.ts';
 import { type FileAnalysis, decode } from './analyzers/analyze-content.ts';
 import { fileKind, placeOf } from './analyzers/file-kind.ts';
 import { contentOf, contentRequest } from './content.ts';
-import { FILE_REVIEW, builtInKey } from './findings.ts';
+import { FILE_REVIEW, builtInKey, placeIn } from './findings.ts';
 import type { Tally } from './tally.ts';
 
 export interface ReviewOptions {
@@ -21,6 +21,8 @@ export interface ReviewOptions {
   reference?: Reference | null | undefined;
   /** For answers that can be repeated. Only the benchmark sets it. */
   seed?: number | undefined;
+  /** What a file looks like to a model that is not on this computer. */
+  redact?: ((text: string) => string) | undefined;
 }
 
 /** This many failures in a row mean the model host is in trouble, not the files. */
@@ -46,7 +48,7 @@ export async function reviewFiles(
     tally: Tally;
   },
 ): Promise<void> {
-  const { jobs, total } = planReviews(store, snapshot, review);
+  const { jobs, total } = planReviews(store, corpus, snapshot, review);
   const deadline = review.minutes ? Date.now() + review.minutes * 60_000 : Number.POSITIVE_INFINITY;
   let done = total - jobs.length;
   let failures = 0;
@@ -57,7 +59,9 @@ export async function reviewFiles(
   report();
 
   const reviewOne = async (job: Job): Promise<void> => {
-    const content = read(store, corpus, job);
+    const whole = read(store, corpus, job);
+    // Before anything else, so that a quotation of the model still matches.
+    const content = whole && review.redact ? review.redact(whole) : whole;
     // It changed since the snapshot. The next scan sees the new content.
     if (content === null) return;
 
@@ -101,6 +105,7 @@ export async function reviewFiles(
 /** The files still to review, best first, and all files worth reviewing in the same order. */
 export function planReviews(
   store: ContentStore,
+  { source }: Corpus,
   snapshot: Snapshot,
   {
     model,
@@ -128,7 +133,8 @@ export function planReviews(
     const candidate = {
       path: file.path,
       kind,
-      place: placeOf(file.path),
+      // In a package, the built files are what runs.
+      place: placeIn(source)({ path: file.path, rule: '', place: placeOf(file.path) }).place,
       analysis,
       changed: changed.has(file.path),
     };

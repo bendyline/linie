@@ -38,7 +38,7 @@ export async function reviewProject(files: Files, options: ReviewOptions): Promi
   const engine = new Engine({ home: join(scratch, 'home'), ai, seed, reference, turns });
   try {
     engine.addFolder(folder);
-    await engine.scan('project', { profile: 'comprehensive', model, strategy });
+    await engine.scan('project', { profile: 'project', model, strategy });
     if (assess) await engine.assess('project', { model, strategy });
     const reviews = Object.keys(files).map((path) => ({
       path,

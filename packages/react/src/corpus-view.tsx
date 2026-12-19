@@ -3,14 +3,17 @@ import {
   type Decision,
   type InvestigationStart,
   type LinieHost,
+  type ScanProfile,
   type ScanProgress,
   type ScanResult,
   describeSource,
+  holdsPackages,
   printable,
   stageCounts,
 } from '@bendyline/linie';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ChangesTab } from './changes-tab.tsx';
+import { DependenciesTab } from './dependencies-tab.tsx';
 import { ErrorMessage } from './error-message.tsx';
 import { FilesTab } from './files/files-tab.tsx';
 import { FindingsTab } from './findings-tab.tsx';
@@ -19,11 +22,19 @@ import { type InvestigateRequest, InvestigateTab } from './investigate/investiga
 import { Ownership } from './ownership.tsx';
 import { PackagesTab } from './packages-tab.tsx';
 import { ReportTab } from './report-tab.tsx';
+import { ScanButton, firstChoice, scanChoices } from './scan-button.tsx';
 import type { Target } from './search.tsx';
 import { ago, amount, progressText } from './text.ts';
 import { Wall } from './wall.tsx';
 
-type Tab = 'Packages' | 'Findings' | 'Files' | 'Changes' | 'Report' | 'Investigate';
+type Tab =
+  | 'Packages'
+  | 'Findings'
+  | 'Dependencies'
+  | 'Files'
+  | 'Changes'
+  | 'Report'
+  | 'Investigate';
 
 export interface CorpusViewProps {
   host: LinieHost;
@@ -31,6 +42,8 @@ export interface CorpusViewProps {
   /** What to open first. A new one needs a new `key`. */
   target: Target;
   progress: ScanProgress | null;
+  /** The same for what this project depends on, when Linie checks only that. */
+  partProgress: ScanProgress | null;
   /** Why the last check failed, if it did. */
   failure: string | null;
   /** Run something that may fail, and show the problem if it does. */
@@ -40,6 +53,7 @@ export interface CorpusViewProps {
   model: { id: string; name: string } | null;
   /** Nothing can be reviewed without a model, so let the user pick one. */
   onChooseModel(): void;
+  onOpen(target: Target): void;
   onRemoved(): void;
 }
 
@@ -48,19 +62,23 @@ export function CorpusView({
   summary,
   target,
   progress,
+  partProgress,
   failure,
   attempt,
   hasModel,
   model,
   onChooseModel,
+  onOpen,
   onRemoved,
 }: CorpusViewProps) {
   const withModel = (work: () => Promise<unknown>) => (hasModel ? attempt(work) : onChooseModel());
   const { corpus } = summary;
-  const isNpm = corpus.source.kind.startsWith('npm-');
+  const isNpm = holdsPackages(corpus.source);
+  const [result, setResult] = useState<ScanResult | null>(null);
   const tabs: Tab[] = [
     ...(isNpm ? ['Packages' as const] : []),
     'Findings',
+    ...(result?.dependencies ? ['Dependencies' as const] : []),
     'Files',
     'Changes',
     'Report',
@@ -69,7 +87,6 @@ export function CorpusView({
   const [tab, setTab] = useState<Tab>(
     target.fingerprint ? 'Findings' : target.path ? 'Files' : (tabs[0] as Tab),
   );
-  const [result, setResult] = useState<ScanResult | null>(null);
   const [openFile, setOpenFile] = useState(target.path ?? null);
   const [firstFinding, setFirstFinding] = useState(target.fingerprint ?? null);
   /** A conversation stays open, and its answer arriving, while other tabs are shown. */
@@ -77,7 +94,7 @@ export function CorpusView({
   const [request, setRequest] = useState<InvestigateRequest | null>(null);
   /** Counts changes to the result that no scan announces, such as findings from a conversation. */
   const [changes, setChanges] = useState(0);
-  const choose = (name: Tab) => {
+  const showTab = (name: Tab) => {
     if (name === 'Investigate') setHasInvestigated(true);
     setTab(name);
   };
@@ -91,9 +108,11 @@ export function CorpusView({
     setTab('Findings');
   }, []);
   const findingsAdded = useCallback(() => setChanges((count) => count + 1), []);
+  const work = progress ?? (partProgress && { ...partProgress, part: 'dependencies' as const });
   // A scan that ends is ahead of the result until that is loaded again.
-  const latest = useRef(progress?.files);
-  if (progress) latest.current = progress.files;
+  const latest = useRef<Pick<ScanProgress, 'files' | 'packages'>>({});
+  if (work?.part) latest.current.packages = work.packages;
+  else if (work) latest.current.files = work.files;
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: `summary` is new after every scan and decision, `changes` after other changes
   useEffect(() => {
@@ -101,7 +120,7 @@ export function CorpusView({
     void attempt(async () => {
       const loaded = await host.getResult(corpus.id);
       if (!current) return;
-      latest.current = undefined;
+      latest.current = {};
       setResult(loaded);
     });
     return () => {
@@ -109,6 +128,16 @@ export function CorpusView({
     };
   }, [host, corpus.id, summary, changes, attempt]);
 
+  const choices = scanChoices(corpus, result ? result.dependencies : undefined);
+  const scan = (profile: ScanProfile) => {
+    const start = () => host.startScan(corpus.id, profile);
+    return profile === 'light' ? attempt(start) : withModel(start);
+  };
+  /** Remember it first: a choice also counts when it only leads to getting a model. */
+  const choose = async (profile: ScanProfile) => {
+    await attempt(() => host.rememberScan(corpus.id, profile));
+    await scan(profile);
+  };
   const decide = (fingerprint: string, decision: Decision | null) =>
     attempt(() => host.decideFinding(corpus.id, fingerprint, decision));
   const remove = () =>
@@ -126,38 +155,34 @@ export function CorpusView({
           <h1>{printable(corpus.name)}</h1>
           <p>{printable(describeSource(corpus.source))}</p>
         </div>
-        {progress ? (
-          <button type="button" onClick={() => attempt(() => host.stopScan(corpus.id))}>
-            Stop
+        {/* biome-ignore lint/a11y/useSemanticElements: a fieldset is for parts of a form */}
+        <div className="linie-actions" role="group" aria-label="Actions">
+          {progress ? (
+            <button type="button" onClick={() => attempt(() => host.stopScan(corpus.id))}>
+              Stop
+            </button>
+          ) : (
+            <>
+              <ScanButton
+                choices={choices}
+                chosen={firstChoice(corpus, choices, hasModel)}
+                onScan={scan}
+                onChoose={choose}
+              />
+              {result && !isNpm && (
+                <button type="button" onClick={() => withModel(() => host.assess(corpus.id))}>
+                  Assess as a whole
+                </button>
+              )}
+            </>
+          )}
+          <button type="button" onClick={remove}>
+            Remove
           </button>
-        ) : (
-          <>
-            <button type="button" onClick={() => attempt(() => host.startScan(corpus.id, 'light'))}>
-              Check now
-            </button>
-            <button
-              type="button"
-              onClick={() => withModel(() => host.startScan(corpus.id, 'comprehensive'))}
-            >
-              Review with AI
-            </button>
-            {result && !isNpm && (
-              <button type="button" onClick={() => withModel(() => host.assess(corpus.id))}>
-                Assess as a whole
-              </button>
-            )}
-          </>
-        )}
-        <button type="button" onClick={remove}>
-          Remove
-        </button>
+        </div>
       </header>
 
       {failure && <ErrorMessage text={failure} />}
-      <output className="linie-status">
-        {progress ? progressText(progress) : result ? standing(result) : 'Not checked yet'}
-      </output>
-
       {result?.askedForHidden === false && (
         <Ownership host={host} corpusId={corpus.id} attempt={attempt} />
       )}
@@ -168,19 +193,37 @@ export function CorpusView({
             key={name}
             type="button"
             aria-current={name === tab ? 'page' : undefined}
-            onClick={() => choose(name)}
+            onClick={() => showTab(name)}
           >
             {name}
           </button>
         ))}
       </nav>
 
-      {result?.packages && tab === 'Packages' && <PackagesTab packages={result.packages} />}
-      {tab === 'Findings' && (
-        <Wall progress={progress} counts={latest.current ?? (result && stageCounts(result))} />
+      {/* Until the first check is done, this is all there is to see on any tab. */}
+      {(tab === 'Findings' || summary.files === null) && (
+        <>
+          <Wall
+            progress={work}
+            counts={latest.current.files ?? (result && stageCounts(result))}
+            packages={latest.current.packages ?? result?.dependencies?.stages ?? null}
+          />
+          <output className="linie-status">
+            {work ? progressText(work) : result ? standing(result) : 'Not checked yet'}
+          </output>
+        </>
       )}
+      {result?.packages && tab === 'Packages' && <PackagesTab packages={result.packages} />}
       {result && tab === 'Findings' && (
         <FindingsTab host={host} result={result} first={firstFinding} onDecide={decide} />
+      )}
+      {result?.dependencies && tab === 'Dependencies' && (
+        <DependenciesTab
+          dependencies={result.dependencies}
+          isBusy={work !== null}
+          onCheck={() => attempt(() => host.checkDependencies(corpus.id))}
+          onOpen={(corpusId) => onOpen({ corpusId })}
+        />
       )}
       {result && tab === 'Files' && (
         <FilesTab
@@ -214,13 +257,22 @@ export function CorpusView({
 }
 
 /** What there is, and when Linie last looked at it. The labels of the wall have the rest. */
-function standing({ coverage, packages, review, snapshot }: ScanResult): string {
+function standing({ coverage, dependencies, packages, review, snapshot }: ScanResult): string {
   const files = amount(coverage.files, 'file');
+  const serious = (dependencies?.packages ?? []).filter(
+    ({ verdict }) => verdict === 'danger' || verdict === 'attention',
+  ).length;
   return [
     `${packages ? `${files} in ${amount(packages.length, 'package')}` : files}, last checked ${ago(snapshot.checkedAt)}`,
     ...(review
       ? [
           `A model read ${review.reviewed.toLocaleString()} of ${amount(review.eligible, 'file')} worth reading`,
+        ]
+      : []),
+    // The list of findings below has only the project's own.
+    ...(serious > 0
+      ? [
+          `${amount(serious, 'package')} that it depends on ${serious === 1 ? 'needs' : 'need'} attention`,
         ]
       : []),
   ].join('. ');

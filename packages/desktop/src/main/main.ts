@@ -77,12 +77,15 @@ function setMenu(): void {
 }
 
 /**
- * The page draws the title bar, and the system its own buttons on top of it.
- * The colors are the same as `--linie-bar`, which only the page can read.
+ * The page draws the title bar, and the system its own buttons on top of it. On
+ * Windows they have no background, so the bar shows through and is one color, even
+ * while the page and the system disagree about dark mode. Elsewhere the colors are
+ * those of `--linie-bar`, which only the page can read.
  */
 function titleBarOverlay(): TitleBarOverlay {
+  const bar = nativeTheme.shouldUseDarkColors ? '#183a47' : '#1d4e60';
   return {
-    color: nativeTheme.shouldUseDarkColors ? '#183a47' : '#1d4e60',
+    color: process.platform === 'win32' ? '#00000000' : bar,
     symbolColor: '#f3efe4',
     // One less than the bar, because rounding can make it stick out below.
     height: 39,

@@ -63,9 +63,9 @@ export async function runScan(
       // What it is compared with. Otherwise every finding would look new.
       ...(before ? [store.getSnapshot(before)?.root ?? snapshot.root] : []),
     ];
-    const tally = new Tally(store, snapshot);
+    const tally = new Tally(store, corpus.source, snapshot);
     const onProgress = (progress: ScanProgress) =>
-      options.onProgress?.({ ...progress, files: tally.counts });
+      options.onProgress?.({ ...progress, files: tally.counts, packages: tally.packages });
     const job = { signal: options.signal, onProgress, tally };
     await runBuiltInChecks(store, corpus, roots, scan, job);
     comparePackages(store, comparisons);

@@ -51,7 +51,7 @@ app.listen(80);
     await page.getByRole('button', { name: 'Add…' }).click();
     await page.getByRole('button', { name: 'Choose folder…' }).click();
     await expect(page.getByText('1 file, last checked')).toBeVisible();
-    await page.getByRole('button', { name: 'Review with AI' }).click();
+    await page.getByRole('button', { name: 'Scan: Project' }).click();
     await expect(page.getByText('A model read 1 of 1 file')).toBeVisible({ timeout: 120_000 });
     const detail = page.getByRole('article', { name: 'Selected finding' });
     await expect(detail).toContainText('Reported by an AI model');

@@ -47,6 +47,7 @@
   },
   "files": ["dist", "!dist/**/*.map", "!dist/**/*.tsbuildinfo"],
   "dependencies": {
+    "@bendyline/gezel-app-kit": "1.0.0",
     "@bendyline/gezel-app-sdk": "1.2.10",
     "@bendyline/gezel-inference": "1.1.10",
     "@bendyline/gezel-knowledge": "1.2.14",

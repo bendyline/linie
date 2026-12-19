@@ -7,6 +7,7 @@ import {
   InvestigationIdSchema,
   InvestigationStartSchema,
 } from './investigation.ts';
+import { ModelRequestSchema } from './model-request.ts';
 import { ScanProfileSchema } from './scan.ts';
 import { SettingsChangesSchema } from './settings.ts';
 
@@ -28,6 +29,8 @@ export const HOST_REQUESTS = {
   getOwnershipProof: z.tuple([CorpusId]),
   removeCorpus: z.tuple([CorpusId]),
   startScan: z.tuple([CorpusId, ScanProfileSchema]),
+  rememberScan: z.tuple([CorpusId, ScanProfileSchema]),
+  checkDependencies: z.tuple([CorpusId]),
   assess: z.tuple([CorpusId]),
   stopScan: z.tuple([CorpusId]),
   getResult: z.tuple([CorpusId]),
@@ -48,8 +51,7 @@ export const HOST_REQUESTS = {
   saveReport: z.tuple([CorpusId, z.enum(['md', 'html', 'pdf', 'docx', 'json', 'sarif'])]),
   getSettings: z.tuple([]),
   changeSettings: z.tuple([SettingsChangesSchema]),
-  listModels: z.tuple([]),
-  downloadModel: z.tuple([z.string().min(1).max(200)]),
+  manageModels: z.tuple([ModelRequestSchema]),
   getAiActivity: z.tuple([]),
   getNetworkLog: z.tuple([]),
   search: z.tuple([z.string().min(1).max(200)]),

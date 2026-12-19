@@ -385,7 +385,7 @@ export async function askInInvestigation(
 
   const findings = options.findings();
   const project = openResearch(store, corpus, snapshot, {
-    order: planReviews(store, snapshot, { model }).order,
+    order: planReviews(store, corpus, snapshot, { model }).order,
     findings,
     reference,
     everyFinding: true,

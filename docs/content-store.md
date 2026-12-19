@@ -50,7 +50,8 @@ one takes over.
 
 Downloaded content never exists as loose files. Antivirus software would remove hostile ones in the middle of a scan, and
 someone could run them by accident. Linie's own 593 packages take 570 MB, most of it programs that come prebuilt for every
-system. Projects that use the same version share it, and it is deleted with the last corpus that needs it.
+system. Projects that use the same version share it, and it is deleted with the last corpus that needs it. The file hashes and
+results of packages from npm stay. A published version never changes, so the next project with it starts from what is known.
 
 ## Ignoring files
 

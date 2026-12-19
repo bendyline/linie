@@ -1,6 +1,5 @@
 import type {
   AiActivity,
-  AiModel,
   Attachment,
   CatalogArticle,
   CatalogHit,
@@ -11,6 +10,7 @@ import type {
   Corpus,
   CorpusSummary,
   Decision,
+  Elsewhere,
   FileChange,
   FileDetails,
   FileSummary,
@@ -19,6 +19,7 @@ import type {
   InvestigationReportFormat,
   InvestigationStart,
   InvestigationSummary,
+  ModelRequest,
   NetworkRequest,
   ReferenceState,
   ReferenceUpdate,
@@ -42,6 +43,8 @@ export interface EngineMethods {
   getOwnershipProof(corpusId: string): Promise<string[]>;
   removeCorpus(corpusId: string): Promise<void>;
   startScan(corpusId: string, profile: ScanProfile): void;
+  rememberScan(corpusId: string, profile: ScanProfile): void;
+  checkDependencies(corpusId: string): void;
   assess(corpusId: string): void;
   stopScan(corpusId: string): void;
   getResult(corpusId: string): ScanResult | null;
@@ -52,9 +55,15 @@ export interface EngineMethods {
   getReport(corpusId: string): Promise<string>;
   saveReport(corpusId: string, format: SavedReportFormat, path: string): Promise<void>;
   getSettings(): Settings;
-  changeSettings(changes: SettingsChanges): void;
-  listModels(): Promise<AiModel[]>;
-  downloadModel(modelId: string): Promise<void>;
+  /** Refuses a model that is not on this computer. That takes `useModelElsewhere`. */
+  changeSettings(changes: SettingsChanges): Promise<void>;
+  /** A model by its id if it is not on this computer, or null. */
+  findModelElsewhere(id: string): Promise<{ name: string; elsewhere: Elsewhere } | null>;
+  /** Call this only after a person agreed, in a dialog that the page cannot draw or answer. */
+  useModelElsewhere(id: string): Promise<void>;
+  manageModels(request: Exclude<ModelRequest, { action: 'pick-files' }>): Promise<unknown>;
+  /** Copy GGUF files in that the user picked, and look at the model in them. */
+  reviewModelFiles(paths: string[]): Promise<unknown>;
   getAiActivity(): Promise<AiActivity | null>;
   getNetworkLog(): NetworkRequest[];
   search(text: string): SearchResults;

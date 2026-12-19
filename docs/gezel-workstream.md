@@ -4,7 +4,7 @@ Linie should leave Gezel a safer and more capable host for AI. Code that other a
 store stays here.
 
 Each item starts as a decision record in Gezel's `docs/decisions`, is then built and released in Gezel, and is then used
-by Linie. Only G-5, G-8, G-10, G-12, G-13, G-16 and G-17 have been started.
+by Linie. Only G-5, G-8, G-10, G-12, G-13 and G-16 to G-21 have been started.
 
 | Id | Change | Why Linie needs it | Blocks |
 | --- | --- | --- | --- |
@@ -26,6 +26,12 @@ by Linie. Only G-5, G-8, G-10, G-12, G-13, G-16 and G-17 have been started.
 | G-15 | Let a private host say whether a model can run without preparing it, as its weights may be here without the engine or the MLX runtime. Recommend among the models already here too. | `linie init` cannot check a computer without downloading, and `linie models list` calls a model ready when only its weights are here. Gezel recommends only models still to download, so a build server that loses Linie's settings would download a second model unless it gives `--model`. | — |
 | G-16 | A `ChatRunner` for the app kit's chat: a page shows turns that run elsewhere, with attachments, live steps and slots for the app (Gezel decision 0044). Built in the Gezel checkout (`packages/app-kit/src/react/chat-session.ts`, `chat.tsx`), not released yet: until then, the Investigate tab needs `pnpm link:gezel app-kit`. | The Investigate tab, whose turns and tools must run in the engine ([0011](decisions/0011-investigations.md)) | A Gezel release |
 | G-17 | A turn's text without the tool calls a model writes as text, and what the model thinks sent apart, as `reasoning` (Gezel decision 0045). The app kit draws a turn's thoughts, text and tool calls in the order they came. Built in the Gezel checkout (`packages/core/src/tool-loop/visible-reply.ts`, `run-turn.ts`, the app kit's `chat.tsx`), not released yet. Until then a local model's `<tool_call>` markup shows in an answer, and `fromWireEvent` in `packages/engine/src/ai/turn.ts` reads `reasoning` by its shape. | The Investigate tab and `linie investigate` show a model's answer as it is meant to be read | A Gezel release |
+| G-18 | One description for every model, whatever its engine or source, and removing models and stopping downloads on a private host ([0046](https://github.com/bendyline/gezel/blob/main/docs/decisions/0046-model-library-for-apps.md) in Gezel). Built and used, but not released yet: needs `app-sdk` and `inference` linked. | Choosing an engine, and a list with only the models that are here | A green CI |
+| G-19 | The list of models and the Add model dialog in the app kit, simple for DocBlocks and advanced for Linie. Built and used, but not released yet: needs `app-kit` linked. | One way to add a model, shared with other apps | A green CI |
+| G-20 | Models from a GGUF file or a Hugging Face repository on a private host, each checked before it is added. Built and used, but not released yet: needs `app-kit`, `app-sdk` and `inference` linked. | Models that are not in the catalog | A green CI |
+| G-21 | Claude Code and Codex command lines as models that only answer with text ([0047](https://github.com/bendyline/gezel/blob/main/docs/decisions/0047-command-lines-as-text-only-models.md) in Gezel). They keep their own sign-in, so no app holds a key. Built and used, but not released yet: needs `app-kit`, `app-sdk` and `inference` linked. | Comparing with, or using, a model in the cloud ([0012](decisions/0012-models-outside-this-computer.md)) | A green CI |
+| G-22 | Model servers that need no key, on a private host. One that needs a key is set up in Gezel. | A model on another computer in the network | [0012](decisions/0012-models-outside-this-computer.md) |
+| G-23 | A link from an app to the person's own Gezel, beside its own engines, for everything that needs a key. With a consent of its own, as today any connected app can spend the person's cloud key. | Cloud models, without keys in Linie | [0012](decisions/0012-models-outside-this-computer.md) |
 
 ## Where the code is today
 

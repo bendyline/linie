@@ -10,21 +10,23 @@ needs defending.
 ## What it does
 
 - **Watch folders** and rescan only what changed.
-- **Give npm projects a [bill of health](docs/npm.md)** from their lockfile.
+- **Check what they depend on**, too: a [bill of health](docs/npm.md) for every npm package that a project installs.
 - **Look inside [release files](docs/releases.md)** such as zip, tgz, deb and asar.
 - **Check [websites](docs/websites.md)** for risky scripts, missing protection and unexpected changes, and your own sites for
   exposed files.
 - **Assess a project as a whole** with a local AI model: how it is built, what could go wrong, and whether the code allows it.
 
-A light scan looks at known hotspots in minutes. A comprehensive scan works through everything in
-priority order, over days if needed, and picks up where it stopped.
+A light scan looks at known hotspots in minutes. With a model, a scan reads the most important files, the whole
+project, or the project and everything it depends on. That goes in priority order, over days if needed, and picks
+up where it stopped.
 
 ## What you can rely on
 
 - **Linie reports; it never changes your code.** Reports are written so that you, or a tool you choose,
   can act on them.
 - **AI models get no network and no file access.** They read what Linie shows them and nothing else.
-- **Your code stays on your computer.** Linie uses only local models. Checking npm packages sends their names to
+- **Your code stays on your computer**, unless you choose a model that runs somewhere else. Linie asks first, and shows it
+  all the time. Checking npm packages sends their names to
   npm and OSV. Checking a website asks that site for its pages, and other servers for the code those pages load.
   Nothing else leaves.
 - **"Not reviewed" never looks like "clean".** Every report says what was covered and what was not.
@@ -48,7 +50,8 @@ node packages/cli/dist/bin.js scan ../some-project
 node packages/cli/dist/bin.js findings some-project
 node packages/cli/dist/bin.js report some-project --format html --output report.html
 
-# Check every package a project installs, or a single one
+# Check a project and every package it installs, only the packages, or a single one
+node packages/cli/dist/bin.js scan ../some-project --dependencies
 node packages/cli/dist/bin.js npm ../some-project
 node packages/cli/dist/bin.js npm lodash@4.17.21
 
@@ -58,9 +61,9 @@ node packages/cli/dist/bin.js site example.com
 node packages/cli/dist/bin.js compare . main my-branch
 
 # Have a model on this computer read the most important files, for up to 20 minutes.
-# init downloads Gezel's engine and the model it recommends here; models list shows others.
+# init downloads Gezel's engine and the model it recommends here; models list --all shows others.
 node packages/cli/dist/bin.js init
-node packages/cli/dist/bin.js scan some-project --profile standard --minutes 20
+node packages/cli/dist/bin.js scan some-project --profile core --minutes 20
 node packages/cli/dist/bin.js assess some-project
 ```
 

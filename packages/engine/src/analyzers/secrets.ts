@@ -59,34 +59,82 @@ const ASSIGNED_PATTERN =
 const PLACEHOLDER =
   /example|sample|placeholder|changeme|change[_-]me|your[_-]?|dummy|fake|redacted|xxxx|0000|1234|abcd|test|todo|secret|password|token|sentinel|fixture/i;
 
-export function checkSecrets(source: SourceText, kind: FileKind): void {
+interface Found {
+  rule: Rule;
+  index: number;
+  /** Everything that matched, and the secret in it. */
+  match: string;
+  value: string;
+}
+
+function* findSecrets(text: string): Generator<Found> {
   for (const [rule, pattern] of TOKENS) {
-    for (const match of source.text.matchAll(pattern)) {
+    for (const match of text.matchAll(pattern)) {
       const value = match[1] as string;
       // Documentation uses obviously fake tokens such as `AKIAIOSFODNN7EXAMPLE`.
       if (entropy(value) > 3 && !/example|xxxx|0{6}/i.test(value)) {
-        source.report(rule, match.index, mask(match[0], value));
+        yield { rule, index: match.index, match: match[0], value };
       }
     }
   }
-  for (const match of source.text.matchAll(PRIVATE_KEY_PATTERN)) {
-    source.report(PRIVATE_KEY, match.index, match[0].slice(0, match[0].indexOf('KEY') + 8));
-  }
-  for (const match of source.text.matchAll(URL_PASSWORD_PATTERN)) {
+  for (const match of text.matchAll(URL_PASSWORD_PATTERN)) {
     const value = match[1] as string;
     if (!PLACEHOLDER.test(value) && !/^(pass|pw|user)/i.test(value)) {
-      source.report(URL_PASSWORD, match.index, mask(match[0], value));
+      yield { rule: URL_PASSWORD, index: match.index, match: match[0], value };
     }
   }
-  // Lockfiles are full of integrity hashes, and markup of ids.
-  if (kind === 'package-lock' || kind === 'markup') return;
-  for (const match of source.text.matchAll(ASSIGNED_PATTERN)) {
+  for (const match of text.matchAll(ASSIGNED_PATTERN)) {
     const value = match[1] as string;
     const mixed = /[0-9]/.test(value) && /[A-Za-z]/.test(value);
     if (mixed && entropy(value) >= 3.8 && !PLACEHOLDER.test(value)) {
-      source.report(ASSIGNED, match.index, mask(match[0], value));
+      yield { rule: ASSIGNED, index: match.index, match: match[0], value };
     }
   }
+}
+
+export function checkSecrets(source: SourceText, kind: FileKind): void {
+  for (const match of source.text.matchAll(PRIVATE_KEY_PATTERN)) {
+    source.report(PRIVATE_KEY, match.index, match[0].slice(0, match[0].indexOf('KEY') + 8));
+  }
+  for (const { rule, index, match, value } of findSecrets(source.text)) {
+    // Lockfiles are full of integrity hashes, and markup of ids.
+    if (rule === ASSIGNED && (kind === 'package-lock' || kind === 'markup')) continue;
+    source.report(rule, index, mask(match, value));
+  }
+}
+
+const KEY_STARTS = /-----BEGIN (?:[A-Z]+ )?PRIVATE KEY(?: BLOCK)?-----/;
+const KEY_ENDS = /-----END (?:[A-Z]+ )?PRIVATE KEY(?: BLOCK)?-----/;
+/** The longest private key in use fits in this many lines. One without an end does not hide the rest. */
+const MAX_KEY_LINES = 200;
+const KEY_TEXT = /[A-Za-z0-9+/=]{16,}/g;
+
+/**
+ * Hide every secret that the checks above know, for text that leaves this computer. Lines stay
+ * where they are, and may start with their number, so that an answer can still point at one.
+ */
+export function hideSecrets(text: string): string {
+  let hidden = text;
+  for (const { match, value } of findSecrets(text)) {
+    hidden = hidden.replaceAll(match, () => mask(match, value));
+  }
+  if (!KEY_STARTS.test(hidden)) return hidden;
+  let left = 0;
+  return hidden
+    .split('\n')
+    .map((line) => {
+      const start = line.match(KEY_STARTS);
+      if (start) left = MAX_KEY_LINES;
+      if (left === 0) return line;
+      left -= 1;
+      const end = line.match(KEY_ENDS);
+      if (end) left = 0;
+      const from = start ? (start.index as number) + start[0].length : 0;
+      const to = end && (end.index as number) >= from ? (end.index as number) : line.length;
+      const key = line.slice(from, to).replace(KEY_TEXT, '(part of a private key hidden)');
+      return line.slice(0, from) + key + line.slice(to);
+    })
+    .join('\n');
 }
 
 /** Keep just enough to recognize which secret it is. */

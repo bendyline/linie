@@ -37,16 +37,22 @@ The sandboxed scanners wait for Gezel's sandbox. The rest exists.
 ## Gezel
 
 - The engine talks to AI through one interface, `AiPort`: questions with an answer in a JSON schema, and the list of models. The Gezel adapter implements it. Tests use a fake.
-- Linie starts its own inference-only Gezel host, with its state in Linie's own data folder. That mode offers only
-  models on this computer. It can read, but not change, models the user already has in Gezel.
+- Linie starts its own inference-only Gezel host, with its state in Linie's own data folder. That mode offers
+  models on this computer, and the Claude Code and Codex command lines as models that answer with text. It can read, but not
+  change, models the user already has in Gezel.
 - The host runs inside the engine's process, so the CLI and the desktop app use models the same way, and the inference
   code stays out of Electron's main process.
 - The title bar shows what the models do and the memory they hold, with the app kit's engine pill. It asks every few
   seconds, so asking starts neither the host nor an engine process that stopped.
 - The Investigate tab uses the app kit's chat with a runner of Linie's: the engine runs each turn and its tools, keeps the
   conversation, and sends what happens as events. The page only sends words and shows them ([0011](decisions/0011-investigations.md)).
-- The screen for choosing a model is Linie's own. Gezel's app kit expects to own the host in the main process; it is worth
-  another look when Linie needs more than a model picker.
+- The list of models and the dialog that adds more are the app kit's, in its advanced mode. They draw a `ModelLibrary`,
+  which the engine makes from the private host's models. One IPC channel, `model:manage`, carries it: main checks each
+  request, and the page parses each answer with the kit.
+- The library owns its downloads, so they go on without the window. The first model that is added becomes the chosen one,
+  unless it is not on this computer.
+- `AiModel.elsewhere` says who gets what such a model reads. The main process asks the user before one is chosen, and only its
+  own call to the engine can record that. The engine hides secrets and writes the network log, so the CLI does the same.
 
 ## Reports
 

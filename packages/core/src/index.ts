@@ -11,5 +11,6 @@ export * from './investigation.ts';
 export * from './sarif.ts';
 export * from './scan.ts';
 export * from './search.ts';
+export * from './model-request.ts';
 export * from './settings.ts';
 export * from './text.ts';

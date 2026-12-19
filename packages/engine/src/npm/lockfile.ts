@@ -30,7 +30,7 @@ export function parseLockfile(fileName: string, text: string): LockedPackage[] {
       : parseYarn(text);
   const distinct = new Map<string, LockedPackage>();
   for (const item of packages) {
-    const id = `${item.name}@${item.version}`;
+    const id = packageId(item);
     if (!distinct.has(id)) distinct.set(id, checkNames(item));
   }
   return [...distinct.values()].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
@@ -39,6 +39,15 @@ export function parseLockfile(fileName: string, text: string): LockedPackage[] {
 function checkNames(item: LockedPackage): LockedPackage {
   if (item.elsewhere || (isPackageName(item.name) && VERSION.test(item.version))) return item;
   return { ...item, elsewhere: 'it has a name or version that npm does not allow' };
+}
+
+/**
+ * Names one version of a package, and the folder that holds it. From other places than npm, a
+ * version can be an address. Its slashes would make folders of their own.
+ */
+export function packageId({ name, version }: Pick<LockedPackage, 'name' | 'version'>): string {
+  const flat = (text: string) => text.replaceAll('/', '%2f');
+  return `${isPackageName(name) ? name : flat(name)}@${flat(version)}`;
 }
 
 export function isPackageName(name: string): boolean {

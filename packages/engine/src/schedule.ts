@@ -15,6 +15,7 @@ export function mayReviewUnattended(settings: Settings, now: Date, onBattery: bo
 const CHECKED_DAILY = new Set<CorpusSummary['corpus']['source']['kind']>([
   'npm-project',
   'npm-package',
+  'dependencies',
   'website',
 ]);
 const DAY_MS = 86_400_000;
@@ -30,13 +31,21 @@ export function isDueForRecheck(
   return now.getTime() - Math.max(checkedAt ?? 0, scan?.updatedAt ?? 0) > DAY_MS;
 }
 
-/** The corpus to review next: the one whose last scan is longest ago, among those with work left. */
+/**
+ * The corpus to review next: the one whose last scan is longest ago, among those with work left.
+ * What projects depend on is far more code than the projects, so it has to wait for them.
+ */
 export function nextToReview(
   candidates: readonly { summary: CorpusSummary; remaining: number }[],
 ): CorpusSummary | null {
   const waiting = candidates
     .filter(({ remaining }) => remaining > 0)
     .map(({ summary }) => summary)
-    .sort((a, b) => (a.scan?.updatedAt ?? 0) - (b.scan?.updatedAt ?? 0));
+    .sort(
+      (a, b) =>
+        Number(a.corpus.source.kind === 'dependencies') -
+          Number(b.corpus.source.kind === 'dependencies') ||
+        (a.scan?.updatedAt ?? 0) - (b.scan?.updatedAt ?? 0),
+    );
   return waiting[0] ?? null;
 }

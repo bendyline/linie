@@ -81,6 +81,21 @@ describe('linie', () => {
     expect(await linie('findings', 'project')).toContain('1 finding');
   });
 
+  it('says what a project depends on without asking anyone', async () => {
+    const packages = {
+      'node_modules/a': { version: '1.0.0' },
+      'node_modules/b': { version: '2.0.0' },
+    };
+    writeFileSync(join(project, 'package-lock.json'), JSON.stringify({ packages }));
+    writeFileSync(join(project, 'uv.lock'), 'version = 1');
+    const scan = await linie('scan', project);
+    expect(scan).toContain('It depends on 2 packages, which are not part of this scan\n');
+    expect(scan).toContain('Check them too with: linie scan "project" --dependencies');
+    expect(scan).toContain('Not used: uv.lock. Linie cannot check Python packages yet');
+    expect(await linie('network')).toContain('Linie has made no network requests');
+    expect(await linie('report', 'project')).toContain('Its lockfiles install 2 npm packages.');
+  });
+
   it('shows a finding once when many files have the same text', async () => {
     for (const name of ['a.js', 'b.js', 'c.js']) writeFileSync(join(project, name), 'eval(input)');
     writeFileSync(join(project, 'd.js'), 'eval(other)');
@@ -144,14 +159,14 @@ describe('linie', () => {
   ])('refuses a strategy file that %s', async (_what, text, problem) => {
     const file = join(scratch, 'strategy.json');
     writeFileSync(file, text);
-    const mistake = linie('scan', project, '--profile', 'standard', '--strategy', file);
+    const mistake = linie('scan', project, '--profile', 'core', '--strategy', file);
     await expect(mistake).rejects.toThrow(problem);
   });
 
   it('reads a strategy before it asks for a model', async () => {
     const file = join(scratch, 'strategy.json');
     writeFileSync(file, '{"review": {"secondLook": "off"}}');
-    const scan = linie('scan', project, '--profile', 'standard', '--strategy', file);
+    const scan = linie('scan', project, '--profile', 'core', '--strategy', file);
     await expect(scan).rejects.toThrow('Choose a model first');
   });
 
@@ -240,7 +255,7 @@ describe('linie init', () => {
   });
 
   it('is what a scan without a model points to', async () => {
-    const scan = linieWith({ ai }, 'scan', project, '--profile', 'standard');
+    const scan = linieWith({ ai }, 'scan', project, '--profile', 'core');
     await expect(scan).rejects.toThrow('Get one ready with: linie init');
   });
 
@@ -250,6 +265,108 @@ describe('linie init', () => {
     );
     expect(prepared).toEqual(['test:here']);
     expect(asked).toEqual([]);
+  });
+
+  it('lists the models that are here, and the others only when asked', async () => {
+    expect(await linieWith({ ai }, 'models', 'list')).toBe(
+      [
+        'test:here  Here  (installed)',
+        '1 more model to download (--all)',
+        'Get one with: linie models use <id>',
+        '',
+      ].join('\n'),
+    );
+    expect(await linieWith({ ai }, 'models', 'list', '--all')).toContain(
+      'test:best  Best  (2.5 GB download, fits, recommended)',
+    );
+    // With none here, it shows where to start.
+    models = [BEST];
+    expect(await linieWith({ ai }, 'models', 'list')).toContain('recommended');
+  });
+
+  it('removes a model, or says why it stays', async () => {
+    const removed: string[] = [];
+    const done = async () => ({ ok: true as const, value: null });
+    const managed: AiPort = {
+      ...ai,
+      library: () => ({
+        list: async () => ({ ok: true, value: [] }),
+        add: done,
+        cancel: done,
+        async remove(id) {
+          if (id !== 'test:here')
+            return { ok: false, error: { code: 'unknown', message: 'It is not here.' } };
+          removed.push(id);
+          return { ok: true, value: null };
+        },
+        reviewFiles: () => Promise.reject(new Error('not asked')),
+        onChange: () => () => {},
+        close: () => {},
+      }),
+    };
+    expect(await linieWith({ ai: managed }, 'models', 'remove', 'test:here')).toBe(
+      'Removed test:here\n',
+    );
+    expect(removed).toEqual(['test:here']);
+    await expect(linieWith({ ai: managed }, 'models', 'remove', 'test:x')).rejects.toThrow(
+      'It is not here.',
+    );
+  });
+
+  it('adds a model of a command line, and uses it only when told that files may leave', async () => {
+    const added: string[] = [];
+    const cloud = {
+      ...{ ...BEST, id: 'codex-cli:gpt-x', name: 'GPT X', installed: true, recommended: false },
+      elsewhere: { runsOn: 'cloud' as const, who: 'OpenAI' },
+    };
+    const done = async () => ({ ok: true as const, value: null });
+    const outside: AiPort = {
+      ...ai,
+      listModels: async () => [cloud],
+      library: () => ({
+        list: async () => ({ ok: true, value: [] }),
+        ...{ add: done, cancel: done, remove: done },
+        reviewFiles: () => Promise.reject(new Error('not asked')),
+        onChange: () => () => {},
+        close: () => {},
+        commandLines: {
+          look: async () => ({
+            ok: true,
+            value: [
+              {
+                ...{ id: 'codex-cli', label: 'Codex', company: 'OpenAI', state: 'ready' },
+                problem: null,
+                models: [{ id: 'gpt-x', label: 'GPT X', contextWindow: null, isHere: true }],
+              },
+              {
+                ...{ id: 'anthropic-cli', label: 'Claude Code', company: 'Anthropic' },
+                ...{ state: 'missing', problem: 'It is not installed.', models: [] },
+              },
+            ],
+          }),
+          async add(commandLine, id) {
+            added.push(`${commandLine} ${id}`);
+            return { ok: true, value: null };
+          },
+        },
+      }),
+    };
+    const run = (...args: string[]) => linieWith({ ai: outside }, 'models', ...args);
+    expect(await run('add')).toBe(
+      [
+        'Codex: sends what it reads to OpenAI',
+        '  codex-cli:gpt-x  GPT X  (added)',
+        'Claude Code: It is not installed.',
+        '',
+      ].join('\n'),
+    );
+    expect(await run('add', 'codex-cli:gpt-x')).toContain('--allow-elsewhere');
+    expect(added).toEqual(['codex-cli gpt-x']);
+    expect(await run('list')).toContain('not on this computer, sends files to OpenAI');
+    await expect(run('use', 'codex-cli:gpt-x')).rejects.toThrow('what it reads is sent to OpenAI');
+    expect(await run('use', 'codex-cli:gpt-x', '--allow-elsewhere')).toContain(
+      'It sends their content to OpenAI, for every project',
+    );
   });
 });
 

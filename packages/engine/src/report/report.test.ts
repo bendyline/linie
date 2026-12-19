@@ -1,4 +1,11 @@
-import { type Assessment, type Finding, REPORT_SECTIONS, type ScanResult } from '@bendyline/linie';
+import {
+  type Assessment,
+  type Finding,
+  type PackageHealth,
+  REPORT_SECTIONS,
+  type ScanResult,
+  noStages,
+} from '@bendyline/linie';
 import { parseMarkdown } from '@bendyline/squisq/markdown';
 import { describe, expect, it } from 'vitest';
 import { exportReport, scanReport } from './index.ts';
@@ -27,6 +34,15 @@ function finding(change: Partial<Finding> = {}): Finding {
   };
 }
 
+const health = (name: string, change: Partial<PackageHealth> = {}): PackageHealth => ({
+  name,
+  version: '1.0.0',
+  verdict: 'ok',
+  reasons: [],
+  stage: 'analyzed',
+  ...change,
+});
+
 function result(findings: Finding[], change: Partial<ScanResult> = {}): ScanResult {
   return {
     corpus: {
@@ -50,6 +66,7 @@ function result(findings: Finding[], change: Partial<ScanResult> = {}): ScanResu
     coverage: { files: 10, analyzed: 7, binary: 1, tooLarge: 0, failed: 0, pending: 2 },
     review: null,
     packages: null,
+    dependencies: null,
     assessment: null,
     askedForHidden: null,
     findings,
@@ -254,6 +271,34 @@ describe('scanReport', () => {
     expect(source).toContain('src/a.js:3');
     expect(source).not.toContain('vendor/b.js');
     expect(elsewhere).toContain('vendor/b.js:3');
+  });
+
+  it('says whether what the project depends on was checked', async () => {
+    const dependencies = {
+      corpusId: null,
+      checkedAt: null,
+      stages: { ...noStages(), pending: 3 },
+      packages: null,
+      unread: [{ path: 'tools/uv.lock', why: 'Linie cannot check Python packages yet' }],
+    };
+    const unchecked = await markdown(result([], { dependencies }));
+    expect(unchecked).toContain('## What the project depends on');
+    expect(unchecked).toContain('install 3 npm packages. They are not part of this scan');
+    expect(unchecked).toContain('`tools/uv.lock`: Linie cannot check Python packages yet');
+
+    const bad = health('thief', { verdict: 'danger', reasons: ['Known malware'] });
+    const checked = {
+      ...dependencies,
+      corpusId: 'd',
+      checkedAt: 1,
+      stages: { ...noStages(), analyzed: 2, pending: 1 },
+      packages: [bad, health('plain')],
+    };
+    const text = await markdown(result([], { dependencies: checked }));
+    expect(text).toContain('1 of 2 packages need attention');
+    expect(text).toContain('`thief@1.0.0`');
+    expect(text).toContain('1 of 3 packages were not checked yet');
+    expect(await markdown(result([]))).not.toContain('depends on');
   });
 
   it('is the same for the same result', () => {

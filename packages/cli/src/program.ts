@@ -1,6 +1,7 @@
 import { readFileSync, statSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import {
+  type AiModel,
   type Finding,
   type InvestigationTurn,
   LinieError,
@@ -31,8 +32,10 @@ import {
   assessmentLines,
   changeLine,
   changeSummary,
+  commandLineLines,
   count,
   coverageLines,
+  dependencyLines,
   findingLines,
   findingSummary,
   modelLine,
@@ -137,7 +140,7 @@ export function createProgram(options: CliOptions = {}): Command {
               ? []
               : [`It answered a test question in ${checkSeconds.toFixed(1)} s`]),
             `Linie will review files with ${name}`,
-            'Scan with it: linie scan <folder> --profile standard',
+            'Scan with it: linie scan <folder> --profile core',
           ],
         };
       }),
@@ -151,6 +154,7 @@ export function createProgram(options: CliOptions = {}): Command {
         .choices(ScanProfileSchema.options)
         .default('light'),
     )
+    .option('--dependencies', 'also check the npm packages that its lockfiles install')
     .option('--model <id>', 'model to use instead of the chosen one')
     .option(
       '--minutes <minutes>',
@@ -158,6 +162,7 @@ export function createProgram(options: CliOptions = {}): Command {
       minutes,
     )
     .addOption(strategyOption())
+    .addHelpText('after', SCAN_HELP)
     .addHelpText('after', STRATEGY_HELP)
     .action(
       run(async (engine, target: string, flags: ScanFlags) => {
@@ -165,6 +170,7 @@ export function createProgram(options: CliOptions = {}): Command {
         const corpus = engine.corpusOrFolder(target);
         await engine.scan(corpus.id, {
           profile: flags.profile,
+          dependencies: flags.dependencies,
           model: flags.model,
           minutes: flags.minutes,
           strategy: flags.strategy,
@@ -173,6 +179,11 @@ export function createProgram(options: CliOptions = {}): Command {
         });
         const result = engine.result(corpus.id);
         const shown = openFindings(result, flags.all);
+        const { dependencies } = result;
+        const isWhole = flags.dependencies || flags.profile === 'full';
+        const packages =
+          isWhole && dependencies?.corpusId ? engine.result(dependencies.corpusId) : null;
+        const inPackages = packages ? openFindings(packages, flags.all) : [];
         const seconds = ((performance.now() - started) / 1000).toFixed(1);
         return {
           json: { ...result, usage: engine.usage },
@@ -191,8 +202,11 @@ export function createProgram(options: CliOptions = {}): Command {
             ...(shown.length > 0
               ? [`See them with: linie findings ${JSON.stringify(corpus.name)}`]
               : []),
+            ...(dependencies
+              ? ['', ...dependencyLines(dependencies, corpus.name, packages?.corpus.name ?? null)]
+              : []),
           ],
-          exitCode: reaches(shown, flags.failOn) ? 1 : 0,
+          exitCode: reaches([...shown, ...inPackages], flags.failOn) ? 1 : 0,
         };
       }),
     );
@@ -205,7 +219,7 @@ export function createProgram(options: CliOptions = {}): Command {
     .option('--model <id>', 'model to use instead of the chosen one')
     .addHelpText(
       'after',
-      '\nScan with --profile standard or comprehensive first: the more files a model has read, the better this gets.',
+      '\nScan with --profile core or project first: the more files a model has read, the better this gets.',
     )
     .addOption(strategyOption())
     .addHelpText('after', STRATEGY_HELP)
@@ -602,25 +616,26 @@ public, such as /.env. It never does that on other servers.`,
       }),
     );
 
-  const models = program
-    .command('models')
-    .description('Choose the AI model that reviews files. It runs on this computer.');
+  const models = program.command('models').description('Choose the AI model that reviews files.');
 
-  command(models, 'list', 'List models that run on this computer.')
-    .option('--all', 'include ones that do not fit well')
+  command(models, 'list', 'List the models that Linie can use.')
+    .option('--all', 'include every model that could be downloaded, for each engine')
     .action(
       run(async (engine, flags: { all?: true }) => {
         const all = await engine.ai.listModels();
         const chosen = engine.settings.model;
+        const isHere = (model: AiModel) => model.installed || model.id === chosen;
+        const hasModel = all.some(isHere);
+        // Without any, the recommended one is the place to start.
         const shown = all.filter(
-          (model) => flags.all || model.installed || model.recommended || model.id === chosen,
+          (model) => flags.all || isHere(model) || (!hasModel && model.recommended),
         );
         return {
           json: shown.map((model) => ({ ...model, chosen: model.id === chosen })),
           text: [
             ...shown.map((model) => modelLine(model, chosen)),
             ...(shown.length < all.length
-              ? [`${count(all.length - shown.length, 'more model')} (--all)`]
+              ? [`${count(all.length - shown.length, 'more model')} to download (--all)`]
               : []),
             'Get one with: linie models use <id>',
           ],
@@ -628,15 +643,61 @@ public, such as /.env. It never does that on other servers.`,
       }),
     );
 
-  command(models, 'use <id>', 'Choose a model, downloading it and its engine when needed.').action(
+  command(models, 'use <id>', 'Choose a model, downloading it and its engine when needed.')
+    .option(
+      '--allow-elsewhere',
+      'agree that files of every project are sent to this model, if it is not on this computer',
+    )
+    .action(
+      run(async (engine, id: string, flags: { allowElsewhere?: true }) => {
+        const { model } = await engine.setUpModel({
+          model: id,
+          mayLeave: flags.allowElsewhere,
+          check: false,
+          signal: options.signal,
+          onProgress: modelProgress(progress),
+        });
+        return {
+          json: { model: id, elsewhere: model.elsewhere ?? null },
+          text: [
+            `Linie will review files with ${model.name}`,
+            ...(model.elsewhere
+              ? [`It sends their content to ${printable(model.elsewhere.who)}, for every project`]
+              : []),
+          ],
+        };
+      }),
+    );
+
+  command(
+    models,
+    'add [id]',
+    'Add a model of Claude Code or Codex, if you are signed in to it. Lists them without an id.',
+  )
+    .addHelpText(
+      'after',
+      '\nThese models are not on this computer. Adding one asks it a short question. Linie sends it\nfiles only once you choose it with: linie models use <id> --allow-elsewhere',
+    )
+    .action(
+      run(async (engine, id?: string) => {
+        if (id === undefined) {
+          const found = await engine.lookForCommandLines();
+          return { json: found, text: found.flatMap(commandLineLines) };
+        }
+        await engine.addFromCommandLine(id);
+        return {
+          json: { added: id },
+          text: [
+            `Added ${printable(id)}. Use it with: linie models use ${printable(id)} --allow-elsewhere`,
+          ],
+        };
+      }),
+    );
+
+  command(models, 'remove <id>', "Delete a model's files from Linie's data directory.").action(
     run(async (engine, id: string) => {
-      const { model } = await engine.setUpModel({
-        model: id,
-        check: false,
-        signal: options.signal,
-        onProgress: modelProgress(progress),
-      });
-      return { json: { model: id }, text: [`Linie will review files with ${model.name}`] };
+      await engine.removeModel(id);
+      return { json: { removed: id }, text: [`Removed ${printable(id)}`] };
     }),
   );
 
@@ -698,8 +759,7 @@ public, such as /.env. It never does that on other servers.`,
     'Forget a corpus and its history. Its files are not touched.',
   ).action(
     run((engine, name: string) => {
-      const removed = engine.corpus(name);
-      engine.store.removeCorpus(removed.id);
+      const removed = engine.remove(name);
       return { json: removed, text: [`Removed ${printable(removed.name)} and its history`] };
     }),
   );
@@ -760,6 +820,7 @@ interface ScanFlags {
   failOn?: Severity;
   all?: true;
   profile: ScanProfile;
+  dependencies?: true;
   model?: string;
   minutes?: number;
   strategy?: Strategy;
@@ -785,6 +846,17 @@ tgz, gz and zst archives are opened; up to 20 files or archives, 200 MB together
 A problem it logs is added to the findings only if a second look at the code sees it.
 Without a question, it asks you for one after another. Ask it to write a remediation
 report, then save it with --continue <id> --report <file>.`;
+
+const SCAN_HELP = `
+Profiles:
+  light    the fixed checks on every file
+  core     also has a model read the 40 most important files
+  project  has a model read every file worth reading
+  full     the same for the project and every package it depends on
+
+With --dependencies or --profile full, Linie downloads the packages and reads them. It
+never installs or runs them. Their names and versions go to registry.npmjs.org and
+api.osv.dev. Packages it knows from another project are not downloaded or read again.`;
 
 const INIT_HELP = `
 Downloads what a review needs, and nothing more: Gezel's inference engine for this
@@ -866,7 +938,12 @@ function modelProgress(progress: (text: string) => void) {
   };
 }
 
-function progressText({ stage, done, total }: ScanProgress): string {
+function progressText({ part, ...progress }: ScanProgress): string {
+  const text = stepText(progress);
+  return part ? `Dependencies, ${text.charAt(0).toLowerCase()}${text.slice(1)}` : text;
+}
+
+function stepText({ stage, done, total }: ScanProgress): string {
   const amount = done.toLocaleString('en-US');
   if (stage === 'reading') return `Reading files: ${amount}`;
   if (stage === 'downloading' && total === null) return `Reading the site: ${count(done, 'file')}`;

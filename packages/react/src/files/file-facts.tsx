@@ -5,6 +5,7 @@ import {
   type Finding,
   bytes,
   modelLabel,
+  modelPlace,
   printable,
 } from '@bendyline/linie';
 import { FindingDetail, SeverityMark } from '../finding-detail.tsx';
@@ -116,7 +117,9 @@ function Review({ details: { review, status } }: { details: FileDetails }) {
             <dt>Data from outside</dt>
             <dd>{printable(review.untrustedInput) || 'Not stated'}</dd>
             <dt>Model</dt>
-            <dd>{printable(modelLabel(review.model))}</dd>
+            <dd>
+              {printable(modelLabel(review.model))} {modelPlace(review.model)}
+            </dd>
           </dl>
           {review.setAside.length > 0 && (
             <details>

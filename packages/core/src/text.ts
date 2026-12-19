@@ -18,6 +18,23 @@ export function modelLabel(id: string): string {
   return id.slice(id.indexOf(':') + 1);
 }
 
+const RUNS_AT: Readonly<Record<string, string>> = {
+  'llama-cpp': 'on this computer',
+  mlx: 'on this computer',
+  ds4: 'on this computer',
+  'apple-foundation-models': 'on this computer',
+  'anthropic-cli': 'at Anthropic, through Claude Code',
+  'codex-cli': 'at OpenAI, through Codex',
+};
+
+/**
+ * Where a model runs, to go after its name: "on this computer". Results keep only the id of the
+ * model, which can be long gone when somebody reads them.
+ */
+export function modelPlace(id: string): string {
+  return RUNS_AT[id.slice(0, id.indexOf(':'))] ?? 'in an unknown place';
+}
+
 /** An amount of data as people write it, such as `16.5 GB`. */
 export function bytes(amount: number): string {
   const units = ['B', 'KB', 'MB', 'GB', 'TB'];

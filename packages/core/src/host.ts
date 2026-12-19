@@ -21,9 +21,10 @@ import type {
   InvestigationStart,
   InvestigationSummary,
 } from './investigation.ts';
+import type { ModelRequest } from './model-request.ts';
 import type { Scan, ScanProfile, ScanProgress, ScanResult } from './scan.ts';
 import type { SearchResults } from './search.ts';
-import type { Settings, SettingsChanges } from './settings.ts';
+import type { Elsewhere, Settings, SettingsChanges } from './settings.ts';
 
 /** IPC channel names, written `domain:verb`. */
 export const HOST_CHANNELS = {
@@ -36,6 +37,8 @@ export const HOST_CHANNELS = {
   getOwnershipProof: 'corpus:ownership-proof',
   removeCorpus: 'corpus:remove',
   startScan: 'scan:start',
+  rememberScan: 'scan:remember',
+  checkDependencies: 'scan:dependencies',
   assess: 'scan:assess',
   stopScan: 'scan:stop',
   getResult: 'scan:result',
@@ -47,8 +50,7 @@ export const HOST_CHANNELS = {
   saveReport: 'report:save',
   getSettings: 'settings:get',
   changeSettings: 'settings:change',
-  listModels: 'model:list',
-  downloadModel: 'model:download',
+  manageModels: 'model:manage',
   getAiActivity: 'model:activity',
   getNetworkLog: 'network:log',
   search: 'search:find',
@@ -105,7 +107,7 @@ export interface NetworkRequest {
   bytes: number;
 }
 
-/** A model that runs on this computer. */
+/** A model that Linie can use. */
 export interface AiModel {
   id: string;
   name: string;
@@ -117,6 +119,8 @@ export interface AiModel {
   recommended: boolean;
   /** Whether it can look into a project with Linie's tools. Null when the host does not say. */
   toolTurns: boolean | null;
+  /** Absent for a model on this computer, which is the rule. */
+  elsewhere?: Elsewhere;
 }
 
 /** How far a model is from being ready. */
@@ -160,9 +164,8 @@ export type HostEvent =
   | { type: 'progress'; corpusId: string; progress: ScanProgress }
   /** A scan ended, or something about the corpus changed. Load it again. */
   | { type: 'changed'; corpusId: string; error: string | null }
-  | { type: 'model'; modelId: string; progress: ModelProgress }
-  /** A download ended. When it worked, the model is now the chosen one. */
-  | { type: 'model-done'; modelId: string; error: string | null }
+  /** What Gezel's app kit calls a change of the library. The UI parses it with the kit. */
+  | { type: 'models'; change: unknown }
   | { type: 'reference'; progress: ModelProgress }
   | { type: 'reference-done'; error: string | null }
   /** Something happened in a conversation. It names no corpus, so a scan's state stays. */
@@ -188,6 +191,13 @@ export interface LinieHost {
   removeCorpus(corpusId: string): Promise<void>;
   /** Start in the background. Progress and the end arrive as events. */
   startScan(corpusId: string, profile: ScanProfile): Promise<void>;
+  /** Keep which kind of scan the user chose for this corpus. It starts nothing. */
+  rememberScan(corpusId: string, profile: ScanProfile): Promise<void>;
+  /**
+   * Also run the fixed checks on every package that a project depends on. From then on, Linie
+   * keeps up with them. Their names go to npm and OSV.
+   */
+  checkDependencies(corpusId: string): Promise<void>;
   /** Have a model look at a project as a whole, in the background like a scan. */
   assess(corpusId: string): Promise<void>;
   /** Stops a scan or an assessment. */
@@ -207,10 +217,16 @@ export interface LinieHost {
   /** Let the user choose where to save a report. Null when they cancel. */
   saveReport(corpusId: string, format: SavedReportFormat): Promise<string | null>;
   getSettings(): Promise<Settings>;
+  /**
+   * For a model that is not on this computer, the app asks the user first. They may refuse, so
+   * read the settings again afterwards.
+   */
   changeSettings(changes: SettingsChanges): Promise<void>;
-  listModels(): Promise<AiModel[]>;
-  /** Download a model and review files with it from then on. Progress arrives as events. */
-  downloadModel(modelId: string): Promise<void>;
+  /**
+   * List, add or remove models. Answers as the model library of
+   * Gezel's app kit does, and the UI parses that with the kit. Progress arrives as events.
+   */
+  manageModels(request: ModelRequest): Promise<unknown>;
   /** Null when Linie cannot know. Asking starts nothing, so the UI may ask every few seconds. */
   getAiActivity(): Promise<AiActivity | null>;
   /** The last network requests, oldest first. */

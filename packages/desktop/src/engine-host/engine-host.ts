@@ -1,6 +1,5 @@
 import { writeFile } from 'node:fs/promises';
 import {
-  type AiModel,
   type Corpus,
   type HostEvent,
   type InvestigationEvent,
@@ -8,6 +7,7 @@ import {
   type ScanProfile,
   type ScanProgress,
   type SettingsChanges,
+  belongsTo,
   changeSettings,
 } from '@bendyline/linie';
 import {
@@ -48,12 +48,40 @@ interface Job {
   onProgress(progress: ScanProgress): void;
 }
 
-function startScan(corpusId: string, profile: ScanProfile, unattended = false): void {
+interface ScanChoices {
+  /** Also check what a project depends on. Only people decide that, because it uses the network. */
+  dependencies?: boolean;
+  unattended?: boolean;
+}
+
+function startScan(
+  corpusId: string,
+  profile: ScanProfile,
+  { dependencies, unattended = false }: ScanChoices = {},
+): void {
   // Take turns, so that one large folder does not use up every night.
   const minutes = unattended ? UNATTENDED_MINUTES : undefined;
   start(corpusId, 'reading', unattended, (job) =>
-    engine.scan(corpusId, { ...job, profile, minutes }),
+    engine.scan(corpusId, { ...job, profile, dependencies, minutes }),
   );
+}
+
+/** Once a person had Linie check what a project depends on, it keeps up when that changes. */
+function followDependencies(projectId: string): void {
+  const project = engine.store.findCorpus(projectId);
+  const dependencies = project && engine.dependenciesOf(project);
+  if (dependencies && engine.haveDependenciesChanged(projectId)) {
+    startScan(dependencies.id, 'light');
+  }
+}
+
+/** A project can be scanned together with what it depends on, which then cannot be scanned alone. */
+function isBusy(corpusId: string): boolean {
+  if (running.has(corpusId)) return true;
+  const corpora = engine.store.listCorpora();
+  const corpus = corpora.find(({ id }) => id === corpusId);
+  const project = corpus && corpora.find((other) => belongsTo(corpus, other));
+  return project !== undefined && running.has(project.id);
 }
 
 /** Work on a corpus in the background, one thing at a time. */
@@ -63,7 +91,7 @@ function start(
   unattended: boolean,
   work: (job: Job) => Promise<unknown>,
 ): void {
-  if (running.has(corpusId)) return;
+  if (isBusy(corpusId)) return;
   // At once, because a model can take a while to get ready.
   emit({ type: 'progress', corpusId, progress: { stage, done: 0, total: null } });
   const stop = new AbortController();
@@ -81,6 +109,7 @@ function start(
     .then((error) => {
       running.delete(corpusId);
       emit({ type: 'changed', corpusId, error });
+      if (!error && !stop.signal.aborted) followDependencies(corpusId);
     });
   running.set(corpusId, { stop, ended, unattended });
 }
@@ -108,7 +137,7 @@ function keepSchedule(): void {
     .summaries()
     .map((summary) => ({ summary, remaining: engine.filesToReview(summary.corpus.id) }));
   const next = nextToReview(candidates);
-  if (next) startScan(next.corpus.id, 'comprehensive', true);
+  if (next) startScan(next.corpus.id, 'project', { unattended: true });
 }
 setInterval(keepSchedule, 60_000);
 
@@ -133,7 +162,7 @@ const report = (corpusId: string, format: Parameters<typeof exportReport>[1]) =>
 
 /** The schedule can skip a corpus that is busy. A person who asked for something must hear about it. */
 function assertIdle(corpusId: string): void {
-  if (running.has(corpusId)) {
+  if (isBusy(corpusId)) {
     throw new LinieError('Linie is still busy with this. Try again when it is done.');
   }
 }
@@ -144,46 +173,66 @@ function added(corpus: Corpus): Corpus {
   return corpus;
 }
 
-function saveSettings(changes: SettingsChanges): void {
+async function findModelElsewhere(id: string) {
+  const model = (await engine.ai.listModels()).find((candidate) => candidate.id === id);
+  return model?.elsewhere ? { name: model.name, elsewhere: model.elsewhere } : null;
+}
+
+async function saveSettings(changes: SettingsChanges): Promise<void> {
+  // The main process asks the user about such a model, and comes another way.
+  if (changes.model && (await findModelElsewhere(changes.model)))
+    throw new LinieError(
+      'Linie has to ask you before it uses a model that is not on this computer',
+    );
   // The engine checks the result before it saves it.
   engine.settings = changeSettings(engine.settings, changes);
   keepSchedule();
 }
 
-/** A model that was chosen by its id alone, such as by an older Linie, gets its name here. */
-async function listModels(): Promise<AiModel[]> {
-  const models = await engine.ai.listModels();
-  const { model, modelName } = engine.settings;
-  const chosen = models.find(({ id }) => id === model);
-  if (chosen && chosen.name !== modelName) {
-    engine.settings = changeSettings(engine.settings, { modelName: chosen.name });
-  }
-  return models;
+/**
+ * The library owns its downloads, so they go on while the window is closed or reloads, and
+ * every window hears how they end.
+ */
+engine.library?.onChange((change) => {
+  emit({ type: 'models', change });
+  // A first model may have become the chosen one, which lets reviews start.
+  if (change.kind === 'models') keepSchedule();
+});
+
+function models(): NonNullable<Engine['library']> {
+  if (!engine.library) throw new LinieError('Models cannot be managed here');
+  return engine.library;
 }
 
-let isDownloading = false;
-
-/**
- * Takes a while, and the window may be closed or reload meanwhile. So this
- * process sees it through: it also chooses the model and tells how it ended.
- */
-async function downloadModel(modelId: string): Promise<void> {
-  if (isDownloading) throw new LinieError('Linie is already downloading a model.');
-  isDownloading = true;
-  let error: string | null = null;
-  try {
-    await engine.prepareModel(modelId, {
-      onProgress: (progress) => emit({ type: 'model', modelId, progress }),
-    });
-    const model = (await engine.ai.listModels()).find(({ id }) => id === modelId);
-    saveSettings({ model: modelId, modelName: model?.name ?? null });
-  } catch (problem) {
-    error = (problem as Error).message;
-    throw problem;
-  } finally {
-    isDownloading = false;
-    emit({ type: 'model-done', modelId, error });
+async function manageModels(...[request]: Parameters<EngineMethods['manageModels']>) {
+  const library = models();
+  switch (request.action) {
+    case 'add':
+    case 'cancel':
+      return library[request.action](request.id);
+    case 'remove':
+      await engine.removeModel(request.id);
+      return { ok: true, value: null };
+    case 'review':
+      return library.imports?.review(request.reference, request.choice);
+    case 'accept':
+      return library.imports?.add(request.id);
+    case 'discard':
+      return library.imports?.discard(request.id);
+    case 'look-for-command-lines':
+      return library.commandLines?.look();
+    case 'add-from-command-line':
+      return library.commandLines?.add(request.commandLine, request.model);
+    case 'list':
+      break;
   }
+  const result = await library.list();
+  // A model that was chosen by its id alone, such as by an older Linie, gets its name here.
+  const { model, modelName } = engine.settings;
+  const chosen = result.ok ? result.value.find(({ id }) => id === model) : undefined;
+  if (chosen && chosen.label !== modelName)
+    engine.settings = changeSettings(engine.settings, { modelName: chosen.label });
+  return result;
 }
 
 /** The answer arrives a few characters at a time. The window needs it far less often. */
@@ -283,15 +332,29 @@ const methods: EngineMethods = {
     return source.kind === 'website' ? engine.proofOfOwnership(source.url) : [];
   },
   removeCorpus: async (corpusId) => {
-    const scan = running.get(corpusId);
-    scan?.stop.abort();
-    await scan?.ended;
-    engine.store.removeCorpus(engine.corpus(corpusId).id);
+    const dependencies = engine.dependenciesOf(engine.corpus(corpusId));
+    for (const id of [corpusId, dependencies?.id ?? corpusId]) {
+      running.get(id)?.stop.abort();
+      await running.get(id)?.ended;
+    }
+    engine.remove(corpusId);
     watchCorpora();
   },
   startScan: (corpusId, profile) => {
     assertIdle(corpusId);
-    startScan(corpusId, profile);
+    const dependencies = engine.dependenciesOf(engine.corpus(corpusId));
+    // The fixed checks are quick, so they look at all that Linie tracks of this project.
+    const isWhole = profile === 'full' || (profile === 'light' && dependencies !== undefined);
+    if (isWhole && dependencies) assertIdle(dependencies.id);
+    startScan(corpusId, profile, { dependencies: isWhole });
+  },
+  rememberScan: (corpusId, profile) => {
+    engine.rememberScan(corpusId, profile);
+    emit({ type: 'changed', corpusId, error: null });
+  },
+  checkDependencies: (corpusId) => {
+    assertIdle(corpusId);
+    startScan(corpusId, 'light', { dependencies: true });
   },
   assess: (corpusId) => {
     assertIdle(corpusId);
@@ -313,8 +376,14 @@ const methods: EngineMethods = {
   saveReport: async (corpusId, format, path) => writeFile(path, await report(corpusId, format)),
   getSettings: () => engine.settings,
   changeSettings: saveSettings,
-  listModels,
-  downloadModel,
+  findModelElsewhere,
+  useModelElsewhere: async (id) => {
+    // Adding it asked a question already.
+    await engine.setUpModel({ model: id, mayLeave: true, check: false });
+    keepSchedule();
+  },
+  manageModels,
+  reviewModelFiles: (paths) => models().reviewFiles(paths),
   getAiActivity: async () => (await engine.ai.activity?.()) ?? null,
   getNetworkLog: () => engine.downloader.history(200),
   search: (text) => engine.search(text),

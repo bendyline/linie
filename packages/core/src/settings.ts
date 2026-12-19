@@ -11,11 +11,24 @@ const CHOICES = {
   recheckDaily: z.boolean(),
 };
 
+/** Where a model runs that is not on this computer, so files leave the computer when it reads them. */
+export const ElsewhereSchema = z.strictObject({
+  runsOn: z.enum(['local-network', 'cloud']),
+  /** Who gets what Linie sends, such as "OpenAI". */
+  who: z.string().min(1).max(128),
+});
+export type Elsewhere = z.infer<typeof ElsewhereSchema>;
+
 export const SettingsSchema = z.strictObject({
   ...CHOICES,
   // New settings need a default, or older settings files stop working.
   modelName: CHOICES.modelName.default(null),
   recheckDaily: CHOICES.recheckDaily.default(true),
+  /**
+   * Set only while the user agrees to send files to the chosen model, which is not on this
+   * computer. No change from the page can set it: the app asks first.
+   */
+  elsewhere: ElsewhereSchema.nullable().default(null),
 });
 export type Settings = z.infer<typeof SettingsSchema>;
 
@@ -28,10 +41,11 @@ export const DEFAULT_SETTINGS: Settings = {
   modelName: null,
   reviewWhen: 'never',
   recheckDaily: true,
+  elsewhere: null,
 };
 
-/** Another model never keeps the name of the one before it. */
+/** Another model never keeps the name of the one before it, nor what the user agreed to for that one. */
 export function changeSettings(settings: Settings, changes: SettingsChanges): Settings {
-  const forget = changes.model === undefined ? {} : { modelName: null };
+  const forget = changes.model === undefined ? {} : { modelName: null, elsewhere: null };
   return { ...settings, ...forget, ...changes } as Settings;
 }

@@ -164,7 +164,7 @@ export function gather(
 ) {
   const all = [...store.listFiles(snapshot.root)].filter((file) => file.kind === 'file');
   const hashes = new Map(all.map((file) => [file.path, file.hash]));
-  const { order } = planReviews(store, snapshot, { model, strategy, reference });
+  const { order } = planReviews(store, corpus, snapshot, { model, strategy, reference });
   const inSource = order.filter((path) => placeOf(path) !== 'test');
 
   let reviewed = 0;

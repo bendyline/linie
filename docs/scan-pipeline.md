@@ -16,9 +16,17 @@ work pays off, and makes every step resumable.
 
 ## Profiles
 
-- **Light:** tiers 0 and 1, without a model. For a quick answer.
-- **Standard:** adds AI review of the 40 most important files.
-- **Comprehensive:** AI review of every file worth reading, for as long as it takes.
+| Profile | Built-in checks | A model reads |
+| --- | --- | --- |
+| `light` | Every file | Nothing. This is what runs when a file changes. |
+| `core` | Every file | The 40 most important files |
+| `project` | Every file | Every file worth reading, for as long as it takes |
+| `full` | Every file, also of the packages that the project [depends on](npm.md#as-a-part-of-a-project) | The same for the project, then for the packages |
+
+In the app, **Scan** offers the same four, and starts with the one that was chosen last for the project. `light` is called
+**Checks only** there. On the command line, `--dependencies` adds the packages to any of the others. A scan with packages first runs the built-in checks on everything,
+because they say the most for the time they take. Only then does a model read the project, and after it the packages. Without a
+network, the project is still reviewed.
 
 `linie assess` does tier 4. It is separate, because it works best after one of the last two.
 
@@ -51,7 +59,8 @@ A model reads the files that matter most first. A file's score goes up if:
 - it uses sensitive abilities, such as network, processes, credentials or sign-in
 - its name suggests that outside data enters there, such as `routes` or `upload`
 
-It goes down for tests, third-party code and built files, and for length, because long files take more time. The weights in
+It goes down for tests, third-party code and built files, and for length, because long files take more time. In a package, built
+files count in full: they are what runs. The weights in
 `packages/engine/src/ai/priority.ts` are a first guess. Distance from an entry point, followed through imports, would be a
 good next signal.
 
@@ -60,7 +69,8 @@ good next signal.
 - The desktop app checks a folder when its files change, and npm packages and websites once a day, unless you turn
   that off.
 - It can also have a model review files on its own: never (the default), at night, or whenever there are files left. It never
-  does so on battery.
+  does so on battery. The packages that projects depend on come last, when no project has files left, and only if someone had
+  Linie check them.
 - A scan can be stopped at any time and continues where it was.
 - Hashing and built-in checks use a pool of worker threads. A model reads up to three files at once.
 - Scans should give way to the user's own AI work. Gezel has no way to ask for that yet; see

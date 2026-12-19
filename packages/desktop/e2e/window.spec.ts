@@ -109,7 +109,8 @@ test('checks a folder, from adding it to saving a report', async () => {
 
   // Linux has no cheap way to watch folders, so there the button starts the check.
   await writeFile(join(project, 'other.js'), 'eval(input);\n');
-  if (process.platform === 'linux') await page.getByRole('button', { name: 'Check now' }).click();
+  const checkNow = page.getByRole('button', { name: 'Scan: Checks only' });
+  if (process.platform === 'linux') await checkNow.click();
   await expect(page.getByRole('button', { name: /^project/ })).toContainText('2 findings', {
     timeout: 20_000,
   });
@@ -144,6 +145,12 @@ test('explains why a project without a usable lockfile cannot be checked', async
   await expect(page.getByRole('dialog')).toBeHidden();
   const failure = page.getByRole('main').getByRole('alert');
   await expect(failure).toContainText('This lockfile is from npm 6 or older');
+  // Before the first check, every tab says why it is empty.
+  await expect(page.getByRole('button', { name: 'Packages', exact: true })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
+  await expect(page.getByRole('main').getByText('Not checked yet')).toBeVisible();
   await page.getByRole('button', { name: 'Settings…' }).click();
   await page.getByRole('tab', { name: 'Network' }).click();
   await expect(page.getByText('None so far.')).toBeVisible();
@@ -176,12 +183,31 @@ test('keeps settings, and leads to them when a model is needed', async () => {
   await dialog.getByRole('button', { name: 'Close' }).click();
   await expect(dialog).toBeHidden();
 
-  await page.getByRole('button', { name: 'Review with AI' }).click();
+  // Without a model, the button does what works without one. The rest leads here, and is remembered.
+  await page.getByRole('button', { name: 'Choose a scan' }).click();
+  await page.getByRole('menuitemradio', { name: /^Project/ }).click();
   await expect(dialog.getByRole('tab', { name: 'AI' })).toHaveAttribute('aria-selected', 'true');
   await dialog.getByRole('radio', { name: /Overnight/ }).check();
-  const use = dialog.getByRole('button', { name: /^(?:Use|Download and use)$/ });
-  await expect(use.first()).toBeVisible({ timeout: 25_000 });
+  // Only models that are here are in the tab. The others are a dialog away.
+  const addModel = dialog.getByRole('button', { name: 'Add model…' });
+  await expect(addModel).toBeEnabled({ timeout: 25_000 });
   await picture('ai');
+  await addModel.click();
+  const adding = page.getByRole('dialog', { name: 'Add a model' });
+  const search = adding.getByRole('searchbox', { name: 'Search' });
+  await expect(search).toBeFocused();
+  const offered = adding.getByRole('button', { name: /^Download / });
+  expect(await offered.count()).toBeGreaterThan(5);
+  await picture('add-model');
+  await search.fill('no model is called this');
+  await expect(adding.getByRole('status')).toContainText('No model matches');
+  await expect(offered).toHaveCount(0);
+  // The first Escape only empties the field, as in any search.
+  await page.keyboard.press('Escape');
+  await expect(search).toHaveValue('');
+  await page.keyboard.press('Escape');
+  await expect(adding).toBeHidden();
+  await expect(dialog).toBeVisible();
 
   // A download is too large for a test, so send what one would report. It shows up although
   // this window did not start it, as after the window was closed or reloaded.
@@ -192,21 +218,25 @@ test('keeps settings, and leads to them when a model is needed', async () => {
       event,
     );
   const modelId = await page.evaluate(async () => {
-    const models = await Reflect.get(globalThis, 'linieHost').listModels();
-    return models.find((model: { recommended: boolean }) => model.recommended)?.id;
+    const answer = await Reflect.get(globalThis, 'linieHost').manageModels({ action: 'list' });
+    return answer.value.find((model: { state: string }) => model.state === 'offered')?.id;
   });
   if (modelId) {
-    const bytes = { done: 8_379_024_123, total: 16_500_000_000 };
-    const progress = { message: 'downloading', percent: 50.8, bytes };
-    await send({ type: 'model', modelId, progress });
+    const transfer = {
+      phase: 'downloading',
+      bytesDone: 8_379_024_123,
+      bytesTotal: 16_500_000_000,
+      percent: 50.8,
+    };
+    await send({ type: 'models', change: { kind: 'progress', id: modelId, transfer } });
     const bar = dialog.getByRole('progressbar');
-    await expect(bar).toHaveText('8.4 GB of 16.5 GB');
-    await expect(bar).toHaveAttribute('aria-valuenow', '51');
-    await page.waitForTimeout(400);
+    await expect(bar).toHaveAttribute('value', '50.8');
+    await expect(dialog.getByText('7.8 GB of 15 GB, 50%')).toBeVisible();
+    await expect(page.getByText('Model: 8.4 GB of 16.5 GB')).toBeAttached();
     await picture('download');
-    await send({ type: 'model-done', modelId, error: 'The disk is full' });
+    // It ended. The app knows of no such download, so nothing of it is left.
+    await send({ type: 'models', change: { kind: 'models' } });
     await expect(bar).toBeHidden();
-    await expect(dialog.getByRole('alert')).toHaveText('The disk is full');
   }
 
   // Quick changes must not undo each other. These come faster than one is saved.
@@ -217,7 +247,10 @@ test('keeps settings, and leads to them when a model is needed', async () => {
   await dialog.getByRole('button', { name: 'Done' }).click();
   const read = async () =>
     JSON.parse(await readFile(join(scratch, 'home', 'settings.json'), 'utf8'));
-  const saved = { model: null, modelName: null, reviewWhen: 'overnight', recheckDaily: false };
+  const saved = {
+    ...{ model: null, modelName: null, elsewhere: null },
+    ...{ reviewWhen: 'overnight', recheckDaily: false },
+  };
   await expect.poll(read).toEqual(saved);
 
   // The name of the model in use stays in view, and does not change which tab opens first.
@@ -226,7 +259,7 @@ test('keeps settings, and leads to them when a model is needed', async () => {
       (data) => Reflect.get(globalThis, 'linieHost').changeSettings(data),
       changes,
     );
-    await send({ type: 'model-done', modelId: 'm', error: null });
+    await send({ type: 'models', change: { kind: 'models' } });
   };
   const settings = page.getByRole('button', { name: 'Settings…' });
   await choose({ model: 'm', modelName: 'Model M (4B)', reviewWhen: 'never' });
@@ -442,15 +475,20 @@ test('shows every file with what is known about it', async () => {
   await writeFile(join(project, 'readme.md'), '# Title\n\n<!-- a comment -->\n');
   await writeFile(join(project, 'data.bin'), Buffer.from([1, 0, 2]));
   await page.getByRole('button', { name: /^project/ }).click();
-  await page.getByRole('button', { name: 'Check now' }).click();
+  await expect(page.getByRole('button', { name: 'Scan: Project' })).toBeVisible();
+  await page.getByRole('button', { name: 'Choose a scan' }).click();
+  await page.getByRole('menuitemradio', { name: /^Checks only/ }).click();
   await expect(page.getByText('5 files, last checked')).toBeVisible();
   const stages = page.getByRole('list', { name: 'How far the files are' });
+  const widthOf = async (part: typeof stages) => (await part.boundingBox())?.width;
+  const tabs = page.getByRole('navigation', { name: 'Views' });
+  expect(await widthOf(page.locator('.linie-main .linie-wall'))).toBe(await widthOf(tabs));
   await expect(stages.getByRole('listitem')).toHaveText(['4 checked', '1 not text, only recorded']);
 
   await page.getByRole('button', { name: 'Files', exact: true }).click();
-  // The wall belongs to the findings. What goes on is said on every tab.
+  // The wall belongs to the findings.
   await expect(stages).toBeHidden();
-  await expect(page.getByText('5 files, last checked')).toBeVisible();
+  await expect(page.getByText('5 files, last checked')).toBeHidden();
   const tree = page.getByRole('tree', { name: 'Files' });
   const row = (name: string) => tree.getByRole('treeitem').filter({ hasText: name });
   await expect(tree.getByRole('treeitem')).toHaveCount(5);
@@ -665,7 +703,7 @@ test('investigates a project with files the user attaches', async () => {
       (id) => Reflect.get(globalThis, 'linieHost').changeSettings({ model: id }),
       model,
     );
-    await send({ type: 'model-done', modelId: model ?? 'none', error: null });
+    await send({ type: 'models', change: { kind: 'models' } });
   };
   const answerQuestion = (response: number) =>
     app.evaluate(({ dialog }, answer) => {
@@ -781,7 +819,7 @@ test('shows what the model thinks, its tool calls and its answer, in the order t
       event,
     );
   await page.evaluate(() => Reflect.get(globalThis, 'linieHost').changeSettings({ model: 'm' }));
-  await send({ type: 'model-done', modelId: 'm', error: null });
+  await send({ type: 'models', change: { kind: 'models' } });
   // No model runs here, so the test answers in the engine's place, and puts the engine back after.
   await app.evaluate(({ ipcMain }) => {
     const handlers = Reflect.get(ipcMain, '_invokeHandlers') as Map<string, unknown>;

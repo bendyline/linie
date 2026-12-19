@@ -1,6 +1,8 @@
 import {
   type AiModel,
   type Assessment,
+  type Dependencies,
+  FILE_STAGES,
   type FileChange,
   type Finding,
   type Omission,
@@ -12,6 +14,7 @@ import {
   isFromModel,
   printable,
 } from '@bendyline/linie';
+import type { Engine } from '@bendyline/linie-engine';
 
 export function count(amount: number, singular: string, plural = `${singular}s`): string {
   return `${amount.toLocaleString('en-US')} ${amount === 1 ? singular : plural}`;
@@ -146,13 +149,28 @@ function oneFinding(finding: Finding): string[] {
 export function modelLine(model: AiModel, chosen: string | null): string {
   const notes = [
     model.id === chosen && 'in use',
-    model.installed
-      ? 'installed'
-      : model.downloadBytes !== null && `${bytes(model.downloadBytes)} download`,
+    model.elsewhere
+      ? `not on this computer, sends files to ${printable(model.elsewhere.who)}`
+      : model.installed
+        ? 'installed'
+        : model.downloadBytes !== null && `${bytes(model.downloadBytes)} download`,
     model.fit,
     model.recommended && 'recommended',
   ].filter(Boolean);
   return `${model.id}  ${model.name}  (${notes.join(', ')})`;
+}
+
+type CommandLine = Awaited<ReturnType<Engine['lookForCommandLines']>>[number];
+
+/** A command line of an AI company, with the models that can be added from it. */
+export function commandLineLines({ id, label, company, problem, models }: CommandLine): string[] {
+  return [
+    `${printable(label)}: ${problem ? printable(problem) : `sends what it reads to ${printable(company)}`}`,
+    ...models.map(
+      (model) =>
+        `  ${printable(`${id}:${model.id}`)}  ${printable(model.label)}${model.isHere ? '  (added)' : ''}`,
+    ),
+  ];
 }
 
 const VERDICTS: Record<PackageHealth['verdict'], string> = {
@@ -185,6 +203,39 @@ export function packageLines(packages: readonly PackageHealth[]): string[] {
     ...(notable.length > MAX_PACKAGES_SHOWN
       ? [`${count(notable.length - MAX_PACKAGES_SHOWN, 'more package')} in the report`]
       : []),
+  ];
+}
+
+/**
+ * What a project depends on: in one line, or as a bill of health when this scan checked it. Then
+ * `checkedAs` is the name of the corpus that holds the packages.
+ */
+export function dependencyLines(
+  { checkedAt, stages, packages, unread }: Dependencies,
+  name: string,
+  checkedAs: string | null,
+): string[] {
+  const total = FILE_STAGES.reduce((sum, stage) => sum + stages[stage], 0);
+  const seen = stages.analyzed + stages.reviewed;
+  const serious = (packages ?? []).filter(
+    ({ verdict }) => verdict === 'danger' || verdict === 'attention',
+  ).length;
+  return [
+    ...(total === 0
+      ? []
+      : checkedAs && packages
+        ? [
+            ...packageLines(packages),
+            '',
+            `See the details with: linie findings ${JSON.stringify(checkedAs)}`,
+          ]
+        : [
+            checkedAt === null
+              ? `It depends on ${count(total, 'package')}, which are not part of this scan${seen > 0 ? `. Linie knows ${seen.toLocaleString('en-US')} of them from another project` : ''}`
+              : `It depends on ${count(total, 'package')}, last checked ${time(checkedAt)} UTC${serious > 0 ? `: ${count(serious, 'needs', 'need')} attention` : ''}`,
+            `Check them ${checkedAt === null ? 'too' : 'again'} with: linie scan ${JSON.stringify(name)} --dependencies`,
+          ]),
+    ...unread.map(({ path, why }) => `Not used: ${printable(path)}. ${why}`),
   ];
 }
 

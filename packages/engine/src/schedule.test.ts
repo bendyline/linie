@@ -6,6 +6,7 @@ const at = (hour: number) => new Date(2026, 0, 5, hour);
 const settings = (reviewWhen: Settings['reviewWhen'], model: string | null = 'm') => ({
   model,
   modelName: null,
+  elsewhere: null,
   reviewWhen,
   recheckDaily: true,
 });
@@ -26,8 +27,8 @@ it('treats the night as 22:00 to 06:00', () => {
 });
 
 it('takes turns, and passes over finished work', () => {
-  const summary = (id: string, updatedAt: number) =>
-    ({ corpus: { id }, scan: { updatedAt } }) as CorpusSummary;
+  const summary = (id: string, updatedAt: number, kind = 'folder') =>
+    ({ corpus: { id, source: { kind } }, scan: { updatedAt } }) as CorpusSummary;
   const next = nextToReview([
     { summary: summary('finished', 1), remaining: 0 },
     { summary: summary('recent', 9), remaining: 5 },
@@ -35,6 +36,11 @@ it('takes turns, and passes over finished work', () => {
   ]);
   expect(next?.corpus.id).toBe('waiting');
   expect(nextToReview([])).toBeNull();
+  // What projects depend on waits for the projects, however long it has been waiting.
+  const packages = { summary: summary('packages', 1, 'dependencies'), remaining: 9_000 };
+  const project = { summary: summary('project', 9), remaining: 1 };
+  expect(nextToReview([packages, project])?.corpus.id).toBe('project');
+  expect(nextToReview([packages, { ...project, remaining: 0 }])?.corpus.id).toBe('packages');
 });
 
 it('checks packages and websites again after a day, unless the user turned that off', () => {
@@ -51,6 +57,7 @@ it('checks packages and websites again after a day, unless the user turned that 
 
   expect(isDue('website', hoursAgo(25), hoursAgo(25))).toBe(true);
   expect(isDue('npm-project', hoursAgo(25), null)).toBe(true);
+  expect(isDue('dependencies', hoursAgo(25), null)).toBe(true);
   expect(isDue('website', hoursAgo(23), hoursAgo(23))).toBe(false);
   // The last attempt failed, so the last good check is older.
   expect(isDue('website', hoursAgo(72), hoursAgo(1))).toBe(false);

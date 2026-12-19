@@ -1,5 +1,7 @@
 import { existsSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import type { AiCommandLine, AiResult } from '@bendyline/gezel-app-kit';
+import type { HostModelLibrary } from '@bendyline/gezel-app-kit/host';
 import {
   type AiModel,
   type Assessment,
@@ -8,8 +10,11 @@ import {
   type CorpusSummary,
   DEFAULT_IGNORE,
   DEFAULT_SETTINGS,
+  type Dependencies,
+  type Elsewhere,
   type FileChange,
   type FileDetails,
+  type FileStage,
   type FileSummary,
   type Finding,
   INVESTIGATION_LIMITS,
@@ -30,8 +35,10 @@ import {
   type Severity,
   type Snapshot,
   type Triage,
+  belongsTo,
   changeSettings,
   describeSource,
+  noStages,
 } from '@bendyline/linie';
 import {
   ContentStore,
@@ -46,10 +53,11 @@ import type { Reference } from './ai/reference.ts';
 import type { KeptTurns } from './ai/research/turns.ts';
 import { DEFAULT_STRATEGY, type Strategy } from './ai/strategy.ts';
 import { decode } from './analyzers/analyze-content.ts';
+import { hideSecrets } from './analyzers/secrets.ts';
 import { assessCorpus } from './assessment.ts';
 import { contentOf, contentRequest } from './content.ts';
 import { describeFile, listFiles } from './files.ts';
-import { collectFindings, compareFindings } from './findings.ts';
+import { collectFindings, compareFindings, packagesIn, stageOfTree } from './findings.ts';
 import {
   type PickedFile,
   advanceTurn,
@@ -63,15 +71,17 @@ import {
   startInvestigation,
 } from './investigation.ts';
 import { Downloader } from './net/downloader.ts';
-import { LOCKFILE_NAMES, isPackageName } from './npm/lockfile.ts';
+import { artifactId } from './npm/collect.ts';
+import { readPackageLists } from './npm/dependencies.ts';
+import { LOCKFILE_NAMES, type LockedPackage, isPackageName, packageId } from './npm/lockfile.ts';
 import { fetchPackage } from './npm/registry.ts';
 import { type ReviewOptions, planReviews } from './review.ts';
 import { type ScanOptions, runScan } from './scan.ts';
 import { search } from './search.ts';
 import { proofInstructions } from './site/ownership.ts';
 
-/** Files a standard scan has a model read. Enough for the hotspots of most projects. */
-const STANDARD_REVIEW_FILES = 40;
+/** Files that a model reads in a scan of the core. Enough for the hotspots of most projects. */
+const CORE_FILES = 40;
 
 /** Answered at once by any model that runs, so it tests the engine and nothing else. */
 const CHECK_QUESTION: Omit<AiRequest, 'model' | 'signal'> = {
@@ -106,6 +116,11 @@ export interface EngineOptions {
 
 export interface EngineScanOptions extends Pick<ScanOptions, 'signal' | 'onProgress'> {
   profile?: ScanProfile | undefined;
+  /**
+   * Also check what a folder depends on, as deep as the folder itself. This asks npm and OSV about
+   * its packages. Defaults to what the profile says, which is only true for `full`.
+   */
+  dependencies?: boolean | undefined;
   /** Defaults to the model in the settings. */
   model?: string | undefined;
   /** Stop reviewing after this long. The next scan continues. */
@@ -126,6 +141,8 @@ export interface AiUsage {
 }
 
 export interface SetUpModelOptions extends PrepareOptions {
+  /** A person agreed to send files to this model, although it is not on this computer. */
+  mayLeave?: boolean | undefined;
   /** Defaults to the chosen model, then the one Gezel recommends for this computer. */
   model?: string | undefined;
   /** Ask the model a short question, to prove that it runs here. Defaults to true. */
@@ -179,11 +196,15 @@ export class Engine {
     answerTokens: 0,
     seconds: 0,
   };
+  #library: HostModelLibrary | null = null;
   readonly #seed: number | undefined;
   readonly #reference: () => Reference | null;
   readonly #turns: KeptTurns | undefined;
   /** The last result of each corpus, which takes a moment to put together. */
-  readonly #results = new Map<string, { version: string; result: ScanResult }>();
+  readonly #results = new Map<
+    string,
+    { version: string; result: Omit<ScanResult, 'dependencies'> }
+  >();
   /** Conversations answering now, by investigation. Reviews ask nothing new meanwhile. */
   readonly #chats = new Map<string, Chat>();
   #chatsDone: PromiseWithResolvers<void> | null = null;
@@ -202,6 +223,7 @@ export class Engine {
   }
 
   async close(): Promise<void> {
+    this.#library?.close();
     this.store.close();
     await this.ai.close();
   }
@@ -338,9 +360,88 @@ export class Engine {
     return this.store.snapshotFolder(corpus, options);
   }
 
-  /** Record the corpus as it is now and check everything that is new. */
-  async scan(nameOrId: string, options: EngineScanOptions = {}): Promise<Scan> {
+  /** Stop keeping track of a corpus, and of what it depends on. Its files are not touched. */
+  remove(nameOrId: string): Corpus {
     const corpus = this.corpus(nameOrId);
+    const dependencies = this.dependenciesOf(corpus);
+    if (dependencies) this.store.removeCorpus(dependencies.id);
+    this.store.removeCorpus(corpus.id);
+    return corpus;
+  }
+
+  /** Keep which kind of scan the user chose for a corpus, to offer it first next time. */
+  rememberScan(nameOrId: string, profile: ScanProfile): void {
+    this.store.changeCorpusSettings(this.corpus(nameOrId).id, { scan: profile });
+  }
+
+  /** The corpus with what a project depends on, once Linie was asked to check that. */
+  dependenciesOf(project: Corpus): Corpus | undefined {
+    return this.store.listCorpora().find((corpus) => belongsTo(corpus, project));
+  }
+
+  /** Whether a project now depends on other packages than the ones Linie last checked for it. */
+  haveDependenciesChanged(nameOrId: string): boolean {
+    const project = this.corpus(nameOrId);
+    const snapshot = this.store.latestSnapshot(project.id);
+    const corpus = this.dependenciesOf(project);
+    const last = corpus && this.store.latestScan(corpus.id);
+    // Without a network every attempt fails, so make one for each change and no more.
+    if (!snapshot || !last || last.startedAt > snapshot.createdAt) return false;
+    const checked = this.store.latestSnapshot(corpus.id);
+    if (!checked) return true;
+    const before = new Set(packagesIn(this.store, checked.root).map(({ id }) => id));
+    const { packages } = readPackageLists(this.store, project, snapshot);
+    return packages.length !== before.size || packages.some((item) => !before.has(packageId(item)));
+  }
+
+  /**
+   * Record the corpus as it is now and check everything that is new. With its dependencies, the
+   * quick checks of everything come first, because they say the most for the time they take.
+   */
+  async scan(nameOrId: string, options: EngineScanOptions = {}): Promise<Scan> {
+    const project = this.corpus(nameOrId);
+    const { profile = 'light', minutes, onProgress } = options;
+    const { dependencies: isWhole = profile === 'full' } = options;
+    if (!isWhole || project.source.kind !== 'folder') return this.#scanOne(project, options);
+
+    const deadline = Date.now() + (minutes ?? Number.POSITIVE_INFINITY) * 60_000;
+    const forDependencies: EngineScanOptions = {
+      ...options,
+      onProgress: (progress) => onProgress?.({ ...progress, part: 'dependencies' }),
+    };
+    // Say at once that no model can be used, and not after all the downloads.
+    if (profile !== 'light') await this.#reviewOptions(profile, options);
+    let scan = await this.#scanOne(project, { ...options, profile: 'light' });
+    const dependencies = this.dependenciesOf(project) ?? this.#addDependencies(project);
+    if (!dependencies) return profile === 'light' ? scan : this.#scanOne(project, options);
+    let problem: unknown = null;
+    try {
+      await this.#scanOne(dependencies, { ...forDependencies, profile: 'light' });
+    } catch (error) {
+      options.signal?.throwIfAborted();
+      // Without a network, the project itself can still be reviewed.
+      problem = error;
+    }
+    if (profile !== 'light') {
+      scan = await this.#scanOne(project, options);
+      const left = minutes && (deadline - Date.now()) / 60_000;
+      if (!problem && (left === undefined || left > 0)) {
+        await this.#scanOne(dependencies, { ...forDependencies, minutes: left });
+      }
+    }
+    if (problem) throw problem;
+    return scan;
+  }
+
+  /** Start keeping track of what a project depends on, or do nothing when it names no packages. */
+  #addDependencies(project: Corpus): Corpus | undefined {
+    const { packages } = readPackageLists(this.store, project, this.#snapshot(project));
+    if (packages.length === 0 || project.source.kind !== 'folder') return undefined;
+    const { path } = project.source;
+    return this.#add({ kind: 'dependencies', path }, `${project.name} dependencies`);
+  }
+
+  async #scanOne(corpus: Corpus, options: EngineScanOptions): Promise<Scan> {
     if (corpus.source.kind === 'folder') resolveFolder(corpus.source.path);
     const { profile = 'light', signal, onProgress } = options;
     const review = profile === 'light' ? undefined : await this.#reviewOptions(profile, options);
@@ -361,18 +462,18 @@ export class Engine {
   async assess(nameOrId: string, options: EngineAssessOptions = {}): Promise<Assessment> {
     const corpus = this.corpus(nameOrId);
     const snapshot = this.#snapshot(corpus);
-    const review = await this.#reviewOptions('comprehensive', options);
+    const review = await this.#reviewOptions('project', options);
     const { signal, onProgress } = options;
     return assessCorpus(this.store, corpus, snapshot, {
       ...review,
       signal,
       onProgress,
-      findings: this.result(corpus.id).findings,
+      findings: this.#result(corpus).findings,
       turns: this.#turns,
     });
   }
 
-  /** Make a model ready, downloading what is missing. Gezel connects, so Linie only notes it. */
+  /** Make a model ready, downloading what is missing. */
   async prepareModel(id: string, options: PrepareOptions = {}): Promise<void> {
     let noted = false;
     await this.ai.prepareModel(id, {
@@ -380,17 +481,61 @@ export class Engine {
       onProgress: (progress) => {
         if (!noted && progress.percent !== null) {
           noted = true;
-          this.downloader.note({
-            method: 'GET',
-            url: 'through Gezel',
-            why: `Download what ${id} needs`,
-            result: 'see the gezel folder',
-            bytes: 0,
-          });
+          this.#noteDownload(id);
         }
         options.onProgress?.(progress);
       },
     });
+  }
+
+  /** Gezel connects, so Linie only notes it. */
+  #noteDownload(modelId: string): void {
+    this.downloader.note({
+      method: 'GET',
+      url: 'through Gezel',
+      why: `Download what ${modelId} needs`,
+      result: 'see the gezel folder',
+      bytes: 0,
+    });
+  }
+
+  /** The models a person can use, add and remove. Null where models are not managed here. */
+  get library(): HostModelLibrary | null {
+    this.#library ??=
+      this.ai.library?.({
+        onStart: ({ id }) => this.#noteDownload(id),
+        // Whoever adds a first model wants to use it. After that, they choose.
+        onReady: ({ id, label, runsOn }) => {
+          // One elsewhere is never chosen without asking, not even when it is the only one.
+          if (this.settings.model !== null || runsOn !== 'this-computer') return;
+          this.settings = changeSettings(this.settings, { model: id, modelName: label });
+        },
+      }) ?? null;
+    return this.#library;
+  }
+
+  /** The command lines of AI companies, and their models that can be added. This starts them. */
+  async lookForCommandLines(): Promise<readonly AiCommandLine[]> {
+    return answered(await this.#commandLines().look());
+  }
+
+  /** Add a model such as `codex-cli:gpt-6`. It answers a short question first, and is not chosen. */
+  async addFromCommandLine(id: string): Promise<void> {
+    const [commandLine = '', ...model] = id.split(':');
+    answered(await this.#commandLines().add(commandLine, model.join(':')));
+  }
+
+  #commandLines() {
+    const { commandLines } = this.library ?? {};
+    if (!commandLines) throw new LinieError('Command lines cannot be used here');
+    return commandLines;
+  }
+
+  /** Delete a model's files. If it was the chosen one, none is chosen then. */
+  async removeModel(id: string): Promise<void> {
+    if (!this.library) throw new LinieError('Models cannot be removed here');
+    answered(await this.library.remove(id));
+    if (this.settings.model === id) this.settings = changeSettings(this.settings, { model: null });
   }
 
   /**
@@ -401,27 +546,35 @@ export class Engine {
   async setUpModel(options: SetUpModelOptions = {}): Promise<ModelSetUp> {
     const { signal, onProgress, check = true } = options;
     const model = chooseModel(await this.ai.listModels(), options.model ?? this.settings.model);
+    const { elsewhere = null } = model;
+    if (elsewhere && !options.mayLeave) throw new LinieError(leavesComputer(model, elsewhere));
     // Even with the weights here, the engine that runs them may not be.
     await this.prepareModel(model.id, { signal, onProgress });
     let checkSeconds: number | null = null;
     if (check) {
       options.onCheck?.(model);
       const started = performance.now();
-      const reply = await this.#ask({ ...CHECK_QUESTION, model: model.id, signal });
+      const reply = await this.#ask({ ...CHECK_QUESTION, model: model.id, signal }, elsewhere);
       if (!reply.text.trim()) throw new LinieError(`${model.name} is here, but gave no answer`);
       checkSeconds = (performance.now() - started) / 1000;
     }
-    this.settings = changeSettings(this.settings, { model: model.id, modelName: model.name });
+    const changes = { model: model.id, modelName: model.name };
+    this.settings = {
+      ...changeSettings(this.settings, elsewhere ? { ...changes, reviewWhen: 'never' } : changes),
+      elsewhere,
+    };
     return { model, downloaded: !model.installed, checkSeconds };
   }
 
   /** Files the chosen model has not read yet. Ones it could not answer for do not count. */
   filesToReview(nameOrId: string): number {
     const { model } = this.settings;
-    const snapshot = this.store.latestSnapshot(this.corpus(nameOrId).id);
+    const corpus = this.corpus(nameOrId);
+    const snapshot = this.store.latestSnapshot(corpus.id);
     if (!model || !snapshot) return 0;
-    return planReviews(this.store, snapshot, { model }).jobs.filter((job) => !job.failedBefore)
-      .length;
+    return planReviews(this.store, corpus, snapshot, { model }).jobs.filter(
+      (job) => !job.failedBefore,
+    ).length;
   }
 
   async #reviewOptions(profile: ScanProfile, options: EngineScanOptions): Promise<ReviewOptions> {
@@ -430,31 +583,52 @@ export class Engine {
     if (strategy.reference !== 'none' && !reference) {
       throw new LinieError('This strategy needs the security reference, which is not here');
     }
-    const { id: model } = await this.#readyModel(options.model, options.signal);
-    const runTurn = this.ai.runTurn?.bind(this.ai);
+    const model = await this.#readyModel(options.model, options.signal);
+    const { elsewhere = null } = model;
+    // One elsewhere answers with text only (decision 0012).
+    const runTurn = elsewhere ? undefined : this.ai.runTurn?.bind(this.ai);
+    const { runTurn: _, ...ai } = this.ai;
     return {
       ai: {
-        ...this.ai,
-        complete: (request) => this.#ask(request),
+        ...ai,
+        complete: (request) => this.#ask(request, elsewhere),
         ...(runTurn ? { runTurn: (request: TurnRequest) => this.#turn(runTurn, request) } : {}),
       },
-      model,
-      maxFiles: profile === 'standard' ? STANDARD_REVIEW_FILES : undefined,
+      model: model.id,
+      maxFiles: profile === 'core' ? CORE_FILES : undefined,
       minutes: options.minutes,
       strategy,
       reference,
       seed: this.#seed,
+      redact: elsewhere ? hideSecrets : undefined,
     };
   }
 
-  /** The model asked for, or the chosen one, once it is here and its engine is ready. */
-  async #readyModel(wanted: string | undefined, signal: AbortSignal | undefined): Promise<AiModel> {
+  /**
+   * The model asked for, or the chosen one, once it is here and its engine is ready. One that has
+   * to use tools cannot be elsewhere, because those get text and nothing else (decision 0012).
+   */
+  async #readyModel(
+    wanted: string | undefined,
+    signal: AbortSignal | undefined,
+    needsTools = false,
+  ): Promise<AiModel> {
     const model = wanted ?? this.settings.model;
     if (!model) {
       throw new LinieError('Choose a model first. Get one ready with: linie init');
     }
     const known = (await this.ai.listModels()).find(({ id }) => id === model);
     if (!known) throw new LinieError(`There is no model "${model}"`);
+    const { elsewhere = null } = known;
+    if (needsTools && (elsewhere || known.toolTurns === false)) {
+      throw new LinieError(
+        `${known.name} cannot use tools, so it cannot look into a project. Choose another model.`,
+      );
+    }
+    // What the user agreed to holds for the model that they chose, and for no other.
+    if (elsewhere && !(this.settings.model === model && this.settings.elsewhere)) {
+      throw new LinieError(leavesComputer(known, elsewhere));
+    }
     if (!known.installed) {
       throw new LinieError(`Download the model first: linie init --model ${model}`);
     }
@@ -492,12 +666,35 @@ export class Engine {
     return this.#waiting > 0;
   }
 
-  async #ask(request: AiRequest, isChat = false) {
+  /** Every question to a model goes through here, so nothing leaves without its line in the log. */
+  async #askElsewhere(request: AiRequest, { who }: Elsewhere) {
+    const prompt = hideSecrets(request.prompt);
+    const note = (result: string) =>
+      this.downloader.note({
+        method: 'ASK',
+        url: `${who}, ${request.model}`,
+        why: 'Have a model read text from your files',
+        result,
+        bytes: Buffer.byteLength(prompt),
+      });
+    try {
+      const reply = await this.ai.complete({ ...request, prompt });
+      note('answered');
+      return reply;
+    } catch (error) {
+      note((error as Error).message);
+      throw error;
+    }
+  }
+
+  async #ask(request: AiRequest, elsewhere: Elsewhere | null = null, isChat = false) {
     if (!isChat) await this.#yieldToChats(request.signal);
     const started = performance.now();
     this.usage.questions += 1;
     try {
-      const reply = await this.ai.complete(request);
+      const reply = await (elsewhere
+        ? this.#askElsewhere(request, elsewhere)
+        : this.ai.complete(request));
       this.usage.promptTokens += reply.tokens?.prompt ?? 0;
       this.usage.answerTokens += reply.tokens?.answer ?? 0;
       return reply;
@@ -541,7 +738,7 @@ export class Engine {
     const snapshot = this.#snapshot(corpus);
     let topic: InvestigationAbout | null = null;
     if (about && 'finding' in about) {
-      const finding = this.result(corpus.id).findings.find(
+      const finding = this.#result(corpus).findings.find(
         ({ fingerprint }) => fingerprint === about.finding,
       );
       if (!finding) throw new LinieError(`"${corpus.name}" has no finding ${about.finding}`);
@@ -617,12 +814,7 @@ export class Engine {
       const signal = options.signal
         ? AbortSignal.any([options.signal, controller.signal])
         : controller.signal;
-      const model = await this.#readyModel(options.model, signal);
-      if (model.toolTurns === false) {
-        throw new LinieError(
-          `${model.name} cannot use tools, so it cannot look into a project. Choose another model.`,
-        );
-      }
+      const model = await this.#readyModel(options.model, signal, true);
       const runTurn = this.ai.runTurn?.bind(this.ai);
       if (!runTurn)
         throw new LinieError('This way of reaching models cannot run turns with tools.');
@@ -634,10 +826,10 @@ export class Engine {
         signal,
         ai: {
           ...this.ai,
-          complete: (request) => this.#ask(request, true),
+          complete: (request) => this.#ask(request, null, true),
           runTurn: (request) => this.#turn(runTurn, request, true),
         },
-        findings: () => this.result(corpus.id).findings,
+        findings: () => this.#result(corpus).findings,
         onEvent: (event) => {
           if (event.type === 'turn') chat.live = event.turn;
           else if (chat.live) chat.live = advanceTurn(chat.live, event);
@@ -681,7 +873,7 @@ export class Engine {
       const snapshot = this.store.latestSnapshot(corpus.id);
       return {
         corpus,
-        findings: snapshot ? this.result(corpus.id).findings : [],
+        findings: snapshot ? this.#result(corpus).findings : [],
         files: snapshot ? this.store.listFiles(snapshot.root) : [],
       };
     });
@@ -697,13 +889,50 @@ export class Engine {
   /** What is known about a snapshot, by default the latest. */
   result(nameOrId: string, snapshotId?: number): ScanResult {
     const corpus = this.corpus(nameOrId);
+    const result = this.#result(corpus, snapshotId);
+    return { ...result, dependencies: this.#dependencies(corpus, result.snapshot) };
+  }
+
+  /** The packages that a folder installs, and what is known about them. Asks nobody. */
+  #dependencies(project: Corpus, snapshot: Snapshot): Dependencies | null {
+    if (project.source.kind !== 'folder') return null;
+    const { packages, unread } = readPackageLists(this.store, project, snapshot);
+    if (packages.length === 0 && unread.length === 0) return null;
+    const corpus = this.dependenciesOf(project);
+    const last = corpus && this.store.latestSnapshot(corpus.id);
+    const health = (last && this.#result(corpus).packages) ?? [];
+    const checked = new Map(health.map((item) => [packageId(item), item]));
+    const stages = noStages();
+    for (const item of packages) {
+      stages[checked.get(packageId(item))?.stage ?? this.#stageOf(item)] += 1;
+    }
+    const wanted = new Set(packages.map(packageId));
+    return {
+      corpusId: corpus?.id ?? null,
+      checkedAt: last?.checkedAt ?? null,
+      stages,
+      packages: last ? health.filter((item) => wanted.has(packageId(item))) : null,
+      unread,
+    };
+  }
+
+  /** How far Linie got with a package when it looked at it for another project. */
+  #stageOf(item: LockedPackage): FileStage {
+    if (item.elsewhere) return 'failed';
+    const tree =
+      item.integrity && this.store.knownTree(artifactId(packageId(item), item.integrity));
+    return tree ? stageOfTree(this.store, tree) : 'pending';
+  }
+
+  /** The same without its dependencies, which take longer to look up. */
+  #result(corpus: Corpus, snapshotId?: number): Omit<ScanResult, 'dependencies'> {
     const snapshot = this.#snapshot(corpus, snapshotId);
     const version = `${snapshot.id} ${this.store.findingsVersion(corpus.id)}`;
     const cached = this.#results.get(corpus.id);
     if (cached?.version === version) return { ...cached.result, corpus, snapshot };
 
     const parent = snapshot.parentId === null ? null : this.store.getSnapshot(snapshot.parentId);
-    const result: ScanResult = {
+    const result = {
       corpus,
       snapshot,
       ...collectFindings(this.store, corpus.source, snapshot),
@@ -721,7 +950,7 @@ export class Engine {
       if (!this.store.latestSnapshot(corpus.id)) {
         return { corpus, files: null, checkedAt: null, scan, open, unchecked: 0 };
       }
-      const { snapshot, coverage, findings } = this.result(corpus.id);
+      const { snapshot, coverage, findings } = this.#result(corpus);
       for (const finding of findings) {
         if (!finding.triage && finding.place === 'source') open[finding.severity] += 1;
       }
@@ -761,7 +990,8 @@ export class Engine {
     fingerprint: string,
     decision: Pick<Triage, 'state' | 'note'> | null,
   ): void {
-    const { corpus, findings } = this.result(nameOrId);
+    const corpus = this.corpus(nameOrId);
+    const { findings } = this.#result(corpus);
     if (!findings.some((finding) => finding.fingerprint === fingerprint)) {
       throw new LinieError(`"${corpus.name}" has no finding ${fingerprint}`);
     }
@@ -820,6 +1050,16 @@ function chooseModel(models: readonly AiModel[], wanted: string | null | undefin
   throw new LinieError(
     'Gezel recommends no model for this computer. See them with: linie models list --all',
   );
+}
+
+/** What the library answered, or its reason as an error. */
+function answered<Value>(result: AiResult<Value>): Value {
+  if (result.ok) return result.value;
+  throw new LinieError(result.error.message);
+}
+
+function leavesComputer({ id, name }: AiModel, { who }: Elsewhere): string {
+  return `${name} is not on this computer: what it reads is sent to ${who}. To agree to that for every project, run: linie models use ${id} --allow-elsewhere`;
 }
 
 function isSameSource(a: CorpusSource, b: CorpusSource): boolean {

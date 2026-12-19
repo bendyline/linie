@@ -1,5 +1,7 @@
 import { join } from 'node:path';
-import { type AiActivity, LinieError } from '@bendyline/linie';
+import { AiHostError, createModelLibrary } from '@bendyline/gezel-app-kit/host';
+import type { ModelListEntry } from '@bendyline/gezel-app-sdk';
+import { type AiActivity, type Elsewhere, LinieError } from '@bendyline/linie';
 import { chatRequest, readChatReply } from './chat.ts';
 import { againAfterCrash } from './crash.ts';
 import { createQueue } from './in-turn.ts';
@@ -22,14 +24,15 @@ type TellsActivity = { activity?(): Promise<AiActivity | null> };
 
 /**
  * Models through a private Gezel host that runs inside this process. The host
- * is inference-only: it offers no tools of its own, projects or web access, and
- * only models on this computer. In a turn, it runs the model's loop and calls
+ * is inference-only: it offers no tools of its own, projects or web access. Its
+ * models are on this computer, or belong to a command line that the user is signed
+ * in to (decision 0012), which it starts without any tools. In a turn, it runs the model's loop and calls
  * back the tools that Linie hands it. It keeps its files in Linie's data
  * directory and can read, but not change, models the user already has in Gezel.
  */
 export function createGezelPort(linieHome: string): AiPort {
   let connection: Promise<Connection> | null = null;
-  /** Gezel refuses to prepare a model while it is busy with another, or the same one. */
+  /** Gezel refuses to prepare a model twice at once. */
   const inTurn = createQueue();
 
   const connect = () => {
@@ -44,26 +47,58 @@ export function createGezelPort(linieHome: string): AiPort {
     });
     return connection;
   };
-  const listLocal = async () => {
-    const models = await (await connect()).models.list();
-    // The host promises this already. Checking again costs nothing.
-    return models.filter((model) => model.locality === 'on-device');
-  };
+  const listKnown = async () => (await (await connect()).models.list()).filter(isKnown);
 
   return {
     // Gezel runs about this many at once when memory allows, and queues the rest.
     parallel: 3,
 
     async listModels() {
-      return (await listLocal()).map((model) => ({
-        id: model.id,
-        name: model.name,
-        installed: model.availability === 'available',
-        downloadBytes: model.download_bytes ?? null,
-        fit: model.fit?.label ?? null,
-        recommended: model.recommendation?.recommended ?? false,
-        toolTurns: model.tool_loop ? model.tool_loop.supported : null,
-      }));
+      const models = await listKnown();
+      const listed = new Set(models.map(({ id }) => id));
+      return models.flatMap((model) => [
+        {
+          id: model.id,
+          name: model.name,
+          installed: model.availability === 'available',
+          downloadBytes: model.download_bytes ?? null,
+          fit: model.fit?.label ?? null,
+          recommended: model.recommendation?.recommended ?? false,
+          toolTurns: model.tool_loop ? model.tool_loop.supported : null,
+          ...(isHere(model) ? {} : { elsewhere: placeOf(model) }),
+        },
+        // The same model for another engine, which Gezel does not suggest by itself.
+        ...(model.builds ?? [])
+          .filter(({ id, usable }) => usable && !listed.has(id))
+          .map((build) => ({
+            id: build.id,
+            name: model.name,
+            installed: false,
+            downloadBytes: build.download_bytes ?? null,
+            fit: build.fit?.label ?? null,
+            recommended: false,
+            // Gezel says it only for the engine it suggests.
+            toolTurns: null,
+          })),
+      ]);
+    },
+
+    library({ onStart, onReady }) {
+      return createModelLibrary({
+        async models() {
+          const { models } = await connect().catch((error: Error) => {
+            // Linie's own sentence. The kit would say something more general.
+            throw new AiHostError('provider-unavailable', error.message);
+          });
+          return { ...models, list: async () => (await models.list()).filter(isKnown) };
+        },
+        wording: { appName: 'Linie' },
+        // The desktop app has the file picker, in another process.
+        imports: {},
+        commandLines: true,
+        onStart,
+        onReady,
+      });
     },
 
     async prepareModel(id, options = {}) {
@@ -121,6 +156,25 @@ export function createGezelPort(linieHome: string): AiPort {
   };
 }
 
+/**
+ * A model on this computer, or of a command line. The host offers no others, and
+ * a new kind has to be thought about first: checking again costs nothing.
+ */
+function isKnown(model: ModelListEntry): boolean {
+  return isHere(model) || model.source === 'cli';
+}
+
+function placeOf({ runs_on, company }: ModelListEntry): Elsewhere {
+  return {
+    runsOn: runs_on === 'local-network' ? runs_on : 'cloud',
+    who: company ?? 'an unknown company',
+  };
+}
+
+function isHere(model: ModelListEntry): boolean {
+  return model.locality === 'on-device' && (model.runs_on ?? 'this-computer') === 'this-computer';
+}
+
 async function start(home: string): Promise<Connection> {
   // Gezel reads this once, when it loads. Its progress notes would fill the terminal.
   process.env.GEZEL_LOG_LEVEL ??= 'silent';
@@ -133,7 +187,7 @@ async function start(home: string): Promise<Connection> {
       appName: 'Linie',
       // Always the private host, never the Gezel the user may have running.
       adoptUserDaemon: false,
-      host: { home, logger: {} },
+      host: { home, logger: {}, commandLines: true },
       // A private host needs no saved permission.
       tokenStorage: { save: () => {} },
     },

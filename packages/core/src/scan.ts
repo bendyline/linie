@@ -8,9 +8,11 @@ export const ScanProfileSchema = z.enum([
   /** The fixed checks only. */
   'light',
   /** Also has a model read the most important files. */
-  'standard',
+  'core',
   /** Has a model read every file worth reading, for as long as it takes. */
-  'comprehensive',
+  'project',
+  /** The same for everything that the project depends on, after the project itself. */
+  'full',
 ]);
 export type ScanProfile = z.infer<typeof ScanProfileSchema>;
 
@@ -36,6 +38,10 @@ export interface ScanProgress {
   total: number | null;
   /** How far all files are by now. Missing before Linie knows which files there are. */
   files?: StageCounts | undefined;
+  /** How far each package is. Only for a corpus that holds packages. */
+  packages?: StageCounts | undefined;
+  /** Set while a scan of a project is busy with what the project depends on. */
+  part?: 'dependencies' | undefined;
 }
 
 /**
@@ -89,6 +95,8 @@ export interface ScanResult {
   findings: Finding[];
   /** How each npm package stands, worst first, or null for other kinds of corpus. */
   packages: PackageHealth[] | null;
+  /** What a folder depends on, or null when it names nothing, and for other kinds of corpus. */
+  dependencies: Dependencies | null;
   /**
    * Whether Linie also asked a website for files it does not link to, which it
    * does only for the owner. Null for other kinds of corpus.
@@ -111,6 +119,27 @@ export interface PackageHealth {
   verdict: (typeof PACKAGE_VERDICTS)[number];
   /** The titles of what was found, worst first, without repeats. */
   reasons: string[];
+  /** How far Linie is with its files. One that is behind holds back the whole package. */
+  stage: FileStage;
+}
+
+/** The packages that the lockfiles of a project install. Linie needs no network to list them. */
+export interface Dependencies {
+  /** The corpus that holds them, or null while Linie was never asked to check them. */
+  corpusId: string | null;
+  checkedAt: number | null;
+  /** Packages at each stage. One that Linie read for another project counts as read here too. */
+  stages: StageCounts;
+  /** How each package stands, worst first, or null before the first check. */
+  packages: PackageHealth[] | null;
+  /** Lists of dependencies that Linie cannot use, which must not be taken for an all-clear. */
+  unread: UnreadList[];
+}
+
+export interface UnreadList {
+  path: string;
+  /** A sentence without its full stop. */
+  why: string;
 }
 
 export interface ReviewCoverage {

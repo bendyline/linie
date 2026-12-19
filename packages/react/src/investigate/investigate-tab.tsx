@@ -23,6 +23,7 @@ import {
 } from '@bendyline/linie';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Markdown } from '../markdown.tsx';
+import { createHostLibrary } from '../model-library.ts';
 import { Split } from '../split.tsx';
 import { AttachmentList } from './attachment-list.tsx';
 import { createInvestigationRunner } from './investigation-runner.ts';
@@ -84,6 +85,7 @@ export function InvestigateTab({
   const corpusId = result.corpus.id;
   const runner = useMemo(() => createInvestigationRunner(host), [host]);
   const store = useMemo(() => createInvestigationStore(host, corpusId), [host, corpusId]);
+  const library = useMemo(() => createHostLibrary(host), [host]);
   const session = useChatSession({ runner, store });
   const { conversation, running, generation } = session;
   const [list, setList] = useState<InvestigationSummary[]>([]);
@@ -182,20 +184,19 @@ export function InvestigateTab({
     setToolless(false);
     if (!modelId) return;
     let current = true;
-    host.listModels().then(
-      (models) => {
-        const chosen = models.find(({ id }) => id === modelId);
-        if (!current) return;
-        setToolless(chosen?.toolTurns === false);
-        setModelNames(new Map(models.map(({ id, name }) => [id, name])));
-      },
+    void library.list().then((models) => {
       // Without the list, the engine still refuses such a model when asked.
-      () => undefined,
-    );
+      if (!current || !models.ok) return;
+      const chosen = models.value.find(({ id }) => id === modelId);
+      // One that is not on this computer gets text and no tools.
+      const isHere = chosen?.runsOn === 'this-computer';
+      setToolless(chosen !== undefined && (!isHere || chosen.toolTurns?.supported === false));
+      setModelNames(new Map(models.value.map(({ id, label }) => [id, label])));
+    });
     return () => {
       current = false;
     };
-  }, [host, modelId]);
+  }, [library, modelId]);
 
   const isOpen = openId !== null && openId === conversation.id;
   const shown = isOpen ? record : null;

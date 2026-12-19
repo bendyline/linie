@@ -8,6 +8,7 @@ import {
   type Omission,
   type ScanProgress,
   type Snapshot,
+  belongsTo,
 } from '@bendyline/linie';
 import type { Artifact, ContentStore } from '@bendyline/linie-store';
 import type { FileAnalysis } from '../analyzers/analyze-content.ts';
@@ -17,7 +18,8 @@ import { unpackNpmTarball } from '../archive/unpack-tarball.ts';
 import { builtInKey } from '../findings.ts';
 import { type Downloader, inLanes } from '../net/downloader.ts';
 import { type Advisory, fetchAdvisories } from './advisories.ts';
-import { type LockedPackage, parseLockfile } from './lockfile.ts';
+import { type PackageLists, readPackageLists } from './dependencies.ts';
+import { type LockedPackage, packageId, parseLockfile } from './lockfile.ts';
 import { type PackageRecord, packageKey, readRecord } from './record.ts';
 import { type PublishedPackage, fetchPackage, fetchTarball } from './registry.ts';
 import {
@@ -60,13 +62,17 @@ export async function collectPackages(
   options: CollectOptions,
 ): Promise<Collected> {
   const { downloader, signal } = options;
-  const packages = lockedPackages(corpus);
+  const { packages, unread } = lockedPackages(store, corpus);
   const fetchable = packages.filter((item) => item.elsewhere === null);
   // First, because this is the most important answer, and it shows at once if we are offline.
   const advisories = await fetchAdvisories(downloader, fetchable, signal);
 
   const trees = new Map<string, string>();
-  const omissions: Omission[] = [];
+  const omissions: Omission[] = unread.map(({ path, why }) => ({
+    path,
+    reason: 'not-opened',
+    detail: why,
+  }));
   const comparisons: Comparison[] = [];
   let done = 0;
   const report = () => options.onProgress?.({ stage: 'downloading', done, total: packages.length });
@@ -74,7 +80,7 @@ export async function collectPackages(
 
   await inLanes(packages, LANES, async (item) => {
     signal?.throwIfAborted();
-    const id = `${item.name}@${item.version}`;
+    const id = packageId(item);
     try {
       if (item.elsewhere) throw new LinieError(item.elsewhere);
       const collected = await collectOne(store, downloader, item, advisories.get(id) ?? [], signal);
@@ -96,9 +102,17 @@ export async function collectPackages(
   return { snapshot, comparisons };
 }
 
-function lockedPackages({ source }: Corpus): LockedPackage[] {
+function lockedPackages(store: ContentStore, corpus: Corpus): PackageLists {
+  const { source } = corpus;
   if (source.kind === 'npm-package') {
-    return [{ name: source.name, version: source.version, integrity: null, elsewhere: null }];
+    const { name, version } = source;
+    return { packages: [{ name, version, integrity: null, elsewhere: null }], unread: [] };
+  }
+  if (source.kind === 'dependencies') {
+    const project = store.listCorpora().find((other) => belongsTo(corpus, other));
+    const snapshot = project && store.latestSnapshot(project.id);
+    if (!snapshot) throw new LinieError('Check the project first, so that Linie knows its files');
+    return readPackageLists(store, project, snapshot);
   }
   if (source.kind !== 'npm-project') throw new Error('Not an npm corpus');
   let text: string;
@@ -107,7 +121,7 @@ function lockedPackages({ source }: Corpus): LockedPackage[] {
   } catch (error) {
     throw new LinieError(`Cannot open ${source.path} (${(error as NodeJS.ErrnoException).code})`);
   }
-  return parseLockfile(basename(source.path), text);
+  return { packages: parseLockfile(basename(source.path), text), unread: [] };
 }
 
 async function collectOne(
@@ -117,7 +131,7 @@ async function collectOne(
   advisories: readonly Advisory[],
   signal: AbortSignal | undefined,
 ): Promise<{ tree: string; comparison: Comparison | null; problem: Error | null }> {
-  const id = `${item.name}@${item.version}`;
+  const id = packageId(item);
   const now = Date.now();
   const known = item.integrity ? store.getArtifact(artifactId(id, item.integrity)) : null;
   const earlier = known && readRecord(store, id, known.tree);
@@ -211,7 +225,8 @@ async function getArtifact(
   return store.putArtifact(id, files, oddities);
 }
 
-function artifactId(id: string, integrity: string): string {
+/** Names the exact content of a package, so that every project with that hash shares it. */
+export function artifactId(id: string, integrity: string): string {
   return `npm:${id}:${integrity}`;
 }
 

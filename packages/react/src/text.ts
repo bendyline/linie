@@ -1,10 +1,15 @@
-import type { Place, ScanProgress } from '@bendyline/linie';
+import { type CorpusSummary, type Place, type ScanProgress, belongsTo } from '@bendyline/linie';
 
 export function amount(value: number, singular: string, plural = `${singular}s`): string {
   return `${value.toLocaleString()} ${value === 1 ? singular : plural}`;
 }
 
-export function progressText({ stage, done, total }: ScanProgress): string {
+export function progressText({ part, ...step }: ScanProgress): string {
+  const text = stepText(step);
+  return part ? `Dependencies, ${text.charAt(0).toLowerCase()}${text.slice(1)}` : text;
+}
+
+function stepText({ stage, done, total }: ScanProgress): string {
   if (stage === 'reading') return `Reading files: ${done.toLocaleString()}`;
   if (stage === 'downloading' && total === null) {
     return `Reading the site: ${amount(done, 'file')}`;
@@ -18,6 +23,17 @@ export function progressText({ stage, done, total }: ScanProgress): string {
   }[stage];
   if (total === null) return `${verb}…`;
   return `${verb}: ${done.toLocaleString()} of ${total.toLocaleString()}`;
+}
+
+/** Every corpus in the same order, but what a project depends on right after that project. */
+export function inFamilies(corpora: readonly CorpusSummary[]): CorpusSummary[] {
+  const projects = corpora.filter(
+    ({ corpus }) => !corpora.some((other) => belongsTo(corpus, other.corpus)),
+  );
+  return projects.flatMap((project) => [
+    project,
+    ...corpora.filter(({ corpus }) => belongsTo(corpus, project.corpus)),
+  ]);
 }
 
 const UNITS: readonly [Intl.RelativeTimeFormatUnit, number][] = [

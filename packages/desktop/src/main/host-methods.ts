@@ -72,6 +72,8 @@ export function registerHostMethods(engine: EngineClient): void {
     getOwnershipProof: (corpusId) => engine.call('getOwnershipProof', corpusId),
     removeCorpus: (corpusId) => engine.call('removeCorpus', corpusId),
     startScan: (corpusId, profile) => engine.call('startScan', corpusId, profile),
+    rememberScan: (corpusId, profile) => engine.call('rememberScan', corpusId, profile),
+    checkDependencies: (corpusId) => engine.call('checkDependencies', corpusId),
     assess: (corpusId) => engine.call('assess', corpusId),
     stopScan: (corpusId) => engine.call('stopScan', corpusId),
     getResult: (corpusId) => engine.call('getResult', corpusId),
@@ -91,9 +93,31 @@ export function registerHostMethods(engine: EngineClient): void {
       return filePath;
     },
     getSettings: () => engine.call('getSettings'),
-    changeSettings: (changes) => engine.call('changeSettings', changes),
-    listModels: () => engine.call('listModels'),
-    downloadModel: (modelId) => engine.call('downloadModel', modelId),
+    changeSettings: async (changes) => {
+      const found = changes.model ? await engine.call('findModelElsewhere', changes.model) : null;
+      if (!changes.model || !found) return engine.call('changeSettings', changes);
+      const { who } = found.elsewhere;
+      // Only a person may decide that code leaves the computer, so the page neither asks nor answers.
+      const { response } = await dialog.showMessageBox(focusedWindow(), {
+        type: 'warning',
+        message: `Send your files to ${who}?`,
+        detail: `${found.name} is not on this computer. To review a project, Linie sends it the content of the files. That holds for every project you check from now on, also for code that is not yours to share.\n\nLinie hides passwords and keys that its fixed checks know. It can miss others.\n\nWhat happens to the files there is between you and ${who}. It can cost money or use up your plan.`,
+        buttons: [`Send files to ${who}`, 'Cancel'],
+        defaultId: 1,
+        cancelId: 1,
+      });
+      if (response === 0) await engine.call('useModelElsewhere', changes.model);
+    },
+    manageModels: async (request) => {
+      if (request.action !== 'pick-files') return engine.call('manageModels', request);
+      const { filePaths } = await dialog.showOpenDialog(focusedWindow(), {
+        title: 'Choose the files of a model',
+        properties: ['openFile', 'multiSelections'],
+        filters: [{ name: 'GGUF models', extensions: ['gguf'] }],
+      });
+      if (filePaths.length === 0) return { ok: true, value: null };
+      return engine.call('reviewModelFiles', filePaths);
+    },
     // The UI asks this all the time, and only to look must not start a stopped engine again.
     getAiActivity: async () => (engine.isRunning ? engine.call('getAiActivity') : null),
     getNetworkLog: () => engine.call('getNetworkLog'),

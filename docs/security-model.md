@@ -14,7 +14,7 @@ stay true, how it is enforced, and what is not covered.
 
 | # | Rule | Enforced by | From |
 | --- | --- | --- | --- |
-| 1 | Models get no network and no file access | Most steps give them no tools: Linie puts text in the question. A strategy that investigates with tools, and a conversation about a project, give them only Linie's, which read the store and take no URL, path on disk or command; Gezel runs the loop and adds none of its own. A file a person attaches is copied into the store first ([0003](decisions/0003-models-get-read-only-tools.md), [0010](decisions/0010-research-turns-run-by-gezel.md), [0011](decisions/0011-investigations.md)) | M4 |
+| 1 | Models get no network and no file access. Linie may send a question to a model elsewhere, once the user has chosen one | Most steps give them no tools: Linie puts text in the question. A strategy that investigates with tools, and a conversation about a project, give them only Linie's, which read the store and take no URL, path on disk or command; Gezel runs the loop and adds none of its own. A file a person attaches is copied into the store first ([0003](decisions/0003-models-get-read-only-tools.md), [0010](decisions/0010-research-turns-run-by-gezel.md), [0011](decisions/0011-investigations.md)). [Models elsewhere](#models-elsewhere) get text and no tools | M4 |
 | 2 | Only the app downloads, and it records each request | One download module. Package checks use two fixed servers; an update of the security reference comes from GitHub and must be [signed](security-reference.md#updating-it); a website check uses the site you named and the public servers its pages load code from; `egress.log` | M7 |
 | 3 | Scanned content is never executed | No package manager or `git` runs in a scanned folder; Linie unpacks archives itself, in memory | M1 |
 | 4 | Scanners and extractors run in an OS sandbox | No network, read-only input, one output folder; without a sandbox they do not run | M5 |
@@ -25,6 +25,25 @@ stay true, how it is enforced, and what is not covered.
 
 Rule 3 covers `git` because settings inside a repository can make git run commands. Linie reads branches and commits with its
 own code, which handles only the data it needs.
+
+## Models elsewhere
+
+Linie uses models on this computer unless the user chooses another ([0012](decisions/0012-models-outside-this-computer.md)).
+Then the content of the files that it reviews leaves the computer.
+
+- **A person decides, in a dialog of the system.** The page cannot draw or answer it, and a change of settings that names such a
+  model is refused. On the command line it takes `--allow-elsewhere`. This holds for every project, until another model is chosen.
+- **It stays visible.** The title bar names the company, each question is a line in `egress.log`, and a report says where a model
+  ran.
+- **Known secrets are hidden** in the file before a model reads it, and again in each question before it leaves. That covers what the
+  fixed checks know, and no more.
+- **No other model steps in.** If it cannot answer, the review stops.
+- **A command line gets no tools.** Gezel starts Claude Code or Codex in an empty folder, without a shell and with only the
+  variables it needs, and hands it the question through standard input. It checks each version first: the command line has to ask a
+  server on this computer, and is refused if that request offers a tool. If a tool shows up later, the process is stopped.
+
+What remains: the command line is a program of another company, with network access and the user's sign-in. It is not in a sandbox
+until [G-1](gezel-workstream.md).
 
 ## Reports are input too
 
@@ -70,6 +89,7 @@ In the Investigate tab, and with `linie investigate`, you can ask a model about 
   thinks is shown as plain text, with invisible and direction-changing characters written out. A remediation
   report says that a model wrote it, which lines Linie checked, and that its conclusions were not checked. It hides secrets
   in the lines it quotes.
+- **Only a model on this computer can do this.** [One elsewhere](#models-elsewhere) gets no tools, so Linie refuses it.
 - While the model answers, reviews in the background ask it nothing new.
 
 ## Agents that read findings

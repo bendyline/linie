@@ -51,7 +51,7 @@ test('shows the line that may prevent a finding next to it', async () => {
   await writeFile(join(project, 'shop/web.py'), `${GUARD}\n`);
   const engine = new Engine({ home, ai });
   engine.addFolder(project);
-  await engine.scan('project', { profile: 'comprehensive', model: 'test:model' });
+  await engine.scan('project', { profile: 'project', model: 'test:model' });
   await engine.close();
 
   const app = await _electron.launch({

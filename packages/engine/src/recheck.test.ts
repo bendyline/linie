@@ -82,7 +82,7 @@ function write(path: string, text: string) {
 }
 const scan = async (recheck: 'on' | 'off' = 'on') => {
   const strategy = StrategySchema.parse({ recheck });
-  await engine.scan('shop', { profile: 'comprehensive', model: MODEL.id, strategy });
+  await engine.scan('shop', { profile: 'project', model: MODEL.id, strategy });
   return engine.result('shop');
 };
 const fromModel = () =>

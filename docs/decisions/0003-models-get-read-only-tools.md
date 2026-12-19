@@ -1,7 +1,8 @@
 # 0003 — Models get only Linie's read-only tools
 
 Status: Accepted (2026-12). Amended by [0010](0010-research-turns-run-by-gezel.md), which lets several tools record results
-and has Gezel run the model's loop.
+and has Gezel run the model's loop, and by [0012](0012-models-outside-this-computer.md), which allows models outside this
+computer once the user chooses one.
 
 ## Context
 
@@ -28,4 +29,4 @@ reliably prevents that. What a hijacked model can do depends only on the tools i
 - A hijacked model can still write a misleading report. [0004](0004-ai-cannot-clear-findings.md) limits that damage.
 - The inference engine itself is not sandboxed yet. That is item G-3 in the
   [Gezel workstream](../gezel-workstream.md).
-- Cloud models will need their own decision, because inference-only mode has none.
+- Cloud models needed their own decision, which is [0012](0012-models-outside-this-computer.md).

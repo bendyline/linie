@@ -12,6 +12,13 @@ value, and change the look there.
 
 - **No rounded corners.** Buttons and text boxes are plain rectangles. So are lists to choose from, dialogs, panels, menus,
   labels and counts.
+- **A button can be quiet.** One that is always in view but rarely needed, such as Add in the sidebar, is gray text until
+  the mouse, the keyboard or a press reaches it. Then it looks like any other button, and nothing moves.
+- **Actions on the same thing share one bar**, such as those at the top of a project. Thin lines divide it, and the part under
+  the mouse lights up. Buttons that stand apart are for separate things.
+- **A button that can do one thing in several ways is split.** The main part says what it does and does it. The narrow part
+  beside it opens a list of the ways, each with what it means, what it costs and what it sends. Choosing one does it at once,
+  and the button keeps the choice. The chosen one has a thicker piece of line, as a tab has.
 - **Parts from elsewhere follow the same rule.** Set the tokens of Gezel's app kit and squisq. Where a part has no token for
   its corners, as with the search box in the file viewer, override it.
 - **Few things are round:** what the system draws, such as radio buttons and scroll bars, a status light, a spinner, and the
@@ -22,7 +29,8 @@ value, and change the look there.
 ## Layout
 
 - **One left edge.** The page and the search field in the title bar start at the same place. So does the first column of a
-  page that has its own columns, such as the help.
+  page that has its own columns, such as the help. In the sidebar, names start where the logo does. Only what belongs to the
+  project above it, such as its dependencies, starts a little further in.
 - **Scroll bars sit at the edge** of the window, dialog or column that they belong to. The margin goes between the content
   and the scroll bar, never outside it.
 
@@ -49,8 +57,8 @@ such as a date or a path under a name, is smaller and gray.
 
 ## Progress
 
-Work on files is a brick wall that Linie builds while it checks, at the top of the Findings tab. One line of text above the
-tabs says what goes on, whichever tab is open. The closer Linie has looked at a file, the more solid its block:
+Work on files is a brick wall that Linie builds while it checks, at the top of the Findings tab and as wide as the page. A
+line of text below it says what goes on. The closer Linie has looked at a file, the more solid its block:
 
 | Block | Files |
 | --- | --- |
@@ -64,8 +72,14 @@ tabs says what goes on, whichever tab is open. The closer Linie has looked at a 
 - **The blues are one scale.** They get stronger with each phase, and texture says the same for people who cannot tell them
   apart. A new phase goes at the strong end. Files that go no further have no blue.
 - **It never looks better than it is.** Finished work rounds down, and a single gap or failure still gets a block.
+- **It is laid like a real wall.** It starts with the half block at the lower left. After that, a block is laid as soon
+  as the two that carry it are there. The block being laid fills from left to right, and half a block stands for half as
+  many files.
 - **Labels stand below their blocks**, with the number of files. A label without enough room moves aside, so each one
   starts with a sample of its block.
+- **A project stands on what it depends on.** Below its wall lies a foundation of twelve long stones, with the same looks and
+  labels. It counts packages, because the number of their files is not known before they are downloaded. A package is only as
+  far as its file that is furthest behind.
 - **A list has a small wall** for the current step alone. A model may have to read only a few files out of thousands.
 
 A download has a plain bar.
@@ -84,3 +98,7 @@ A download has a plain bar.
 
 Motion shows that work goes on, and nothing else. Nothing on the page may move out of its place because work starts or ends.
 Everything stands still for people who ask their system for less motion.
+
+When the window loads again, it shows the outline of the home page and the word "Loading…" until the app has started. The
+outline is in [`index.html`](../packages/desktop/src/renderer/index.html) and stands still too. When the layout of the window
+changes, change it as well.

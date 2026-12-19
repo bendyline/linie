@@ -3,8 +3,8 @@ import { type Options, defineConfig } from 'tsup';
 const shared: Options = {
   platform: 'node',
   target: 'node24',
-  // Gezel loads its engine parts by name, so it stays a package of its own.
-  external: ['electron', /^@bendyline\/gezel/],
+  // Gezel loads its engine parts by name, so it stays a package of its own. Its app kit has none.
+  external: ['electron', /^@bendyline\/gezel(?!-app-kit)/],
   clean: true,
   // `node:sqlite` has no name without its prefix.
   removeNodeProtocol: false,

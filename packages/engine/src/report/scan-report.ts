@@ -1,4 +1,6 @@
 import {
+  type Dependencies,
+  FILE_STAGES,
   type Finding,
   type Omission,
   PACKAGE_VERDICTS,
@@ -12,6 +14,7 @@ import {
   type Severity,
   isFromModel,
   modelLabel,
+  modelPlace,
   severityRank,
 } from '@bendyline/linie';
 import type { MarkdownBlockNode, MarkdownDocument } from '@bendyline/squisq/markdown';
@@ -71,6 +74,7 @@ export function scanReport(result: ScanResult, options: ReportOptions): Markdown
         : []),
       ...changes(result),
       ...coverage(result),
+      ...(result.dependencies ? dependencies(result.dependencies) : []),
       ...(source.length > 0 ? [heading(2, 'Findings in source code'), ...problems(source)] : []),
       ...(result.assessment ? assessmentSection(result.assessment, result.snapshot.root) : []),
       ...elsewhere(open),
@@ -86,8 +90,37 @@ const VERDICTS: Record<PackageHealth['verdict'], string> = {
   ok: 'Nothing found',
 };
 
+/** What the project installs. One that was not looked into is said to be so, and not left out. */
+function dependencies({ stages, packages, unread }: Dependencies): MarkdownBlockNode[] {
+  const total = FILE_STAGES.reduce((sum, stage) => sum + stages[stage], 0);
+  const waiting = number(stages.pending);
+  return [
+    heading(2, 'What the project depends on'),
+    ...(packages
+      ? [
+          ...billOfHealth(packages, 3),
+          ...(stages.pending > 0
+            ? [paragraph(`${waiting} of ${number(total)} packages were not checked yet.`)]
+            : []),
+        ]
+      : total > 0
+        ? [
+            paragraph(
+              `Its lockfiles install ${number(total)} npm packages. They are not part of this scan, so this report says nothing about them.`,
+            ),
+          ]
+        : []),
+    ...(unread.length > 0
+      ? [
+          paragraph('Linie could not use these lists of dependencies:'),
+          list(unread.map(({ path, why }) => [quoted(path), `: ${why}`])),
+        ]
+      : []),
+  ];
+}
+
 /** How each package stands. Packages that could not be checked are never counted as fine. */
-function billOfHealth(packages: readonly PackageHealth[]): MarkdownBlockNode[] {
+function billOfHealth(packages: readonly PackageHealth[], depth: 2 | 3 = 2): MarkdownBlockNode[] {
   const amount = (verdict: PackageHealth['verdict']) =>
     packages.filter((item) => item.verdict === verdict).length;
   const serious = amount('danger') + amount('attention');
@@ -114,7 +147,7 @@ function billOfHealth(packages: readonly PackageHealth[]): MarkdownBlockNode[] {
     ),
     ...(notable.length > 0
       ? [
-          heading(2, 'Packages to look at'),
+          heading(depth, 'Packages to look at'),
           table(
             ['Verdict', 'Package', 'Why'],
             notable.map((item) => [
@@ -228,11 +261,14 @@ function coverage({ coverage, review, snapshot, askedForHidden }: ScanResult): M
   ];
 }
 
+/** `qwen on this computer`, because a reader wants to know who saw the code. */
+const modelAndPlace = (id: string) => `${modelLabel(id)} ${modelPlace(id)}`;
+
 function reviewCoverage(review: ReviewCoverage | null): MarkdownBlockNode {
   if (!review) return paragraph('No AI model was used.');
   const unread = review.eligible - review.reviewed;
   return paragraph(
-    `An AI model on this computer (${review.models.map(modelLabel).join(', ') || 'none finished'}) read ${number(review.reviewed)} of the ${files(review.eligible)} worth reading, most important first. ${number(unread)} ${unread === 1 ? 'was' : 'were'} not read by a model. Models miss problems and report some that are not real, so check their findings yourself.`,
+    `An AI model (${review.models.map(modelAndPlace).join(', ') || 'none finished'}) read ${number(review.reviewed)} of the ${files(review.eligible)} worth reading, most important first. ${number(unread)} ${unread === 1 ? 'was' : 'were'} not read by a model. Models miss problems and report some that are not real, so check their findings yourself.`,
     review.setAside > 0
       ? ` ${number(review.setAside)} of its concerns were set aside: they misquoted the file, or a second look did not confirm them.`
       : '',

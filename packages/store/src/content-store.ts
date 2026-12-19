@@ -6,6 +6,7 @@ import {
   type Corpus,
   CorpusSchema,
   type CorpusSettings,
+  CorpusSettingsSchema,
   type CorpusSource,
   type FileChange,
   LinieError,
@@ -72,6 +73,13 @@ export interface Artifact {
 /** Folders whose cache is saved together. A scan that dies repeats at most this many. */
 const CACHE_BATCH = 200;
 
+/**
+ * Packages from a public registry never change, and the next project may well use the same ones.
+ * So what Linie learned about them outlives the corpora that used them. Their content does not:
+ * it is large, and can be downloaded again.
+ */
+const LASTING_ARTIFACTS = 'npm:*';
+
 /** A scan reports at least every few seconds, so this much silence means it is gone. */
 const SCAN_DEAD_AFTER_MS = 60_000;
 
@@ -119,6 +127,16 @@ export class ContentStore {
     return corpus;
   }
 
+  /** Change some settings of a corpus, and keep the others. */
+  changeCorpusSettings(id: string, changes: Partial<CorpusSettings>): void {
+    const corpus = this.findCorpus(id);
+    if (!corpus) return;
+    const settings = CorpusSettingsSchema.parse({ ...corpus.settings, ...changes });
+    this.#db
+      .prepare('UPDATE corpora SET settings = ? WHERE id = ?')
+      .run(JSON.stringify(settings), corpus.id);
+  }
+
   listCorpora(): Corpus[] {
     return this.#db.prepare('SELECT * FROM corpora ORDER BY name').all().map(toCorpus);
   }
@@ -131,7 +149,10 @@ export class ContentStore {
     return row ? toCorpus(row) : null;
   }
 
-  /** Remove a corpus, its history, and everything no other corpus needs. */
+  /**
+   * Remove a corpus, its history, and everything no other corpus needs. What was learned about
+   * public packages stays.
+   */
   removeCorpus(id: string): void {
     this.#removeAndPrune(() => this.#db.prepare('DELETE FROM corpora WHERE id = ?').run(id));
   }
@@ -242,10 +263,20 @@ export class ContentStore {
     return row ? zstdDecompressSync(row.data as Uint8Array) : null;
   }
 
-  /** Something downloaded earlier, by its id. */
+  /** Something downloaded earlier, by its id, or null when its content is no longer here. */
   getArtifact(id: string): Artifact | null {
-    const row = this.#db.prepare('SELECT tree, notes FROM artifacts WHERE id = ?').get(id);
-    return row ? { tree: row.tree as string, notes: JSON.parse(row.notes as string) } : null;
+    const tree = this.knownTree(id);
+    if (tree === null) return null;
+    const hasContent = this.#contentDatabase().prepare('SELECT 1 FROM contents WHERE hash = ?');
+    for (const file of this.listFiles(tree)) if (!hasContent.get(file.hash)) return null;
+    const row = this.#db.prepare('SELECT notes FROM artifacts WHERE id = ?').get(id);
+    return { tree, notes: JSON.parse(row?.notes as string) };
+  }
+
+  /** The files of something downloaded at any time, even when only their results are left. */
+  knownTree(id: string): string | null {
+    const row = this.#db.prepare('SELECT tree FROM artifacts WHERE id = ?').get(id);
+    return row ? (row.tree as string) : null;
   }
 
   /** The notes of something downloaded, by its tree. */
@@ -635,13 +666,32 @@ export class ContentStore {
     return { snapshot: toSnapshot(row as Row), changed: true };
   }
 
-  /** Delete everything that no remaining snapshot can reach. */
+  /** Delete everything that no remaining snapshot or lasting artifact can reach. */
   #prune(): void {
+    this.#reach('reachable', 'SELECT root FROM snapshots');
+    this.#reach(
+      'known',
+      `SELECT root FROM snapshots
+       UNION SELECT tree FROM artifacts WHERE id GLOB '${LASTING_ARTIFACTS}'`,
+    );
     this.#db.exec(`
-      CREATE TEMP TABLE reachable (hash TEXT PRIMARY KEY) WITHOUT ROWID;
-      INSERT INTO reachable
+      DELETE FROM trees WHERE hash NOT IN (SELECT hash FROM known);
+      DELETE FROM files WHERE hash NOT IN (SELECT hash FROM known);
+      DELETE FROM links WHERE hash NOT IN (SELECT hash FROM known);
+      DELETE FROM results WHERE subject NOT IN (SELECT hash FROM known);
+      DELETE FROM artifacts WHERE tree NOT IN (SELECT hash FROM known);
+      DROP TABLE known;
+    `);
+  }
+
+  /** List everything below some root folders, and all attached files, in a temporary table. */
+  #reach(table: string, roots: string): void {
+    this.#db.exec(`
+      DROP TABLE IF EXISTS temp.${table};
+      CREATE TEMP TABLE ${table} (hash TEXT PRIMARY KEY) WITHOUT ROWID;
+      INSERT INTO ${table}
         WITH RECURSIVE reach (kind, hash) AS (
-          SELECT 'folder', root FROM snapshots
+          SELECT 'folder', root FROM (${roots})
           UNION
           SELECT entry.value ->> 0, entry.value ->> 1
           FROM reach
@@ -649,25 +699,20 @@ export class ContentStore {
           JOIN json_each(trees.entries) AS entry
         )
         SELECT DISTINCT hash FROM reach;
-      INSERT OR IGNORE INTO reachable SELECT hash FROM investigation_files;
-      DELETE FROM trees WHERE hash NOT IN (SELECT hash FROM reachable);
-      DELETE FROM files WHERE hash NOT IN (SELECT hash FROM reachable);
-      DELETE FROM links WHERE hash NOT IN (SELECT hash FROM reachable);
-      DELETE FROM results WHERE subject NOT IN (SELECT hash FROM reachable);
-      DELETE FROM artifacts WHERE tree NOT IN (SELECT hash FROM reachable);
-      DROP TABLE reachable;
+      INSERT OR IGNORE INTO ${table} SELECT hash FROM investigation_files;
     `);
   }
 
   /** Forget content that belonged only to what was just pruned. */
   #pruneContents(): void {
     const contents = this.#contentDatabase();
-    const known = this.#db.prepare('SELECT 1 FROM files WHERE hash = ?');
+    const known = this.#db.prepare('SELECT 1 FROM reachable WHERE hash = ?');
     const remove = contents.prepare('DELETE FROM contents WHERE hash = ?');
     const all = contents.prepare('SELECT hash FROM contents').all();
     transaction(contents, () => {
       for (const { hash } of all) if (!known.get(hash as string)) remove.run(hash as string);
     });
+    this.#db.exec('DROP TABLE reachable');
   }
 }
 

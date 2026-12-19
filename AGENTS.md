@@ -7,7 +7,8 @@ rules here are absolute.
 
 The [security model](docs/security-model.md) explains each one.
 
-1. Models get no network and no file access. They can call only Linie's own read-only tools.
+1. Models get no network and no file access. They can call only Linie's own read-only tools. Linie may send a question to a
+   model elsewhere, once the user has chosen one.
 2. Only the app downloads anything, and it records every request.
 3. Never execute scanned content. Never run a package manager or `git` inside a scanned folder.
 4. External scanners run only inside an OS sandbox. No sandbox, no scanner.

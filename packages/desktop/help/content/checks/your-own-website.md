@@ -14,6 +14,6 @@ Open **Is this site yours?** above the results. It shows a code, and two ways to
 - put a file with that name and text in the root folder of the site, or
 - add it as a TXT record to the site's DNS.
 
-Then choose **Check now**. The code is not a secret, so you can commit the file with the rest of the site.
+Then scan it again. The code is not a secret, so you can commit the file with the rest of the site.
 
 A site on this computer, such as `localhost`, needs no proof.

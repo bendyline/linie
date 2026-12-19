@@ -27,7 +27,8 @@ Everything is built except the parts of M5 and M8 that run other programs. Those
 
 Installers wait for signing certificates. An unsigned installer is the wrong start for a security tool.
 
-Later candidates: opt-in cloud models, signed scan results to ship with a release, an audit of a developer's own
+Later candidates: a branch compared with main and a project's GitHub releases as parts of the project, as its dependencies
+are now; models of a cloud provider or a server in the network, signed scan results to ship with a release, an audit of a developer's own
 machine (editor extensions, MCP servers, agent skills), a pre-publish check, and a VS Code extension.
 
 ## When a milestone is done
@@ -47,7 +48,7 @@ Each of these is an automated test.
 - **M8:** An archive made to fill the disk or to write outside its folder does neither. A file Linie cannot open is listed.
 - **M9:** Checking a site sends nothing but GET requests. It asks for hidden files only with proof and only on that site, and
   other servers get requests only for the code its pages load.
-- **M7:** A lockfile produces a bill of health that states its coverage. A known malicious version is flagged
+- **M7:** A project lists what it depends on without a network request. A lockfile produces a bill of health that states its coverage. A known malicious version is flagged
   without AI.
 
 ## The benchmark (Liniebench)

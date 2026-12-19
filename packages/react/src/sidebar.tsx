@@ -5,7 +5,7 @@ import {
   type ScanProgress,
   printable,
 } from '@bendyline/linie';
-import { amount, progressText } from './text.ts';
+import { amount, inFamilies, progressText } from './text.ts';
 import { StepWall } from './wall.tsx';
 
 export interface SidebarProps {
@@ -27,17 +27,20 @@ export function Sidebar(props: SidebarProps) {
   return (
     <nav className="linie-sidebar" aria-label="What Linie checks">
       <ul>
-        {props.corpora.map((summary) => {
+        {inFamilies(props.corpora).map((summary) => {
           const { corpus } = summary;
+          const isPart = corpus.source.kind === 'dependencies';
           const running = props.progress.get(corpus.id);
           return (
-            <li key={corpus.id}>
+            <li key={corpus.id} className={isPart ? 'linie-part' : undefined}>
               <button
                 type="button"
+                // Below its project the short name is enough to see, but not to hear.
+                aria-label={isPart ? printable(corpus.name) : undefined}
                 aria-current={corpus.id === props.selectedId ? 'page' : undefined}
                 onClick={() => props.onSelect(corpus.id)}
               >
-                <strong>{printable(corpus.name)}</strong>
+                <strong>{isPart ? 'Dependencies' : printable(corpus.name)}</strong>
                 <small>{running ? progressText(running) : standing(summary)}</small>
                 {running && <StepWall progress={running} />}
               </button>

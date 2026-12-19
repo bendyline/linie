@@ -163,7 +163,8 @@ Gezel runs; the engine keeps the conversation and sends its history with the nex
   Markdown, HTML, PDF, Word or JSON.
 - **The trace** shows each call with its arguments, the size of its result and whether Gezel cut it, how Gezel listed the
   tools, how much history it kept, trimmed or condensed, and the tokens used. It saves as JSON.
-- While a turn runs, reviews in the background ask the model nothing new. A model that cannot run tool turns is refused.
+- While a turn runs, reviews in the background ask the model nothing new. A model that cannot run tool turns is refused, and so is
+  one that is not on this computer.
 
 ## Evidence
 
@@ -178,8 +179,13 @@ Linie checks every quotation against the file before accepting a finding. See
 
 ## Which models
 
-Only models on this computer, for every project. Cloud models may come later as an opt-in for each project, with their
-own decision record.
+Models on this computer, unless the user chooses one elsewhere for every project
+([0012](decisions/0012-models-outside-this-computer.md)). So far that can be a model of Claude Code or Codex, if the user is signed
+in to it. Such a model answers questions, and gets no turns with tools. Known secrets are hidden from it, and it never
+replaces a local model that failed, nor the other way round.
+
+Linie asks such a model to think as little as it can, as it does with local ones. The limit for the length of an answer does not
+reach a command line.
 
 `linie init` gets a computer ready: Gezel's inference engine for it, the model Gezel recommends there or the one given
 with `--model`, and a test question. Gezel's private host downloads both into the `gezel` folder of Linie's data

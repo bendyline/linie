@@ -1,4 +1,4 @@
-import type { Assessment, ReportSectionName } from '@bendyline/linie';
+import { type Assessment, type ReportSectionName, modelLabel, modelPlace } from '@bendyline/linie';
 import type { MarkdownBlockNode } from '@bendyline/squisq/markdown';
 import { heading, list, paragraph, quoted, table } from './document.ts';
 
@@ -26,7 +26,7 @@ export function assessmentSection(assessment: Assessment, root: string): Markdow
   return [
     heading(2, 'The project as a whole'),
     paragraph(
-      `An AI model on this computer (${model}) wrote this section. It had read ${basis.reviewed.toLocaleString('en-US')} of ${basis.eligible.toLocaleString('en-US')} files before. Use it as a starting point for your own review, not as a conclusion.`,
+      `An AI model (${modelLabel(model)} ${modelPlace(model)}) wrote this section. It had read ${basis.reviewed.toLocaleString('en-US')} of ${basis.eligible.toLocaleString('en-US')} files before. Use it as a starting point for your own review, not as a conclusion.`,
       ...(assessment.root === root ? [] : [' The project has changed since.']),
       ...(failedSteps.length > 0
         ? [` It gave no usable answer for ${failedSteps.length.toLocaleString('en-US')} steps.`]

@@ -1,3 +1,5 @@
+import type { AiLibraryModel } from '@bendyline/gezel-app-kit';
+import type { HostModelLibrary } from '@bendyline/gezel-app-kit/host';
 import type { AiActivity, AiModel, ModelProgress } from '@bendyline/linie';
 
 /**
@@ -18,9 +20,21 @@ export interface AiPort {
    * host cannot run turns.
    */
   runTurn?(request: TurnRequest): Promise<TurnReply>;
+  /**
+   * The same models as a list that a person manages: what is here, what can be
+   * added, and how far downloads are. Absent where models are not managed.
+   */
+  library?(hooks: LibraryHooks): HostModelLibrary;
   /** What the models do now, or null when that is not known. Starts nothing. */
   activity?(): Promise<AiActivity | null>;
   close(): Promise<void>;
+}
+
+export interface LibraryHooks {
+  /** A download was asked for and starts. */
+  onStart(model: AiLibraryModel): void;
+  /** A model that was added can be used now. */
+  onReady(model: AiLibraryModel): void;
 }
 
 export interface PrepareOptions {

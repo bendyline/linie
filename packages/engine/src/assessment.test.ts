@@ -281,7 +281,7 @@ describe('a strategy that follows what files rely on', () => {
     ai.answers.threats = { threats: [] };
   });
   const run = async () => {
-    await engine.scan('shop', { profile: 'comprehensive', model: MODEL.id, strategy });
+    await engine.scan('shop', { profile: 'project', model: MODEL.id, strategy });
     return engine.assess('shop', { model: MODEL.id, strategy });
   };
 

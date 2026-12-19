@@ -5,6 +5,7 @@ import {
   type Coverage,
   type FileFinding,
   FileFindingSchema,
+  type FileStage,
   type Finding,
   type FindingChanges,
   PACKAGE_VERDICTS,
@@ -15,6 +16,7 @@ import {
   type ScanResult,
   type Snapshot,
   type Triage,
+  holdsPackages,
   isFromModel,
   severityRank,
 } from '@bendyline/linie';
@@ -28,6 +30,7 @@ import { BUILT_IN_VERSION } from './analyzers/version.ts';
 import { latestAssessment } from './assessment.ts';
 import { notesOf } from './notes.ts';
 import { readRecord } from './npm/record.ts';
+import { type PackageFiles, noFiles, packageOf, stageOfPackage } from './npm/stage.ts';
 import { latestRecheck } from './recheck.ts';
 import { OTHER_SERVERS } from './site/crawl.ts';
 
@@ -117,11 +120,17 @@ export function collectFindings(
   };
 
   const investigated: Finding[] = [];
-
+  const inPackages = new Map<string, PackageFiles>();
   for (const file of store.listFiles(snapshot.root)) {
     if (file.kind !== 'file') continue;
     coverage.files += 1;
     const analysis = store.getResult(builtInKey(file)) as FileAnalysis | undefined;
+    if (holdsPackages(source)) {
+      const id = packageOf(file.path);
+      const files = inPackages.get(id) ?? noFiles();
+      inPackages.set(id, files);
+      countFile(store, file, analysis, files);
+    }
     if (!analysis) coverage.pending += 1;
     else if (analysis.status === 'too-large') coverage.tooLarge += 1;
     else coverage[analysis.status] += 1;
@@ -143,7 +152,7 @@ export function collectFindings(
   if (assessment)
     findings.push(...assessmentFindings(store, assessment, snapshot, findings, triage));
   findings.push(...notFoundIn(findings, investigated));
-  const packages = isNpm(source) ? packagesIn(store, snapshot.root) : null;
+  const packages = holdsPackages(source) ? packagesIn(store, snapshot.root) : null;
   findings.push(...notedFindings(store, source, snapshot.root, triage));
   for (const item of packages ?? []) findings.push(...packageFindings(store, item, triage));
   const shown = findings.filter((finding) => concerns(source, finding)).map(placeIn(source));
@@ -153,10 +162,37 @@ export function collectFindings(
     coverage,
     review: used ? review : null,
     assessment,
-    packages: packages && packageHealth(store, packages, shown, snapshot),
+    packages: packages && packageHealth(store, packages, shown, snapshot, inPackages),
     askedForHidden:
       source.kind === 'website' ? (notesOf(store, snapshot.root)?.askedForHidden ?? false) : null,
   };
+}
+
+/** Count one file of a package at the stage where it is. */
+function countFile(
+  store: ContentStore,
+  file: SnapshotFile,
+  analysis: FileAnalysis | undefined,
+  files: PackageFiles,
+): void {
+  const canBeRead = analysis?.status === 'analyzed' && isReviewable(fileKind(file.path));
+  if (canBeRead && newestReview(store, file.hash)?.status === 'reviewed') {
+    files.reviewed += 1;
+    return;
+  }
+  files[analysis?.status ?? 'pending'] += 1;
+  if (canBeRead) files.unread += 1;
+}
+
+/** How far Linie is with a package it once downloaded, whatever project that was for. */
+export function stageOfTree(store: ContentStore, tree: string): FileStage {
+  const files = noFiles();
+  for (const file of store.listFiles(tree)) {
+    if (file.kind !== 'file') continue;
+    const analysis = store.getResult(builtInKey(file)) as FileAnalysis | undefined;
+    countFile(store, file, analysis, files);
+  }
+  return stageOfPackage(files);
 }
 
 /** Which findings arrived or left with the code that changed between two snapshots. */
@@ -190,7 +226,7 @@ export function compareFindings(
   const [before = [], after = []] = noted;
   for (const { fingerprint } of after) if (!had.has(fingerprint)) changes.added.push(fingerprint);
   changes.resolved.push(...before.filter((item) => !has.has(item.fingerprint)));
-  if (isNpm(source)) {
+  if (holdsPackages(source)) {
     const [before, after] = [packagesIn(store, from.root), packagesIn(store, to.root)];
     const ids = (list: readonly PackageTree[]) => new Set(list.map((item) => item.id));
     for (const item of after.filter(({ id }) => !ids(before).has(id))) {
@@ -341,17 +377,14 @@ function notedFindings(
   });
 }
 
-function isNpm({ kind }: CorpusSource): boolean {
-  return kind === 'npm-project' || kind === 'npm-package';
-}
-
 interface PackageTree {
   /** `name@version`, which is also its folder in the snapshot. */
   id: string;
   tree: string;
 }
 
-function packagesIn(store: ContentStore, root: string): PackageTree[] {
+/** The packages in a corpus that holds packages. */
+export function packagesIn(store: ContentStore, root: string): PackageTree[] {
   return store.readFolder(root).flatMap(({ name, hash }) =>
     // A scope is a folder of its own.
     name.startsWith('@') && !name.includes('@', 1)
@@ -380,7 +413,7 @@ function packageFindings(
  * concern, and would bury what matters to you.
  */
 function concerns(source: CorpusSource, { rule, path }: Finding): boolean {
-  if (!isNpm(source)) return true;
+  if (!holdsPackages(source)) return true;
   if (/^(?:weakness|suppression|dependency|workflow|secret)\//.test(rule)) return false;
   // Only a package's own manifest runs scripts, not ones in its folders.
   return !rule.startsWith('autorun/') || /^(?:@[^/]+\/)?[^/]+\/[^/]+$/.test(path);
@@ -394,7 +427,7 @@ function concerns(source: CorpusSource, { rule, path }: Finding): boolean {
 export function placeIn(source: CorpusSource) {
   type Placed = Pick<Finding, 'path' | 'rule' | 'place'>;
   const isProduct = (finding: Placed) =>
-    source.kind === 'website' || (isNpm(source) && finding.place !== 'test');
+    source.kind === 'website' || (holdsPackages(source) && finding.place !== 'test');
   const isOthersWeakness = ({ path, rule }: Placed) =>
     source.kind === 'website' &&
     path.startsWith(`${OTHER_SERVERS}/`) &&
@@ -410,6 +443,7 @@ function packageHealth(
   packages: readonly PackageTree[],
   findings: readonly Finding[],
   snapshot: Snapshot,
+  inPackages: ReadonlyMap<string, PackageFiles>,
 ): PackageHealth[] {
   const missing = new Map(
     snapshot.omissions
@@ -417,16 +451,17 @@ function packageHealth(
       .map((omission) => [omission.path, omission.detail ?? 'It could not be downloaded']),
   );
   const open = findings.filter((finding) => !finding.triage && finding.place !== 'test');
-  const byPackage = Map.groupBy(open, ({ path }) => /^(?:@[^/]+\/)?[^/]+/.exec(path)?.[0] ?? '');
+  const byPackage = Map.groupBy(open, ({ path }) => packageOf(path));
   return packages
     .map(({ id, tree }): PackageHealth => {
       const own = [...(byPackage.get(id) ?? [])].sort(worstFirst);
       const worst = own.length > 0 ? severityRank((own[0] as Finding).severity) : -1;
       const problem = missing.get(id) ?? (readRecord(store, id, tree) ? null : 'Not checked');
-      const at = id.lastIndexOf('@');
+      // The first one starts a scope, and an address as version can have more.
+      const at = id.indexOf('@', 1);
       return {
-        name: id.slice(0, at),
-        version: id.slice(at + 1),
+        name: id.slice(0, at).replaceAll('%2f', '/'),
+        version: id.slice(at + 1).replaceAll('%2f', '/'),
         verdict:
           worst >= severityRank('critical')
             ? 'danger'
@@ -438,6 +473,7 @@ function packageHealth(
                   ? 'look'
                   : 'ok',
         reasons: [...new Set([...own.map(({ title }) => title), ...(problem ? [problem] : [])])],
+        stage: stageOfPackage(inPackages.get(id) ?? noFiles()),
       };
     })
     .sort(
