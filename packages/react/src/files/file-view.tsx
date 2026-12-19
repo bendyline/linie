@@ -6,8 +6,9 @@ import {
   type ScanResult,
   printable,
 } from '@bendyline/linie';
-import { Suspense, lazy, useEffect, useState } from 'react';
+import { Suspense, lazy, useContext, useEffect, useState } from 'react';
 import { ErrorMessage } from '../error-message.tsx';
+import { InvestigateFrom } from '../investigate/investigate-from.ts';
 import { Split } from '../split.tsx';
 import { FileFacts } from './file-facts.tsx';
 
@@ -35,6 +36,7 @@ export interface FileViewProps {
 export function FileView({ host, result, path, selected, onSelect, onDecide }: FileViewProps) {
   const [file, setFile] = useState<{ path: string; details: FileDetails | null } | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  const investigate = useContext(InvestigateFrom);
 
   useEffect(() => {
     let current = true;
@@ -58,7 +60,22 @@ export function FileView({ host, result, path, selected, onSelect, onDecide }: F
   return (
     <Split name="file" initial={62}>
       <section className="linie-pane" aria-label="File content">
-        <h2 className="linie-file-name">{printable(path)}</h2>
+        <div className="linie-file-head">
+          <h2 className="linie-file-name">{printable(path)}</h2>
+          {investigate && (
+            <button
+              type="button"
+              onClick={() =>
+                investigate(
+                  { path },
+                  'What does this file do, and does anything in it look like a security problem?',
+                )
+              }
+            >
+              Investigate with AI…
+            </button>
+          )}
+        </div>
         {problem && <ErrorMessage text={problem} />}
         {isLoaded && !details && (
           <p className="linie-quiet">

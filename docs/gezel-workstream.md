@@ -4,7 +4,7 @@ Linie should leave Gezel a safer and more capable host for AI. Code that other a
 store stays here.
 
 Each item starts as a decision record in Gezel's `docs/decisions`, is then built and released in Gezel, and is then used
-by Linie. Only G-5, G-8, G-10, G-12 and G-13 have been started.
+by Linie. Only G-5, G-8, G-10, G-12, G-13, G-16 and G-17 have been started.
 
 | Id | Change | Why Linie needs it | Blocks |
 | --- | --- | --- | --- |
@@ -24,6 +24,8 @@ by Linie. Only G-5, G-8, G-10, G-12 and G-13 have been started.
 | G-13 | A `seed` for turns, as chat completions have. Built in the Gezel checkout (`app-turn.ts` and the `/v1/turns` route), not released yet. The release that Linie pins refuses a turn with a `seed`, so `turnInput` in `packages/engine/src/ai/turn.ts` leaves it out until then. | Repeatable runs of the arms with tools. Until then they rely on temperature 0. | A Gezel release |
 | G-14 | Turns on cloud models, with the same rule that the app supplies every tool | Comparing local models with a cloud model in the arms with tools | — |
 | G-15 | Let a private host say whether a model can run without preparing it, as its weights may be here without the engine or the MLX runtime. Recommend among the models already here too. | `linie init` cannot check a computer without downloading, and `linie models list` calls a model ready when only its weights are here. Gezel recommends only models still to download, so a build server that loses Linie's settings would download a second model unless it gives `--model`. | — |
+| G-16 | A `ChatRunner` for the app kit's chat: a page shows turns that run elsewhere, with attachments, live steps and slots for the app (Gezel decision 0044). Built in the Gezel checkout (`packages/app-kit/src/react/chat-session.ts`, `chat.tsx`), not released yet: until then, the Investigate tab needs `pnpm link:gezel app-kit`. | The Investigate tab, whose turns and tools must run in the engine ([0011](decisions/0011-investigations.md)) | A Gezel release |
+| G-17 | A turn's text without the tool calls a model writes as text, and what the model thinks sent apart, as `reasoning` (Gezel decision 0045). The app kit draws a turn's thoughts, text and tool calls in the order they came. Built in the Gezel checkout (`packages/core/src/tool-loop/visible-reply.ts`, `run-turn.ts`, the app kit's `chat.tsx`), not released yet. Until then a local model's `<tool_call>` markup shows in an answer, and `fromWireEvent` in `packages/engine/src/ai/turn.ts` reads `reasoning` by its shape. | The Investigate tab and `linie investigate` show a model's answer as it is meant to be read | A Gezel release |
 
 ## Where the code is today
 

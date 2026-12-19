@@ -134,9 +134,36 @@ which read only Linie's store:
 - `toolCalls` sets the calls a turn may make, 32 by default. `tools` lists the optional tools to offer; `log_issue` and `finish`
   are always there. Without `write_report` there is no report.
 - A turn needs an engine that runs Gezel's tool loop, as llama.cpp, MLX and Apple's model do.
-- The app and the CLI do not give the engine the security reference yet, so only Liniebench offers its two tools.
+- The app and Liniebench give the engine the security reference. The CLI does not yet, so there the model cannot search it.
 
 Liniebench has not yet shown whether tools help ([arms](liniebench.md#strategies-and-arms)).
+
+## Investigations
+
+A person can ask a model about a project, in the Investigate tab or with `linie investigate`, and attach files such as logs
+([0011](decisions/0011-investigations.md)). Each message is one turn with the [tools above](#tools-for-models), which
+Gezel runs; the engine keeps the conversation and sends its history with the next turn.
+
+- **Attached files are a second set of files.** `list_files`, `grep`, `read_lines` and `file_info` take `in: "attached"`.
+  Text files are attached as they are; zip, gzip, tar and zstd archives are opened in memory, with the guards of the
+  [scan pipeline](scan-pipeline.md). At most 20 picks, 50 MB a file and 200 MB together; whatever is refused is listed
+  with the reason.
+- **There is no `finish`.** The model's text is the answer. It may make 30 tool calls a turn. Gezel leaves out a tool
+  call a model writes as text, and sends what the model thinks apart. Linie keeps each turn's thoughts, words and calls
+  in the order they came, with at most 100,000 characters of thoughts a turn, and the tab shows them in that order.
+- **Each turn's question carries facts, fenced as data:** the project, the latest assessment's overview, the attached
+  files and what Linie noticed in them, the notes so far, the files that changed since the last answer, and the finding
+  or file the conversation started from.
+- **`list_findings` shows every open finding**, also what assessments found, since a person asks about those.
+- **Issues pass the second look** of an assessment. One that holds is added to the findings under `ai-investigation`,
+  kept by the content of its file. One already among the findings is shown as known.
+- **`write_report` writes a remediation report** in seven sections: in short, what happened, why it could happen, what it
+  affects, what to change, how to check the fix, and what is still open. A section written again replaces the earlier one.
+  Cited lines may be in the project or in an attached file, and Linie drops those it cannot find. The report saves as
+  Markdown, HTML, PDF, Word or JSON.
+- **The trace** shows each call with its arguments, the size of its result and whether Gezel cut it, how Gezel listed the
+  tools, how much history it kept, trimmed or condensed, and the tokens used. It saves as JSON.
+- While a turn runs, reviews in the background ask the model nothing new. A model that cannot run tool turns is refused.
 
 ## Evidence
 
@@ -146,8 +173,8 @@ Linie checks every quotation against the file before accepting a finding. See
 ## Not built yet
 
 - Search by meaning, with embeddings kept for each piece of text.
-- Security knowledge (CWE, OWASP) for models in the app and the CLI, from the [security reference](security-reference.md) that
-  people already have. Only Liniebench gives it to models so far.
+- Security knowledge (CWE, OWASP) for models in the CLI, from the [security reference](security-reference.md) that people
+  already have. The app and Liniebench give it to models.
 
 ## Which models
 

@@ -26,12 +26,15 @@ export function openResearch(
     order,
     findings,
     reference,
+    everyFinding = false,
   }: {
     /** Paths in order of importance. Other files follow them. */
     order: readonly string[];
     /** Open findings of the snapshot. */
     findings: readonly Finding[];
     reference: Reference | null;
+    /** Show an assessment's findings too, as a conversation does. */
+    everyFinding?: boolean;
   },
 ): ResearchProject {
   const all = [...store.listFiles(snapshot.root)].filter((file) => file.kind === 'file');
@@ -103,7 +106,9 @@ export function openResearch(
     // An earlier assessment's own findings are what this one replaces. Shown
     // to the model, they would confirm themselves, and make every kept turn
     // that listed findings run again.
-    findings: findings.filter((finding) => !finding.triage && finding.analyzer !== ASSESSMENT),
+    findings: findings.filter(
+      (finding) => !finding.triage && (everyFinding || finding.analyzer !== ASSESSMENT),
+    ),
     links: (path) => linksOf().get(path) ?? { imports: [], importedBy: [] },
     reference,
   };

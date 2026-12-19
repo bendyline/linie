@@ -12,6 +12,15 @@ import type {
 import type { Corpus, FileChange } from './corpus.ts';
 import type { FileDetails, FileSummary } from './file.ts';
 import type { Severity, Triage } from './finding.ts';
+import type {
+  Attachment,
+  DroppedFile,
+  Investigation,
+  InvestigationEvent,
+  InvestigationReportFormat,
+  InvestigationStart,
+  InvestigationSummary,
+} from './investigation.ts';
 import type { Scan, ScanProfile, ScanProgress, ScanResult } from './scan.ts';
 import type { SearchResults } from './search.ts';
 import type { Settings, SettingsChanges } from './settings.ts';
@@ -50,6 +59,19 @@ export const HOST_CHANNELS = {
   getReference: 'reference:get',
   findReferenceUpdate: 'reference:find-update',
   updateReference: 'reference:update',
+  listInvestigations: 'investigation:list',
+  getInvestigation: 'investigation:get',
+  startInvestigation: 'investigation:start',
+  renameInvestigation: 'investigation:rename',
+  removeInvestigation: 'investigation:remove',
+  attachFiles: 'investigation:attach',
+  attachDroppedFiles: 'investigation:attach-dropped',
+  detachFiles: 'investigation:detach',
+  askInvestigation: 'investigation:ask',
+  stopInvestigation: 'investigation:stop',
+  getInvestigationReport: 'investigation:report',
+  saveInvestigationReport: 'investigation:save-report',
+  saveInvestigationTrace: 'investigation:save-trace',
 } as const;
 
 /** Sent by the app to the UI, never the other way. */
@@ -93,6 +115,8 @@ export interface AiModel {
   fit: string | null;
   /** Gezel expects it to run well here. */
   recommended: boolean;
+  /** Whether it can look into a project with Linie's tools. Null when the host does not say. */
+  toolTurns: boolean | null;
 }
 
 /** How far a model is from being ready. */
@@ -140,7 +164,9 @@ export type HostEvent =
   /** A download ended. When it worked, the model is now the chosen one. */
   | { type: 'model-done'; modelId: string; error: string | null }
   | { type: 'reference'; progress: ModelProgress }
-  | { type: 'reference-done'; error: string | null };
+  | { type: 'reference-done'; error: string | null }
+  /** Something happened in a conversation. It names no corpus, so a scan's state stays. */
+  | { type: 'investigation'; investigationId: string; event: InvestigationEvent };
 
 /**
  * Everything the UI can ask of the app, as `window.linieHost`. The UI never
@@ -201,6 +227,41 @@ export interface LinieHost {
   findReferenceUpdate(): Promise<ReferenceUpdate | null>;
   /** Download the update that was found. Progress arrives as events. */
   updateReference(): Promise<void>;
+  /** The conversations about a project, the latest first. */
+  listInvestigations(corpusId: string): Promise<InvestigationSummary[]>;
+  /** One conversation. A turn that is answering has its answer so far. */
+  getInvestigation(investigationId: string): Promise<Investigation>;
+  /** Start a conversation about a project, or about one of its findings or files. */
+  startInvestigation(corpusId: string, about: InvestigationStart | null): Promise<Investigation>;
+  renameInvestigation(investigationId: string, title: string): Promise<void>;
+  /** Delete a conversation and the files only it had. Its findings stay. */
+  removeInvestigation(investigationId: string): Promise<void>;
+  /** Let the user pick files to attach. Each comes back attached or refused; none when they cancel. */
+  attachFiles(investigationId: string): Promise<Attachment[]>;
+  /**
+   * Files dropped on the page. The app names them and asks the user, and
+   * attaches them only if they agree. The page never learns where they are.
+   */
+  attachDroppedFiles(investigationId: string, files: readonly DroppedFile[]): Promise<Attachment[]>;
+  /** Take attachments away, such as every file of an archive. */
+  detachFiles(investigationId: string, attachmentIds: string[]): Promise<void>;
+  /**
+   * Ask in the background, sending the given attachments with the message.
+   * Resolves with the new turn's id once the model is asked; what happens
+   * arrives as events.
+   */
+  askInvestigation(investigationId: string, text: string, attachmentIds: string[]): Promise<string>;
+  /** Stop the answer. What was said so far stays. */
+  stopInvestigation(investigationId: string): Promise<void>;
+  /** The remediation report as Markdown, to show in the app. */
+  getInvestigationReport(investigationId: string): Promise<string>;
+  /** Let the user choose where to save the remediation report. Null when they cancel. */
+  saveInvestigationReport(
+    investigationId: string,
+    format: InvestigationReportFormat,
+  ): Promise<string | null>;
+  /** Let the user choose where to save every tool call, as JSON. Null when they cancel. */
+  saveInvestigationTrace(investigationId: string): Promise<string | null>;
   onEvent(listener: (event: HostEvent) => void): () => void;
 }
 

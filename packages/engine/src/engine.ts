@@ -12,6 +12,14 @@ import {
   type FileDetails,
   type FileSummary,
   type Finding,
+  INVESTIGATION_LIMITS,
+  type Investigation,
+  type InvestigationAbout,
+  type InvestigationEvent,
+  type InvestigationStart,
+  type InvestigationSummary,
+  type InvestigationTrace,
+  type InvestigationTurn,
   LinieError,
   type Scan,
   type ScanProfile,
@@ -42,6 +50,18 @@ import { assessCorpus } from './assessment.ts';
 import { contentOf, contentRequest } from './content.ts';
 import { describeFile, listFiles } from './files.ts';
 import { collectFindings, compareFindings } from './findings.ts';
+import {
+  type PickedFile,
+  advanceTurn,
+  askInInvestigation,
+  attachFiles,
+  detachFiles,
+  investigationTrace,
+  listInvestigations,
+  readInvestigation,
+  renameInvestigation,
+  startInvestigation,
+} from './investigation.ts';
 import { Downloader } from './net/downloader.ts';
 import { LOCKFILE_NAMES, isPackageName } from './npm/lockfile.ts';
 import { fetchPackage } from './npm/registry.ts';
@@ -75,8 +95,11 @@ export interface EngineOptions {
   fetch?: typeof fetch | undefined;
   /** Makes questions to a model repeatable. Only the benchmark sets it. */
   seed?: number | undefined;
-  /** The security reference, for strategies that use it. */
-  reference?: Reference | null | undefined;
+  /**
+   * The security reference, for strategies and tools that use it. A function
+   * is asked each time, so that a newer copy is used once it is installed.
+   */
+  reference?: Reference | null | (() => Reference | null) | undefined;
   /** Where finished turns with tools are kept. Defaults to the store; the benchmark keeps its own. */
   turns?: KeptTurns | undefined;
 }
@@ -128,6 +151,15 @@ export interface AddFolderOptions {
 
 export type EngineAssessOptions = Omit<EngineScanOptions, 'profile' | 'minutes'>;
 
+export interface InvestigateOptions {
+  /** Defaults to the model in the settings. */
+  model?: string | undefined;
+  /** Ids of the attachments sent with the message. */
+  attachments?: readonly string[] | undefined;
+  signal?: AbortSignal | undefined;
+  onEvent?: ((event: InvestigationEvent) => void) | undefined;
+}
+
 export interface SnapshotDiff {
   from: Snapshot;
   to: Snapshot;
@@ -148,10 +180,15 @@ export class Engine {
     seconds: 0,
   };
   readonly #seed: number | undefined;
-  readonly #reference: Reference | null;
+  readonly #reference: () => Reference | null;
   readonly #turns: KeptTurns | undefined;
   /** The last result of each corpus, which takes a moment to put together. */
   readonly #results = new Map<string, { version: string; result: ScanResult }>();
+  /** Conversations answering now, by investigation. Reviews ask nothing new meanwhile. */
+  readonly #chats = new Map<string, Chat>();
+  #chatsDone: PromiseWithResolvers<void> | null = null;
+  /** Questions of reviews that wait for a conversation. */
+  #waiting = 0;
 
   constructor(options: EngineOptions = {}) {
     this.home = options.home ?? resolveLinieHome();
@@ -159,7 +196,8 @@ export class Engine {
     this.ai = options.ai ?? createGezelPort(this.home);
     this.downloader = new Downloader(this.home, options.fetch);
     this.#seed = options.seed;
-    this.#reference = options.reference ?? null;
+    const reference = options.reference ?? null;
+    this.#reference = typeof reference === 'function' ? reference : () => reference;
     this.#turns = options.turns;
   }
 
@@ -388,20 +426,11 @@ export class Engine {
 
   async #reviewOptions(profile: ScanProfile, options: EngineScanOptions): Promise<ReviewOptions> {
     const { strategy = DEFAULT_STRATEGY } = options;
-    if (strategy.reference !== 'none' && !this.#reference) {
+    const reference = this.#reference();
+    if (strategy.reference !== 'none' && !reference) {
       throw new LinieError('This strategy needs the security reference, which is not here');
     }
-    const model = options.model ?? this.settings.model;
-    if (!model) {
-      throw new LinieError('Choose a model first. Get one ready with: linie init');
-    }
-    const known = (await this.ai.listModels()).find(({ id }) => id === model);
-    if (!known) throw new LinieError(`There is no model "${model}"`);
-    if (!known.installed) {
-      throw new LinieError(`Download the model first: linie init --model ${model}`);
-    }
-    // After an update, Gezel may first need a newer engine for a model that is here.
-    await this.prepareModel(model, { signal: options.signal });
+    const { id: model } = await this.#readyModel(options.model, options.signal);
     const runTurn = this.ai.runTurn?.bind(this.ai);
     return {
       ai: {
@@ -413,12 +442,58 @@ export class Engine {
       maxFiles: profile === 'standard' ? STANDARD_REVIEW_FILES : undefined,
       minutes: options.minutes,
       strategy,
-      reference: this.#reference,
+      reference,
       seed: this.#seed,
     };
   }
 
-  async #ask(request: AiRequest) {
+  /** The model asked for, or the chosen one, once it is here and its engine is ready. */
+  async #readyModel(wanted: string | undefined, signal: AbortSignal | undefined): Promise<AiModel> {
+    const model = wanted ?? this.settings.model;
+    if (!model) {
+      throw new LinieError('Choose a model first. Get one ready with: linie init');
+    }
+    const known = (await this.ai.listModels()).find(({ id }) => id === model);
+    if (!known) throw new LinieError(`There is no model "${model}"`);
+    if (!known.installed) {
+      throw new LinieError(`Download the model first: linie init --model ${model}`);
+    }
+    // After an update, Gezel may first need a newer engine for a model that is here.
+    await this.prepareModel(model, { signal });
+    return known;
+  }
+
+  /**
+   * A person waiting for an answer comes first. A review asks nothing new
+   * while a conversation answers; questions already asked finish.
+   */
+  async #yieldToChats(signal: AbortSignal | undefined): Promise<void> {
+    if (this.#chats.size === 0) return;
+    this.#waiting += 1;
+    try {
+      while (this.#chats.size > 0 && !signal?.aborted) {
+        this.#chatsDone ??= Promise.withResolvers<void>();
+        const stopped = signal
+          ? new Promise<void>((resolve) =>
+              signal.addEventListener('abort', () => resolve(), { once: true }),
+            )
+          : null;
+        await (stopped
+          ? Promise.race([this.#chatsDone.promise, stopped])
+          : this.#chatsDone.promise);
+      }
+    } finally {
+      this.#waiting -= 1;
+    }
+  }
+
+  /** Whether a review waits for a conversation to answer. */
+  get reviewWaiting(): boolean {
+    return this.#waiting > 0;
+  }
+
+  async #ask(request: AiRequest, isChat = false) {
+    if (!isChat) await this.#yieldToChats(request.signal);
     const started = performance.now();
     this.usage.questions += 1;
     try {
@@ -431,7 +506,8 @@ export class Engine {
     }
   }
 
-  async #turn(runTurn: NonNullable<AiPort['runTurn']>, request: TurnRequest) {
+  async #turn(runTurn: NonNullable<AiPort['runTurn']>, request: TurnRequest, isChat = false) {
+    if (!isChat) await this.#yieldToChats(request.signal);
     const started = performance.now();
     this.usage.questions += 1;
     this.usage.turns += 1;
@@ -443,6 +519,155 @@ export class Engine {
     } finally {
       this.usage.seconds += (performance.now() - started) / 1000;
     }
+  }
+
+  /** The conversations about a project, the latest first. */
+  investigations(nameOrId: string): InvestigationSummary[] {
+    return listInvestigations(this.store, this.corpus(nameOrId).id);
+  }
+
+  /** One conversation with all its turns. One that is answering has the answer so far. */
+  investigation(id: string): Investigation {
+    const live = this.#chats.get(id)?.live ?? null;
+    const investigation = readInvestigation(this.store, id, (turnId) => live?.id === turnId);
+    if (!live) return investigation;
+    const turns = investigation.turns.map((turn) => (turn.id === live.id ? live : turn));
+    return { ...investigation, turns };
+  }
+
+  /** Start a conversation about a project, or about one of its findings or files. */
+  startInvestigation(nameOrId: string, about: InvestigationStart | null = null): Investigation {
+    const corpus = this.corpus(nameOrId);
+    const snapshot = this.#snapshot(corpus);
+    let topic: InvestigationAbout | null = null;
+    if (about && 'finding' in about) {
+      const finding = this.result(corpus.id).findings.find(
+        ({ fingerprint }) => fingerprint === about.finding,
+      );
+      if (!finding) throw new LinieError(`"${corpus.name}" has no finding ${about.finding}`);
+      const { fingerprint, path, line, title } = finding;
+      topic = { kind: 'finding', fingerprint, path, line, title };
+    } else if (about) {
+      const known = [...this.store.listFiles(snapshot.root)].some(
+        ({ path, kind }) => kind === 'file' && path === about.path,
+      );
+      if (!known) throw new LinieError(`"${corpus.name}" has no file ${about.path}`);
+      topic = { kind: 'file', path: about.path };
+    }
+    return startInvestigation(this.store, corpus, topic);
+  }
+
+  renameInvestigation(id: string, title: string): Investigation {
+    return renameInvestigation(this.store, id, title);
+  }
+
+  /** Delete a conversation and the files only it had. One that is answering stops first. */
+  removeInvestigation(id: string): void {
+    this.investigation(id);
+    this.#chats.get(id)?.controller.abort();
+    this.store.removeInvestigation(id);
+  }
+
+  /**
+   * Attach files on this computer to a conversation. Each path is checked
+   * again here, whoever sent it. Returns each file, attached or refused.
+   */
+  attach(id: string, paths: readonly string[]): ReturnType<typeof attachFiles> {
+    const picked = paths.map((given): PickedFile => {
+      const path = resolveFile(given);
+      const bytes = statSync(path).size;
+      if (bytes > INVESTIGATION_LIMITS.totalBytes) {
+        const most = Math.round(INVESTIGATION_LIMITS.totalBytes / 1024 / 1024);
+        return {
+          name: basename(path),
+          content: null,
+          bytes,
+          refused: `It is larger than ${most} MB.`,
+        };
+      }
+      return { name: basename(path), content: readFileSync(path) };
+    });
+    return attachFiles(this.store, id, picked);
+  }
+
+  detach(id: string, attachmentIds: readonly string[]): void {
+    detachFiles(this.store, id, attachmentIds);
+  }
+
+  /**
+   * Ask in a conversation. The model reads the project and the attached files
+   * with Linie's tools, and answers. A problem it logs that holds up to a
+   * second look is added to the findings.
+   */
+  async investigate(
+    id: string,
+    question: string,
+    options: InvestigateOptions = {},
+  ): Promise<InvestigationTurn> {
+    const { corpusId } = readInvestigation(this.store, id);
+    if (this.#chats.has(id)) {
+      throw new LinieError('This investigation is still answering. Wait for it, or stop it.');
+    }
+    const controller = new AbortController();
+    const chat: Chat = { live: null, controller };
+    this.#chats.set(id, chat);
+    try {
+      const corpus = this.corpus(corpusId);
+      const snapshot = this.#snapshot(corpus);
+      const signal = options.signal
+        ? AbortSignal.any([options.signal, controller.signal])
+        : controller.signal;
+      const model = await this.#readyModel(options.model, signal);
+      if (model.toolTurns === false) {
+        throw new LinieError(
+          `${model.name} cannot use tools, so it cannot look into a project. Choose another model.`,
+        );
+      }
+      const runTurn = this.ai.runTurn?.bind(this.ai);
+      if (!runTurn)
+        throw new LinieError('This way of reaching models cannot run turns with tools.');
+      return await askInInvestigation(this.store, corpus, snapshot, id, {
+        question,
+        attachments: options.attachments,
+        model: model.id,
+        reference: this.#reference(),
+        signal,
+        ai: {
+          ...this.ai,
+          complete: (request) => this.#ask(request, true),
+          runTurn: (request) => this.#turn(runTurn, request, true),
+        },
+        findings: () => this.result(corpus.id).findings,
+        onEvent: (event) => {
+          if (event.type === 'turn') chat.live = event.turn;
+          else if (chat.live) chat.live = advanceTurn(chat.live, event);
+          options.onEvent?.(event);
+        },
+      });
+    } finally {
+      this.#chats.delete(id);
+      if (this.#chats.size === 0) {
+        this.#chatsDone?.resolve();
+        this.#chatsDone = null;
+      }
+    }
+  }
+
+  /** Stop the answer a conversation is giving. What was said so far stays. */
+  stopInvestigation(id: string): boolean {
+    const chat = this.#chats.get(id);
+    chat?.controller.abort();
+    return chat !== undefined;
+  }
+
+  /** Whether a conversation is answering now. */
+  isAnswering(id: string): boolean {
+    return this.#chats.has(id);
+  }
+
+  /** Every tool call of a conversation, for whoever studies how the tools were used. */
+  investigationTrace(id: string): InvestigationTrace {
+    return investigationTrace(this.investigation(id));
   }
 
   /** Every file in the latest snapshot and how its checks went. */
@@ -571,6 +796,13 @@ export class Engine {
         : `"${corpus.name}" has no snapshot ${id}`,
     );
   }
+}
+
+/** A conversation that is answering. */
+interface Chat {
+  /** The turn as it stands, for whoever asks while it runs. */
+  live: InvestigationTurn | null;
+  controller: AbortController;
 }
 
 /**

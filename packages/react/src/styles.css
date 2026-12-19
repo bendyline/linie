@@ -894,6 +894,13 @@ ul.linie-pane,
   overflow-wrap: anywhere;
 }
 
+.linie-file-head {
+  display: flex;
+  gap: 0.75rem;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
 .linie-code {
   flex: 1;
   min-height: 0;
@@ -1166,4 +1173,154 @@ dd {
 .linie-requests small {
   display: block;
   color: var(--linie-quiet);
+}
+
+/* A tab that is kept, with its conversation, while another one is shown. */
+.linie-fill[hidden] {
+  display: none;
+}
+
+/*
+ * The chat from Gezel's app kit, in Linie's colors. Amber marks what went wrong
+ * with a file or a tool call, so it keeps meaning a problem.
+ */
+.linie-investigate {
+  --gk-text-muted: var(--linie-quiet);
+  --gk-border: var(--linie-line);
+  --gk-danger: var(--linie-failed);
+  --gk-warning: light-dark(#7a5300, #ffd36b);
+  --gk-accent: var(--linie-accent);
+  --gk-surface-hover: var(--linie-panel);
+  --gk-surface-selected: var(--linie-chosen);
+}
+
+.linie-rename {
+  display: flex;
+  gap: 0.4rem;
+}
+
+.linie-rename input {
+  width: 24rem;
+  max-width: 100%;
+}
+
+.linie-chat {
+  gap: 0.5rem;
+  padding-right: 0.5rem;
+}
+
+.linie-chat-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.linie-investigate .gk-chat-turn {
+  border-bottom: 1px solid var(--linie-line);
+}
+
+.linie-investigate .gk-chat-question {
+  padding: 0.5rem 0.75rem;
+  background: var(--linie-panel);
+}
+
+.linie-investigate .gk-chat-question p {
+  overflow-wrap: anywhere;
+}
+
+.linie-investigate .gk-chat-answer .linie-markdown {
+  max-width: 48rem;
+}
+
+.linie-investigate .gk-chat-step-detail,
+.linie-trace pre {
+  font-size: 0.8rem;
+}
+
+.linie-chat-notes p {
+  margin: 0.25rem 0;
+}
+
+.linie-starters ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding: 0;
+  list-style: none;
+}
+
+.linie-issues {
+  margin: 0.5rem 0;
+  padding: 0;
+  list-style: none;
+}
+
+.linie-issues li {
+  padding: 0.4rem 0.6rem;
+  border-left: 3px solid var(--linie-line);
+  overflow-wrap: anywhere;
+}
+
+.linie-issues li[data-outcome="added"] {
+  border-left-color: var(--linie-accent);
+}
+
+.linie-issues small,
+.linie-attachments small,
+.linie-notes small {
+  display: block;
+}
+
+.linie-investigate-side {
+  padding-left: 0.5rem;
+}
+
+.linie-investigate-side .linie-tabs {
+  margin-top: 0;
+}
+
+.linie-investigate-panel {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.linie-attachments,
+.linie-trace table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.linie-attachments :is(th, td),
+.linie-trace :is(th, td) {
+  padding: 0.3rem 0.5rem 0.3rem 0;
+  border-bottom: 1px solid var(--linie-line);
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+.linie-attachments tr[data-refused] td:first-child,
+.linie-trace tr[data-state="failed"] td {
+  color: var(--gk-warning);
+}
+
+.linie-trace h3 {
+  margin: 1rem 0 0.25rem;
+  font-size: 1rem;
+}
+
+.linie-trace pre {
+  margin: 0.25rem 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.linie-notes {
+  padding-left: 1.25rem;
+}
+
+.linie-notes li {
+  margin-bottom: 0.5rem;
+  overflow-wrap: anywhere;
 }

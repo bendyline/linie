@@ -53,6 +53,17 @@ export interface SnapshotOutcome {
 }
 
 /** Something downloaded, unpacked into a tree, with notes about it. */
+/** An investigation as the store keeps it. The engine reads and checks the records. */
+export interface InvestigationRow {
+  id: string;
+  corpusId: string;
+  createdAt: number;
+  updatedAt: number;
+  record: unknown;
+  /** Each turn's record, in order. */
+  turns: unknown[];
+}
+
 export interface Artifact {
   tree: string;
   notes: unknown;
@@ -122,8 +133,13 @@ export class ContentStore {
 
   /** Remove a corpus, its history, and everything no other corpus needs. */
   removeCorpus(id: string): void {
+    this.#removeAndPrune(() => this.#db.prepare('DELETE FROM corpora WHERE id = ?').run(id));
+  }
+
+  /** Delete something, then what nothing reaches any more. */
+  #removeAndPrune(remove: () => void): void {
     const pruned = transaction(this.#db, () => {
-      this.#db.prepare('DELETE FROM corpora WHERE id = ?').run(id);
+      remove();
       // A running scan may have saved trees that no snapshot points to yet.
       const running = this.#db
         .prepare("SELECT 1 FROM scans WHERE state = 'running' AND updated_at > ?")
@@ -132,6 +148,90 @@ export class ContentStore {
       return !running;
     });
     if (pruned) this.#pruneContents();
+  }
+
+  /** Keep or change an investigation. Its turns stay. */
+  putInvestigation(row: Omit<InvestigationRow, 'turns'>): void {
+    this.#db
+      .prepare(
+        `INSERT INTO investigations (id, corpus_id, created_at, updated_at, record)
+         VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT (id) DO UPDATE SET updated_at = excluded.updated_at, record = excluded.record`,
+      )
+      .run(row.id, row.corpusId, row.createdAt, row.updatedAt, JSON.stringify(row.record));
+  }
+
+  /** The investigations of a corpus, the latest first, without their turns. */
+  listInvestigations(corpusId: string): Omit<InvestigationRow, 'turns'>[] {
+    return this.#db
+      .prepare('SELECT * FROM investigations WHERE corpus_id = ? ORDER BY updated_at DESC')
+      .all(corpusId)
+      .map(toInvestigation);
+  }
+
+  /** One investigation with its turns, in order. */
+  getInvestigation(id: string): InvestigationRow | null {
+    const row = this.#db.prepare('SELECT * FROM investigations WHERE id = ?').get(id);
+    if (!row) return null;
+    const turns = this.#db
+      .prepare('SELECT record FROM investigation_turns WHERE investigation_id = ? ORDER BY ordinal')
+      .all(id)
+      .map((turn) => JSON.parse(turn.record as string) as unknown);
+    return { ...toInvestigation(row), turns };
+  }
+
+  /** Delete an investigation, its turns, and the files only it had. */
+  removeInvestigation(id: string): void {
+    this.#removeAndPrune(() => this.#db.prepare('DELETE FROM investigations WHERE id = ?').run(id));
+  }
+
+  /** Keep a turn, or change it. `transcript` is what it added to the conversation. */
+  putInvestigationTurn(id: string, ordinal: number, record: unknown, transcript: unknown): void {
+    this.#db
+      .prepare(
+        `INSERT INTO investigation_turns (investigation_id, ordinal, record, transcript)
+         VALUES (?, ?, ?, ?)
+         ON CONFLICT (investigation_id, ordinal)
+         DO UPDATE SET record = excluded.record, transcript = excluded.transcript`,
+      )
+      .run(id, ordinal, JSON.stringify(record), zstdCompressSync(JSON.stringify(transcript)));
+  }
+
+  /** What each turn added to the conversation, in order. */
+  investigationTranscripts(id: string): unknown[] {
+    return this.#db
+      .prepare(
+        'SELECT transcript FROM investigation_turns WHERE investigation_id = ? ORDER BY ordinal',
+      )
+      .all(id)
+      .map((row) => JSON.parse(zstdDecompressSync(row.transcript as Uint8Array).toString()));
+  }
+
+  /** Keep a file a person attached. Its content is read back with `getContent`. */
+  attachFile(investigationId: string, content: Buffer): string {
+    const hash = digest('sha256', content);
+    const contents = this.#contentDatabase();
+    contents
+      .prepare('INSERT OR IGNORE INTO contents (hash, data) VALUES (?, ?)')
+      .run(hash, zstdCompressSync(content));
+    transaction(this.#db, () => {
+      this.#db
+        .prepare('INSERT OR IGNORE INTO files (hash, size, first_seen_at) VALUES (?, ?, ?)')
+        .run(hash, content.length, Date.now());
+      this.#db
+        .prepare('INSERT OR IGNORE INTO investigation_files (investigation_id, hash) VALUES (?, ?)')
+        .run(investigationId, hash);
+    });
+    return hash;
+  }
+
+  /** Forget a file an investigation had, and its content when nothing else has it. */
+  detachFile(investigationId: string, hash: string): void {
+    this.#removeAndPrune(() =>
+      this.#db
+        .prepare('DELETE FROM investigation_files WHERE investigation_id = ? AND hash = ?')
+        .run(investigationId, hash),
+    );
   }
 
   /** Content kept for a downloaded file, or null when Linie does not have it. */
@@ -461,7 +561,7 @@ export class ContentStore {
            (SELECT count(*) || ':' || coalesce(max(decided_at), 0) FROM triage
             WHERE corpus_id = ?1) AS triage,
            (SELECT count(*) || ':' || coalesce(max(created_at), 0) FROM results
-            WHERE analyzer = 'ai-assessment') AS assessments`,
+            WHERE analyzer IN ('ai-assessment', 'ai-investigation')) AS assessments`,
       )
       .get(corpusId);
     return `${row?.scan} ${row?.triage} ${row?.assessments}`;
@@ -549,6 +649,7 @@ export class ContentStore {
           JOIN json_each(trees.entries) AS entry
         )
         SELECT DISTINCT hash FROM reach;
+      INSERT OR IGNORE INTO reachable SELECT hash FROM investigation_files;
       DELETE FROM trees WHERE hash NOT IN (SELECT hash FROM reachable);
       DELETE FROM files WHERE hash NOT IN (SELECT hash FROM reachable);
       DELETE FROM links WHERE hash NOT IN (SELECT hash FROM reachable);
@@ -568,6 +669,16 @@ export class ContentStore {
       for (const { hash } of all) if (!known.get(hash as string)) remove.run(hash as string);
     });
   }
+}
+
+function toInvestigation(row: Row): Omit<InvestigationRow, 'turns'> {
+  return {
+    id: row.id as string,
+    corpusId: row.corpus_id as string,
+    createdAt: row.created_at as number,
+    updatedAt: row.updated_at as number,
+    record: JSON.parse(row.record as string),
+  };
 }
 
 function toCorpus(row: Row): Corpus {

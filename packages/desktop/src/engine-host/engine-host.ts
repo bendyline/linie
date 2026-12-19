@@ -3,6 +3,7 @@ import {
   type AiModel,
   type Corpus,
   type HostEvent,
+  type InvestigationEvent,
   LinieError,
   type ScanProfile,
   type ScanProgress,
@@ -17,7 +18,8 @@ import {
   nextToReview,
   readAddress,
 } from '@bendyline/linie-engine';
-import { exportReport } from '@bendyline/linie-engine/report';
+import type { Reference } from '@bendyline/linie-engine/ai';
+import { exportInvestigationReport, exportReport } from '@bendyline/linie-engine/report';
 import { Catalogs } from './catalogs.ts';
 import type { EngineMessage, EngineMethods, EngineRequest } from './protocol.ts';
 
@@ -25,7 +27,8 @@ import type { EngineMessage, EngineMethods, EngineRequest } from './protocol.ts'
 // and a crash here takes nothing else down.
 
 const linieVersion = process.argv[2] ?? '0.0.0';
-const engine = new Engine();
+// Asked only once a model works, after `catalogs` exists.
+const engine = new Engine({ reference: (): Reference | null => catalogs.security() });
 const catalogs = new Catalogs(engine.home, engine.downloader);
 const running = new Map<string, RunningScan>();
 
@@ -183,6 +186,87 @@ async function downloadModel(modelId: string): Promise<void> {
   }
 }
 
+/** The answer arrives a few characters at a time. The window needs it far less often. */
+const TEXT_EVERY_MS = 50;
+
+/**
+ * Passes a conversation's events on, with the words of the answer, and what
+ * the model thinks, gathered up to every 50 ms and in order.
+ */
+function relay(investigationId: string) {
+  let held: Extract<InvestigationEvent, { type: 'text' | 'reasoning' }> | null = null;
+  let timer: NodeJS.Timeout | null = null;
+  const send = (event: InvestigationEvent) =>
+    emit({ type: 'investigation', investigationId, event });
+  const flush = () => {
+    if (timer) clearTimeout(timer);
+    timer = null;
+    if (held?.text) send(held);
+    held = null;
+  };
+  return {
+    pass(event: InvestigationEvent) {
+      if (event.type !== 'text' && event.type !== 'reasoning') {
+        flush();
+        send(event);
+        return;
+      }
+      if (held && (held.type !== event.type || held.turnId !== event.turnId)) flush();
+      held = held ? { ...held, text: held.text + event.text } : { ...event };
+      timer ??= setTimeout(flush, TEXT_EVERY_MS);
+    },
+    flush,
+  };
+}
+
+/**
+ * Ask in a conversation. It runs beside scans: a review asks the model nothing
+ * new until the answer is done. Resolves once the turn started.
+ */
+function askInvestigation(id: string, text: string, attachments: string[]): Promise<string> {
+  if (engine.isAnswering(id)) {
+    throw new LinieError('This investigation is still answering. Wait for it, or stop it.');
+  }
+  return new Promise((resolve, reject) => {
+    const events = relay(id);
+    let started: string | null = null;
+    engine
+      .investigate(id, text, {
+        attachments,
+        onEvent: (event) => {
+          if (started === null && event.type === 'turn') {
+            started = event.turn.id;
+            resolve(started);
+          }
+          events.pass(event);
+        },
+      })
+      .then(
+        () => events.flush(),
+        (error: Error) => {
+          events.flush();
+          if (started === null) return reject(error);
+          // The page waits for the turn to end, so it hears how it stands.
+          const turn = engine.investigation(id).turns.find(({ id: turnId }) => turnId === started);
+          if (turn) events.pass({ type: 'turn', turn });
+          events.pass({ type: 'changed' });
+        },
+      );
+  });
+}
+
+const investigationReport = (
+  id: string,
+  format: Parameters<typeof exportInvestigationReport>[2],
+) => {
+  const investigation = engine.investigation(id);
+  return exportInvestigationReport(
+    investigation,
+    engine.corpus(investigation.corpusId).name,
+    format,
+  );
+};
+
 const methods: EngineMethods = {
   listCorpora: () => engine.summaries(),
   addFolder: (path) => {
@@ -245,6 +329,32 @@ const methods: EngineMethods = {
     onBattery = value;
     keepSchedule();
   },
+  listInvestigations: (corpusId) => engine.investigations(corpusId),
+  getInvestigation: (id) => engine.investigation(id),
+  startInvestigation: (corpusId, about) => engine.startInvestigation(corpusId, about),
+  renameInvestigation: (id, title) => {
+    engine.renameInvestigation(id, title);
+    emit({ type: 'investigation', investigationId: id, event: { type: 'changed' } });
+  },
+  removeInvestigation: (id) => engine.removeInvestigation(id),
+  attachFiles: (id, paths) => {
+    const attached = engine.attach(id, paths);
+    emit({ type: 'investigation', investigationId: id, event: { type: 'changed' } });
+    return attached;
+  },
+  detachFiles: (id, attachmentIds) => {
+    engine.detach(id, attachmentIds);
+    emit({ type: 'investigation', investigationId: id, event: { type: 'changed' } });
+  },
+  askInvestigation,
+  stopInvestigation: (id) => {
+    engine.stopInvestigation(id);
+  },
+  getInvestigationReport: async (id) => (await investigationReport(id, 'md')) as string,
+  saveInvestigationReport: async (id, format, path) =>
+    writeFile(path, await investigationReport(id, format)),
+  saveInvestigationTrace: (id, path) =>
+    writeFile(path, `${JSON.stringify(engine.investigationTrace(id), null, 2)}\n`),
 };
 
 process.parentPort.on('message', async ({ data }) => {

@@ -64,6 +64,8 @@ export interface TurnToolCall {
   /** Characters of result that fit in the model's window. A longer one is cut. */
   budgetChars: number;
   signal?: AbortSignal | undefined;
+  /** Gezel's name for this call, as its events give it. */
+  callId?: string | undefined;
 }
 
 export interface TurnToolResult {
@@ -90,6 +92,14 @@ export interface TurnRequest {
   /** For turns that can be repeated. Only the benchmark sets it, and Gezel does not take it yet (G-13). */
   seed?: number | undefined;
   signal?: AbortSignal | undefined;
+  /** The conversation so far: the `transcript` of each earlier reply, in order, unchanged. */
+  history?: readonly TurnMessage[] | undefined;
+  /** Facts for this turn only, put before the task. Untrusted text in it is fenced. */
+  context?: string | undefined;
+  /** Lets Gezel keep a conversation's prompt, and keeps two of its turns from running at once. */
+  conversationId?: string | undefined;
+  /** Each thing that happens while the turn runs. */
+  onEvent?: ((event: TurnEvent) => void) | undefined;
 }
 
 export interface TurnReply {
@@ -98,7 +108,55 @@ export interface TurnReply {
   /** `end_turn` when a tool ended it, `tool_limit` when the calls ran out. */
   finish: 'stop' | 'length' | 'cancelled' | 'tool_limit' | 'end_turn';
   tokens?: { prompt: number | null; answer: number | null };
+  /** What to add to the conversation, as the host wrote it, to send back as history. */
+  transcript?: TurnMessage[];
 }
+
+/** An entry of a conversation, as Gezel keeps it. Every part of it may hold untrusted text. */
+export type TurnMessage =
+  | { role: 'user'; content: string }
+  | {
+      role: 'assistant';
+      content: string;
+      toolCalls?: { id: string; name: string; arguments: string }[];
+    }
+  | { role: 'tool'; toolCallId: string; content: string };
+
+/** What happens while a turn runs. */
+export type TurnEvent =
+  | {
+      type: 'started';
+      contextWindow: number;
+      maxOutputTokens: number | null;
+      /** How much of each tool's description the model was shown. */
+      toolListing: 'full' | 'compact' | 'core';
+      /** How the history was fitted into the window. */
+      history: { kept: number; trimmed: number; condensed: number };
+    }
+  | { type: 'progress'; phase: string; outputTokens: number | null }
+  /** More of what the model says. Gezel leaves out tool calls a model writes as text. */
+  | { type: 'delta'; text: string }
+  /** More of what the model thinks before it answers, apart from what it says. */
+  | { type: 'reasoning'; text: string }
+  | { type: 'notice'; code: string; message: string }
+  | {
+      type: 'tool-started';
+      callId: string;
+      name: string;
+      input: Record<string, unknown>;
+      budgetChars: number;
+    }
+  | {
+      type: 'tool-finished';
+      callId: string;
+      name: string;
+      isError: boolean;
+      durationMs: number;
+      resultChars: number;
+      /** Gezel cut the result to fit. */
+      truncated: boolean;
+    }
+  | { type: 'context'; usedTokens: number; window: number; condensed: boolean };
 
 export interface AiReply {
   text: string;

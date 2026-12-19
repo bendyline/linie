@@ -43,6 +43,8 @@ The sandboxed scanners wait for Gezel's sandbox. The rest exists.
   code stays out of Electron's main process.
 - The title bar shows what the models do and the memory they hold, with the app kit's engine pill. It asks every few
   seconds, so asking starts neither the host nor an engine process that stopped.
+- The Investigate tab uses the app kit's chat with a runner of Linie's: the engine runs each turn and its tools, keeps the
+  conversation, and sends what happens as events. The page only sends words and shows them ([0011](decisions/0011-investigations.md)).
 - The screen for choosing a model is Linie's own. Gezel's app kit expects to own the host in the main process; it is worth
   another look when Linie needs more than a model picker.
 
@@ -66,6 +68,8 @@ The viewer shows raw HTML as text and turns no link into something to click. Two
   the [file viewer](decisions/0007-one-editor-through-squisq.md) needs them. They cannot load anything.
 - The session blocks every request that is not local and denies every browser permission.
 - One object, `window.linieHost`, reaches the main process. Each call is checked for sender, origin and arguments.
+- The page never learns where a file is. A file dropped on it goes to the preload, which reads its path and passes it to the
+  main process; that names the file in a system dialog and attaches it only if the user agrees.
 - `packages/desktop/e2e` tests all of this against a local server that must receive no requests.
 
 ## Data on disk
@@ -74,8 +78,8 @@ Everything is under `~/.linie`, or `$LINIE_HOME` if it is set:
 
 | Path | Holds |
 | --- | --- |
-| `store/store.db` | Snapshots, results, findings and your decisions about them |
-| `store/contents.db` | Content of packages, websites and release files, compressed |
+| `store/store.db` | Snapshots, results, findings and your decisions about them, and conversations about projects |
+| `store/contents.db` | Content of packages, websites, release files and files attached to conversations, compressed |
 | `egress.log` | Every network request the app made |
 | `site-key` | Makes the [proof](websites.md#files-that-should-not-be-public) that a website is yours |
 | `catalogs/security/` | A [security reference](security-reference.md) that is newer than the one in the app |

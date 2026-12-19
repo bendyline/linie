@@ -1,6 +1,7 @@
 export {
   type Artifact,
   ContentStore,
+  type InvestigationRow,
   type ResultKey,
   type ScanUpdate,
   type SnapshotOptions,

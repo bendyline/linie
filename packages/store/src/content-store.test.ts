@@ -293,6 +293,72 @@ describe('artifacts', () => {
   });
 });
 
+describe('investigations', () => {
+  const row = (id: string, corpusId: string, record: unknown = { title: id }) => ({
+    id,
+    corpusId,
+    createdAt: 1,
+    updatedAt: 2,
+    record,
+  });
+
+  it('keep their turns, in order, when the record changes', () => {
+    const corpus = addCorpus();
+    store.putInvestigation(row('one-investigation', corpus.id));
+    store.putInvestigationTurn('one-investigation', 1, { said: 'second' }, [{ role: 'user' }]);
+    store.putInvestigationTurn('one-investigation', 0, { said: 'first' }, []);
+    store.putInvestigationTurn('one-investigation', 1, { said: 'second, done' }, [{ n: 2 }]);
+    store.putInvestigation({ ...row('one-investigation', corpus.id), updatedAt: 9, record: 'new' });
+
+    expect(store.getInvestigation('one-investigation')).toEqual({
+      ...row('one-investigation', corpus.id, 'new'),
+      updatedAt: 9,
+      turns: [{ said: 'first' }, { said: 'second, done' }],
+    });
+    expect(store.investigationTranscripts('one-investigation')).toEqual([[], [{ n: 2 }]]);
+    expect(store.getInvestigation('another-one')).toBeNull();
+  });
+
+  it('are listed by corpus, the latest first', () => {
+    const corpus = addCorpus();
+    const other = addCorpus(join(scratch, 'other'));
+    store.putInvestigation({ ...row('older-one', corpus.id), updatedAt: 1 });
+    store.putInvestigation({ ...row('newer-one', corpus.id), updatedAt: 5 });
+    store.putInvestigation(row('elsewhere', other.id));
+    expect(store.listInvestigations(corpus.id).map(({ id }) => id)).toEqual([
+      'newer-one',
+      'older-one',
+    ]);
+  });
+
+  it('keep attached files while one of them has it, and then forget them', () => {
+    const corpus = addCorpus();
+    const other = addCorpus(join(scratch, 'other'));
+    store.putInvestigation(row('first-one', corpus.id));
+    store.putInvestigation(row('second-one', corpus.id));
+    const log = store.attachFile('first-one', Buffer.from('GET /export?user=1'));
+    expect(store.attachFile('second-one', Buffer.from('GET /export?user=1'))).toBe(log);
+
+    // Pruning after another corpus goes does not take what investigations hold.
+    store.removeCorpus(other.id);
+    expect(store.getContent(log)?.toString()).toBe('GET /export?user=1');
+    store.detachFile('first-one', log);
+    expect(store.getContent(log)).not.toBeNull();
+    store.removeInvestigation('second-one');
+    expect(store.getContent(log)).toBeNull();
+  });
+
+  it('go with their corpus, and so does what they had', () => {
+    const corpus = addCorpus();
+    store.putInvestigation(row('doomed-one', corpus.id));
+    store.putInvestigationTurn('doomed-one', 0, {}, []);
+    const log = store.attachFile('doomed-one', Buffer.from('a log'));
+    store.removeCorpus(corpus.id);
+    expect(store.getInvestigation('doomed-one')).toBeNull();
+    expect(store.getContent(log)).toBeNull();
+  });
+});
+
 describe('results', () => {
   it('are reused only for the same analysis', () => {
     const key = { subject: 'h', analyzer: 'secrets', version: '1', settings: 'rules-1' };

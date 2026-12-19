@@ -19,6 +19,7 @@ const MODEL = {
   downloadBytes: null,
   fit: null,
   recommended: true,
+  toolTurns: true,
 };
 const ROUTE = "app.get('/export', (req, res) => res.send(exportAll(req.query.user)));";
 const FILES = {

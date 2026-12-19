@@ -1,7 +1,7 @@
 import { LinieError } from '@bendyline/linie';
 import { describe, expect, it } from 'vitest';
 import type { TurnRequest } from './port.ts';
-import { readTurnResult, turnError, turnInput } from './turn.ts';
+import { readTurnResult, turnError, turnInput, turnOptions } from './turn.ts';
 
 const request: TurnRequest = {
   model: 'local:qwen',
@@ -52,7 +52,11 @@ describe('a turn for Gezel', () => {
     const [grep, finish, read] = turnInput(request).tools ?? [];
     expect(grep).toMatchObject({ name: 'grep', description: 'Find lines.', core: true });
     expect(finish).not.toHaveProperty('core');
-    const context = { budgetChars: 900, signal: new AbortController().signal } as never;
+    const context = {
+      budgetChars: 900,
+      signal: new AbortController().signal,
+      callId: 'c9',
+    } as never;
     expect(await grep?.handler({ pattern: 'x' }, context)).toEqual({
       content: '{"pattern":"x"} 900',
     });
@@ -63,21 +67,129 @@ describe('a turn for Gezel', () => {
     });
   });
 
-  it('reads how the turn ended and what it took', () => {
+  it('reads how the turn ended, what it took, and what to keep of it', () => {
+    const transcript = [
+      { role: 'user', content: 'Why?' },
+      {
+        role: 'assistant',
+        content: '',
+        toolCalls: [{ id: 'c1', name: 'grep', arguments: '{"pattern":"x"}' }],
+      },
+      { role: 'tool', toolCallId: 'c1', content: 'No line contains it.' },
+      { role: 'assistant', content: 'Finished.' },
+    ];
     const result = {
       text: 'Finished.',
       finishReason: 'end_turn',
       usage: { inputTokens: 1200, outputTokens: 80 },
+      transcript,
     } as never;
     expect(readTurnResult(result)).toEqual({
       text: 'Finished.',
       finish: 'end_turn',
       tokens: { prompt: 1200, answer: 80 },
+      transcript,
     });
-    expect(readTurnResult({ text: '', finishReason: 'tool_limit' } as never).tokens).toEqual({
-      prompt: null,
-      answer: null,
+    const bare = { text: '', finishReason: 'tool_limit', transcript: [] } as never;
+    expect(readTurnResult(bare).tokens).toEqual({ prompt: null, answer: null });
+  });
+
+  it('carries a conversation: what was said, facts for this turn, and its id', () => {
+    const history = [
+      { role: 'user' as const, content: 'Is /export open?' },
+      { role: 'assistant' as const, content: 'Yes.' },
+    ];
+    expect(
+      turnInput({
+        ...request,
+        history,
+        context: 'Attached: app.log',
+        conversationId: 'abcdefgh-1',
+      }),
+    ).toMatchObject({
+      messages: history,
+      context: 'Attached: app.log',
+      conversationId: 'abcdefgh-1',
     });
+    const plain = turnInput(request);
+    expect(plain.messages).toEqual([]);
+    expect(plain).not.toHaveProperty('context');
+    expect(plain).not.toHaveProperty('conversationId');
+  });
+
+  it('tells what happens while the turn runs, as Linie says it', () => {
+    const seen: unknown[] = [];
+    const { onEvent, signal } = turnOptions({ ...request, onEvent: (event) => seen.push(event) });
+    expect(signal).toBeUndefined();
+    for (const event of [
+      {
+        type: 'turn.started',
+        turnId: 't',
+        protocol: 1,
+        model: 'm',
+        contextWindow: 32768,
+        maxOutputTokens: 3000,
+        toolListing: 'compact',
+        history: { kept: 4, trimmed: 2, condensed: 0 },
+      },
+      { type: 'reasoning', content: 'Look for x.' },
+      { type: 'delta', content: 'It is ' },
+      {
+        type: 'tool.started',
+        callId: 'c1',
+        name: 'grep',
+        arguments: { pattern: 'x' },
+        ordinal: 1,
+        budgetChars: 9000,
+        timeoutMs: 1000,
+      },
+      {
+        type: 'tool.finished',
+        callId: 'c1',
+        name: 'grep',
+        isError: false,
+        durationMs: 5,
+        resultChars: 40,
+        truncated: false,
+      },
+      {
+        type: 'done',
+        finishReason: 'stop',
+        text: '',
+        usage: null,
+        transcript: { append: [], complete: true },
+      },
+    ]) {
+      onEvent?.(event as never);
+    }
+    expect(seen).toEqual([
+      {
+        type: 'started',
+        contextWindow: 32768,
+        maxOutputTokens: 3000,
+        toolListing: 'compact',
+        history: { kept: 4, trimmed: 2, condensed: 0 },
+      },
+      { type: 'reasoning', text: 'Look for x.' },
+      { type: 'delta', text: 'It is ' },
+      {
+        type: 'tool-started',
+        callId: 'c1',
+        name: 'grep',
+        input: { pattern: 'x' },
+        budgetChars: 9000,
+      },
+      {
+        type: 'tool-finished',
+        callId: 'c1',
+        name: 'grep',
+        isError: false,
+        durationMs: 5,
+        resultChars: 40,
+        truncated: false,
+      },
+    ]);
+    expect(turnOptions(request)).toEqual({});
   });
 
   it('says what to do when Gezel refuses a turn, and passes other errors on', () => {

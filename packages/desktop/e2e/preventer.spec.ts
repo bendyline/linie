@@ -12,7 +12,7 @@ const GUARD = 'if host not in HOSTS: abort(400)  # <b>not markup</b>';
 
 const MODEL = {
   ...{ id: 'test:model', name: 'Test', installed: true, downloadBytes: null },
-  ...{ fit: null, recommended: true },
+  ...{ fit: null, recommended: true, toolTurns: true },
 };
 
 /** Claims something about one file, and then points at the line in the other that prevents it. */

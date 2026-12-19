@@ -1,9 +1,18 @@
-import { type ScanResult, toSarif } from '@bendyline/linie';
+import {
+  INVESTIGATION_REPORT_FORMATS,
+  type Investigation,
+  type InvestigationReportFormat,
+  type ScanResult,
+  toSarif,
+} from '@bendyline/linie';
 import type { MarkdownDocument } from '@bendyline/squisq/markdown';
 import { handOff } from './hand-off.ts';
+import { investigationReport, withoutSecrets } from './investigation-report.ts';
 import { type ReportOptions, scanReport } from './scan-report.ts';
 
 export const REPORT_FORMATS = ['md', 'html', 'pdf', 'docx', 'json', 'sarif'] as const;
+/** A conversation's remediation report. SARIF has no place for one. */
+export { INVESTIGATION_REPORT_FORMATS, type InvestigationReportFormat };
 export type ReportFormat = (typeof REPORT_FORMATS)[number];
 
 /** Even if something slipped through, a browser will load nothing for this page. */
@@ -28,6 +37,38 @@ export async function exportReport(
   return options.type === 'tasks'
     ? exportDocument(handOff(result), format, `Security tasks for ${name}`)
     : exportDocument(scanReport(result, options), format, `Security scan of ${name}`);
+}
+
+/** Write the remediation report of a conversation about a project. */
+export async function exportInvestigationReport(
+  investigation: Investigation,
+  project: string,
+  format: InvestigationReportFormat,
+): Promise<string | Uint8Array> {
+  if (format === 'json') {
+    const { id, title, report, attachments } = investigation;
+    const files = attachments.flatMap(({ name, hash, bytes }) =>
+      hash ? [{ name, hash, bytes }] : [],
+    );
+    const sections = report?.sections.map((section) => ({
+      ...section,
+      text: section.text.split('\n').map(withoutSecrets).join('\n'),
+      cites: section.cites.map((cite) => ({ ...cite, code: withoutSecrets(cite.code) })),
+    }));
+    const data = {
+      investigation: id,
+      project,
+      title,
+      report: report && { ...report, sections },
+      attachments: files,
+    };
+    return `${JSON.stringify(data, null, 2)}\n`;
+  }
+  return exportDocument(
+    investigationReport(investigation, project),
+    format,
+    `Remediation report: ${investigation.title}`,
+  );
 }
 
 async function exportDocument(

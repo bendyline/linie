@@ -94,6 +94,33 @@ const MIGRATIONS = [
     PRIMARY KEY (corpus_id, fingerprint)
   ) STRICT, WITHOUT ROWID;
   `,
+  `
+  -- Conversations with a model about a corpus. The engine writes the records.
+  CREATE TABLE investigations (
+    id TEXT PRIMARY KEY,
+    corpus_id TEXT NOT NULL REFERENCES corpora (id) ON DELETE CASCADE,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    record TEXT NOT NULL
+  ) STRICT;
+  CREATE INDEX investigations_by_corpus ON investigations (corpus_id, updated_at);
+
+  -- Each turn, with what it added to the conversation, compressed.
+  CREATE TABLE investigation_turns (
+    investigation_id TEXT NOT NULL REFERENCES investigations (id) ON DELETE CASCADE,
+    ordinal INTEGER NOT NULL,
+    record TEXT NOT NULL,
+    transcript BLOB NOT NULL,
+    PRIMARY KEY (investigation_id, ordinal)
+  ) STRICT, WITHOUT ROWID;
+
+  -- Files a person attached. Their content is in contents.db, as that of downloads is.
+  CREATE TABLE investigation_files (
+    investigation_id TEXT NOT NULL REFERENCES investigations (id) ON DELETE CASCADE,
+    hash TEXT NOT NULL,
+    PRIMARY KEY (investigation_id, hash)
+  ) STRICT, WITHOUT ROWID;
+  `,
 ];
 
 /**

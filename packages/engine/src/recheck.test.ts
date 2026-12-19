@@ -7,7 +7,7 @@ import { Engine } from './index.ts';
 
 const MODEL = {
   ...{ id: 'test:model', name: 'Test', installed: true, downloadBytes: null },
-  ...{ fit: null, recommended: true },
+  ...{ fit: null, recommended: true, toolTurns: true },
 };
 const GUARD = "app.use('/export', requireUser, exportAll);";
 const PROMISE = '// The user is checked before it gets to exportAll.';

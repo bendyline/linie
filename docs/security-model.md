@@ -14,14 +14,14 @@ stay true, how it is enforced, and what is not covered.
 
 | # | Rule | Enforced by | From |
 | --- | --- | --- | --- |
-| 1 | Models get no network and no file access | Most steps give them no tools: Linie puts text in the question. A strategy that investigates with tools gives them only Linie's, which read the store and take no URL, path on disk or command; Gezel runs the loop and adds none of its own ([0003](decisions/0003-models-get-read-only-tools.md), [0010](decisions/0010-research-turns-run-by-gezel.md)) | M4 |
+| 1 | Models get no network and no file access | Most steps give them no tools: Linie puts text in the question. A strategy that investigates with tools, and a conversation about a project, give them only Linie's, which read the store and take no URL, path on disk or command; Gezel runs the loop and adds none of its own. A file a person attaches is copied into the store first ([0003](decisions/0003-models-get-read-only-tools.md), [0010](decisions/0010-research-turns-run-by-gezel.md), [0011](decisions/0011-investigations.md)) | M4 |
 | 2 | Only the app downloads, and it records each request | One download module. Package checks use two fixed servers; an update of the security reference comes from GitHub and must be [signed](security-reference.md#updating-it); a website check uses the site you named and the public servers its pages load code from; `egress.log` | M7 |
 | 3 | Scanned content is never executed | No package manager or `git` runs in a scanned folder; Linie unpacks archives itself, in memory | M1 |
 | 4 | Scanners and extractors run in an OS sandbox | No network, read-only input, one output folder; without a sandbox they do not run | M5 |
 | 5 | Configuration inside a scanned folder is never obeyed | Scanners run with config discovery off; the files are reported as findings | M2 |
-| 6 | AI cannot clear a deterministic finding | Findings are merged by rule; evidence is compared with the file ([0004](decisions/0004-ai-cannot-clear-findings.md)) | M4 |
-| 7 | Every file is accounted for | Scans record reviewed, skipped with a reason, or failed; reports show the counts | M2 |
-| 8 | Linie writes only its own data and requested exports | Writes go through the store and the exporter | M1 |
+| 6 | AI cannot clear a deterministic finding | Findings are merged by rule; evidence is compared with the file ([0004](decisions/0004-ai-cannot-clear-findings.md)). A conversation adds a finding only after a second look, and can dismiss none | M4 |
+| 7 | Every file is accounted for | Scans record reviewed, skipped with a reason, or failed; reports show the counts. Each attached file, also inside an archive, is attached or refused with the reason | M2 |
+| 8 | Linie writes only its own data and requested exports | Writes go through the store and the exporter. Conversations and attached files are in the store; a remediation report or a trace is written only where you save it | M1 |
 
 Rule 3 covers `git` because settings inside a repository can make git run commands. Linie reads branches and commits with its
 own code, which handles only the data it needs.
@@ -54,6 +54,24 @@ only if it is in the last snapshot and still has the content that was checked.
 
 [Websites](websites.md) has the details, and [0006](decisions/0006-websites-get-only.md) the reasons.
 
+## Conversations about a project
+
+In the Investigate tab, and with `linie investigate`, you can ask a model about a project and attach files, such as logs
+([0011](decisions/0011-investigations.md)).
+
+- **An attached file is hostile input**, like a scanned file. Linie copies it into its store, and the model reads it only
+  with Linie's tools, fenced as data. Linie warns when one holds a secret or text aimed at an AI reviewer.
+- **The page cannot attach a file by itself.** You pick files in a system dialog. When you drop files on the page, the app
+  names them in a system dialog and reads them only if you agree, so a page that was taken over can name a file but not
+  attach it.
+- **What the model logs counts only after a second look**, which sees the code and nothing of the conversation. So a log
+  cannot argue a finding into the project.
+- **The answer is untrusted text.** It is shown as Markdown in which nothing can act, and never acted on. What the model
+  thinks is shown as plain text, with invisible and direction-changing characters written out. A remediation
+  report says that a model wrote it, which lines Linie checked, and that its conclusions were not checked. It hides secrets
+  in the lines it quotes.
+- While the model answers, reviews in the background ask it nothing new.
+
 ## Agents that read findings
 
 `linie mcp` lets an AI agent list and read findings. It can change nothing, and opens no network port. Findings quote hostile
@@ -73,5 +91,7 @@ findings no more access than it needs.
   [G-3](gezel-workstream.md) addresses this.
 - **Linux has no filesystem sandbox for scanners yet.** They stay off there until [G-1](gezel-workstream.md) lands.
 - **Installers are not opened.** Windows and Mac installers, 7z and xz files are listed as not opened.
+- **A conversation can mislead.** A log written to steer the model, or a model that is wrong, can make a remediation report
+  say false things. It cannot change a finding, and the report says who wrote it.
 - **A clean report is not proof of safety.** It means these checks, at these versions, found nothing in the files listed.
 - **Other programs running as you** can read Linie's data directory.

@@ -15,7 +15,7 @@ export interface FakeVersion {
 
 export interface TarEntry {
   name: string;
-  content?: string;
+  content?: string | Buffer;
   /** `0` is a file, `2` a symbolic link. */
   type?: '0' | '2';
   link?: string;

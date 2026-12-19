@@ -40,7 +40,14 @@ const NOT_THE_MODEL = new Set([
 export function createEndpointPort(endpoint: Endpoint): AiPort {
   const base = loopback(endpoint.url);
   const { model, token } = endpoint;
-  const listing = { installed: true, downloadBytes: null, fit: null, recommended: true };
+  // Whether the endpoint runs turns shows only when one is asked for.
+  const listing = {
+    installed: true,
+    downloadBytes: null,
+    fit: null,
+    recommended: true,
+    toolTurns: null,
+  };
   return {
     parallel: 1,
     listModels: async () => [{ id: model, name: model, ...listing }],

@@ -2,12 +2,14 @@ export { CONCERN_CATEGORIES, type ConcernCategory, findQuote } from './concerns.
 export { chatRequest, readChatReply } from './chat.ts';
 export { type FileReview, reviewFile } from './file-review.ts';
 export { createGezelPort } from './gezel.ts';
-export { readTurnResult, runTurnAt, turnInput } from './turn.ts';
+export { fromWireEvent, readTurnResult, runTurnAt, turnInput, turnOptions } from './turn.ts';
 export type {
   AiPort,
   AiReply,
   AiRequest,
   PrepareOptions,
+  TurnEvent,
+  TurnMessage,
   TurnReply,
   TurnRequest,
   TurnTool,

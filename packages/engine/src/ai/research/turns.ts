@@ -219,7 +219,10 @@ export async function writeReport(
   desk.keep(state);
   return REPORT_SECTIONS.flatMap((name) => {
     const section = state.sections.get(name);
-    return section ? [{ name, ...section }] : [];
+    if (!section) return [];
+    // A report about the project cites only the project.
+    const cites = section.cites.map(({ path, line, code }) => ({ path, line, code }));
+    return [{ name, text: section.text, cites }];
   });
 }
 
@@ -310,24 +313,42 @@ function digest({ text, isError = false, endTurn = false }: TurnToolResult): str
   return hash('sha256', JSON.stringify([text, isError, endTurn])).slice(0, 32);
 }
 
+/** What a second look made of one logged problem. */
+export type Verdict =
+  | { issue: LoggedIssue; kept: Found }
+  | { issue: LoggedIssue; kept: null; unanswered: boolean };
+
+async function judge(
+  context: ResearchContext,
+  issues: readonly LoggedIssue[],
+): Promise<{ findings: Found[]; unanswered: boolean }> {
+  const verdicts = await judgeEach(context, issues);
+  return {
+    findings: verdicts.flatMap(({ kept }) => (kept ? [kept] : [])),
+    unanswered: verdicts.some((verdict) => verdict.kept === null && verdict.unanswered),
+  };
+}
+
 /**
  * A second look at each logged problem, in a fresh question that shows only
  * the code around its lines. What persuaded the model in the turn does not
  * reach the judge, unless it is in that code.
  */
-async function judge(
+export async function judgeEach(
   context: ResearchContext,
   issues: readonly LoggedIssue[],
-): Promise<{ findings: Found[]; unanswered: boolean }> {
+): Promise<Verdict[]> {
   const { asker, desk } = context;
-  const findings: Found[] = [];
-  let unanswered = false;
+  const verdicts: Verdict[] = [];
   for (const issue of issues) {
     const file = desk.project.files.find(({ path }) => path === issue.path);
     const text = desk.project.read(issue.path);
-    if (!file || text === null) continue;
-    const { finding, line } = toFinding(issue, linesOf(text));
-    if (line === null) continue;
+    const { finding, line } =
+      text === null ? { finding: null, line: null } : toFinding(issue, linesOf(text));
+    if (!file || !finding || line === null) {
+      verdicts.push({ issue, kept: null, unanswered: false });
+      continue;
+    }
     const shown = showAround(
       (path) => desk.project.read(path),
       [{ path: issue.path, line }, issue.entry],
@@ -347,10 +368,13 @@ async function judge(
         }),
       (reply) => reply.kept !== null || reply.why !== 'no usable answer',
     );
-    if (judged.kept) findings.push({ ...judged.kept, path: file.path, file: file.hash });
-    else if (judged.why === 'no usable answer') unanswered = true;
+    verdicts.push(
+      judged.kept
+        ? { issue, kept: { ...judged.kept, path: file.path, file: file.hash } }
+        : { issue, kept: null, unanswered: judged.why === 'no usable answer' },
+    );
   }
-  return { findings, unanswered };
+  return verdicts;
 }
 
 /** Notes of earlier turns, the latest first, as many as fit. */
@@ -377,7 +401,7 @@ function notesFor(context: ResearchContext, room: number): string[] {
  * Untrusted text between two marks. The marks come from the text, not from
  * chance, so that the same turn asks the same and a kept one can be repeated.
  */
-function block(asker: Asker, introduction: string, text: string): string {
+export function block(asker: Asker, introduction: string, text: string): string {
   return fence({ seed: asker.seed ?? 0 }, introduction, text);
 }
 

@@ -2,6 +2,7 @@ import { readFileSync, statSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import {
   type Finding,
+  type InvestigationTurn,
   LinieError,
   type ModelProgress,
   SEVERITIES,
@@ -22,6 +23,7 @@ import {
   REPORT_TYPES,
   type ReportFormat,
   type ReportType,
+  exportInvestigationReport,
   exportReport,
 } from '@bendyline/linie-engine/report';
 import { Command, InvalidArgumentError, Option } from 'commander';
@@ -38,6 +40,14 @@ import {
   packageLines,
   time,
 } from './format.ts';
+import {
+  attachmentLines,
+  investigationLine,
+  lineReader,
+  reportFormat,
+  streamer,
+  turnEndLines,
+} from './investigate.ts';
 import { serveMcp } from './mcp.ts';
 
 const manifest = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as {
@@ -54,6 +64,8 @@ export interface CliOptions {
   progress?: (text: string) => void;
   /** Stops a running scan. Finished work is kept. */
   signal?: AbortSignal;
+  /** Reads a line the person types, or null when there is no more. Defaults to the terminal. */
+  readLine?: (prompt: string) => Promise<string | null>;
 }
 
 /** What a command prints: text for people, or the same facts for `--json`. */
@@ -208,6 +220,114 @@ export function createProgram(options: CliOptions = {}): Command {
         return {
           json: { ...assessment, usage: engine.usage },
           text: assessmentLines(assessment, name),
+        };
+      }),
+    );
+
+  command(
+    program,
+    'investigate <name> [question]',
+    'Ask a model about a project, with files such as logs. It reads both with Linie’s tools.',
+  )
+    .option('--attach <file...>', 'files or archives to look at with the project, such as logs')
+    .option('--continue <id>', 'go on with an earlier conversation')
+    .option('--finding <id>', 'start a conversation about a finding')
+    .option('--file <path>', 'start a conversation about a file of the project')
+    .option('--model <id>', 'model to use instead of the chosen one')
+    .option(
+      '--report <file>',
+      'then write the remediation report: .md, .html, .pdf, .docx or .json',
+    )
+    .option('--list', 'list the conversations about the project')
+    .addHelpText('after', INVESTIGATE_HELP)
+    .action(
+      run(async (engine, name: string, question: string | undefined, flags: InvestigateFlags) => {
+        const corpus = engine.corpus(name);
+        if (flags.list) {
+          const list = engine.investigations(corpus.id);
+          return {
+            json: list,
+            text: list.length
+              ? list.map(investigationLine)
+              : ['No conversations yet. Start one with: linie investigate <name> "<question>"'],
+          };
+        }
+        const format = flags.report === undefined ? null : reportFormat(flags.report);
+        const interactive = question === undefined && format === null;
+        if (interactive && flags.json) throw new LinieError('Give the question with --json');
+        let id: string;
+        if (flags.continue) {
+          const known = engine.investigation(flags.continue);
+          if (known.corpusId !== corpus.id) {
+            throw new LinieError(`That conversation is not about ${printable(corpus.name)}`);
+          }
+          id = known.id;
+        } else {
+          const about = flags.finding
+            ? { finding: flags.finding }
+            : flags.file
+              ? { path: flags.file }
+              : null;
+          id = engine.startInvestigation(corpus.id, about).id;
+        }
+        const attached = flags.attach ? engine.attach(id, flags.attach) : [];
+        const show = streamer(write);
+        if (!flags.json) for (const line of attachmentLines(attached)) write(`${line}\n`);
+
+        const turns: InvestigationTurn[] = [];
+        let sendWith = attached.filter(({ refused }) => !refused).map((item) => item.id);
+        const ask = async (text: string) => {
+          const turn = await engine.investigate(id, text, {
+            model: flags.model,
+            attachments: sendWith,
+            signal: options.signal,
+            onEvent: flags.json ? undefined : show.show,
+          });
+          sendWith = [];
+          turns.push(turn);
+          if (flags.json) return;
+          show.end();
+          for (const line of turnEndLines(turn)) write(`${line}\n`);
+        };
+        if (question !== undefined) await ask(question);
+        else if (interactive) {
+          const reader = options.readLine ? null : lineReader(options.signal);
+          const read =
+            options.readLine ??
+            ((prompt: string) => (reader as NonNullable<typeof reader>).read(prompt));
+          write(`Ask about ${printable(corpus.name)}. An empty line ends the conversation.\n`);
+          try {
+            for (;;) {
+              const line = await read('> ');
+              if (line === null || !line.trim()) break;
+              await ask(line);
+              if (options.signal?.aborted) break;
+            }
+          } finally {
+            reader?.close();
+          }
+        }
+
+        let report: string | null = null;
+        if (flags.report !== undefined && format) {
+          const investigation = engine.investigation(id);
+          if (!investigation.report) {
+            throw new LinieError(
+              'No report is written yet. Ask for one, such as: "Write a remediation report"',
+            );
+          }
+          report = resolve(flags.report);
+          writeFileSync(
+            report,
+            await exportInvestigationReport(investigation, corpus.name, format),
+          );
+        }
+        return {
+          json: { investigation: id, attached, turns, report, usage: engine.usage },
+          text: [
+            ...(report ? [`Wrote ${printable(report)}`] : []),
+            `Go on with: linie investigate ${JSON.stringify(corpus.name)} --continue ${id}`,
+          ],
         };
       }),
     );
@@ -644,6 +764,27 @@ interface ScanFlags {
   minutes?: number;
   strategy?: Strategy;
 }
+
+interface InvestigateFlags {
+  attach?: string[];
+  continue?: string;
+  finding?: string;
+  file?: string;
+  model?: string;
+  report?: string;
+  list?: true;
+  json?: true;
+}
+
+const INVESTIGATE_HELP = `
+The model reads the project as the latest scan recorded it, what Linie found, and the
+files you attach, only with Linie's own read-only tools. It cannot run anything or
+reach the network. Attached files are copied into Linie's data directory. Zip, tar,
+tgz, gz and zst archives are opened; up to 20 files or archives, 200 MB together.
+
+A problem it logs is added to the findings only if a second look at the code sees it.
+Without a question, it asks you for one after another. Ask it to write a remediation
+report, then save it with --continue <id> --report <file>.`;
 
 const INIT_HELP = `
 Downloads what a review needs, and nothing more: Gezel's inference engine for this

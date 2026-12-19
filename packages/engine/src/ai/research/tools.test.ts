@@ -433,7 +433,7 @@ describe('what a model records', () => {
     );
     expect(state.sections.get('findings')).toEqual({
       text: 'Anyone can export data.',
-      cites: [{ path: 'src/routes.js', line: 2, code: ROUTE }],
+      cites: [{ path: 'src/routes.js', line: 2, code: ROUTE, attached: false }],
     });
     expect((await call('finish', {})).endTurn).toBe(true);
   });

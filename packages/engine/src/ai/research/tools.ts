@@ -1,10 +1,10 @@
 import {
   CAPABILITIES,
-  type Citation,
   type Finding,
+  type InvestigationCitation,
   PLACES,
+  REMEDIATION_SECTIONS,
   REPORT_SECTIONS,
-  type ReportSectionName,
   SEVERITIES,
   isFromModel,
   severityRank,
@@ -22,7 +22,7 @@ import {
   matchText,
   patternError,
 } from './grep.ts';
-import { type ResearchFile, type ResearchProject, linesOf } from './project.ts';
+import { type AttachedFiles, type ResearchFile, type ResearchProject, linesOf } from './project.ts';
 
 /*
  * Linie's tools for a model that looks into a project. They read what Linie's
@@ -54,14 +54,16 @@ export type Outcome = (typeof OUTCOMES)[number];
 export class TurnState {
   readonly issues: LoggedIssue[] = [];
   readonly notes: Note[] = [];
-  readonly sections = new Map<ReportSectionName, { text: string; cites: Citation[] }>();
+  /** By section name. A cite is in an attached file only in a chat. */
+  readonly sections = new Map<string, { text: string; cites: InvestigationCitation[] }>();
   /** Files the model read, in the order it first did. */
   readonly read: string[] = [];
   calls = 0;
   finished: { outcome: Outcome | null; summary: string } | null = null;
 }
 
-export type TurnKind = 'investigate' | 'report';
+/** Looking into a threat, writing an assessment's report, or answering a person in a chat. */
+export type TurnKind = 'investigate' | 'report' | 'chat';
 
 export interface ToolOptions {
   kind: TurnKind;
@@ -72,6 +74,16 @@ export interface ToolOptions {
   maxCalls: number;
   /** Notes taken in earlier turns, which count towards the limit. */
   earlierNotes: number;
+  /** Files a person attached, in a chat. */
+  attached?: AttachedFiles | null | undefined;
+}
+
+/** Where a tool looks: the project, or the files a person attached. */
+interface Shelf {
+  name: 'project' | 'attached';
+  files: readonly ResearchFile[];
+  byPath: ReadonlyMap<string, ResearchFile>;
+  read(path: string): string | null;
 }
 
 /** Most of a page. A larger result leaves the model less room to look further. */
@@ -113,30 +125,57 @@ interface Definition<Schema extends z.ZodType> {
  * report, it can write a section. Both can finish.
  */
 export function researchTools(options: ToolOptions): TurnTool[] {
-  const { kind, project, state, offered, maxCalls } = options;
-  const byPath = new Map(project.files.map((file) => [file.path, file]));
+  const { kind, project, state, offered, maxCalls, attached } = options;
+  const projectShelf: Shelf = {
+    name: 'project',
+    files: project.files,
+    byPath: new Map(project.files.map((file) => [file.path, file])),
+    read: (path) => project.read(path),
+  };
+  const attachedShelf: Shelf | null =
+    kind === 'chat' && attached && attached.files.length > 0
+      ? {
+          name: 'attached',
+          files: attached.files,
+          byPath: new Map(attached.files.map((file) => [file.path, file])),
+          read: (path) => attached.read(path),
+        }
+      : null;
+  const shelfOf = (where: 'project' | 'attached' | undefined): Shelf =>
+    (where === 'attached' && attachedShelf) || projectShelf;
+  /** With a choice of where to look, when a person attached files. */
+  const withIn = <Shape extends z.ZodRawShape>(schema: z.ZodObject<Shape>) =>
+    (attachedShelf ? schema.extend({ in: InInput }) : schema) as unknown as z.ZodObject<
+      Shape & { in: typeof InInput }
+    >;
   const wrap = (introduction: string, text: string) => fence({ seed: 0 }, introduction, text);
-  const find = (wanted: string) => resolvePath(project.files, byPath, wanted);
-  const textOf = (file: ResearchFile): string[] | null => {
+  const find = (wanted: string, shelf: Shelf = projectShelf) =>
+    resolvePath(shelf.files, shelf.byPath, wanted);
+  const textOf = (file: ResearchFile, shelf: Shelf = projectShelf): string[] | null => {
     if (file.unreadable) return null;
-    const text = project.read(file.path);
+    const text = shelf.read(file.path);
     return text === null ? null : linesOf(text);
   };
-  const markRead = (path: string) => {
-    if (!state.read.includes(path)) state.read.push(path);
+  const markRead = (path: string, shelf: Shelf) => {
+    if (shelf.name === 'project' && !state.read.includes(path)) state.read.push(path);
   };
+  const isChat = kind === 'chat';
+  /** What a model does once it is done, in a chat or otherwise. */
+  const thenFinish = isChat ? 'Then answer.' : 'Call finish.';
   const reference = project.reference;
   const canSearchReference = reference?.canSearch ?? false;
 
-  const listFiles: Definition<typeof ListFilesInput> = {
+  const ListFilesWhere = withIn(ListFilesInput);
+  const listFiles: Definition<typeof ListFilesWhere> = {
     name: 'list_files',
     core: true,
     description:
       'List the files of the project, the most important first, with what is known about each: its size, what it can do, its open findings and what an earlier reviewer said it is for. Filter by folder, by a pattern such as "*.py", or by what the code can do. It finds files by their path; to find text inside files, use grep.',
-    schema: ListFilesInput,
-    run({ folder, pattern, capability, place, offset = 0 }, room) {
+    schema: ListFilesWhere,
+    run({ folder, pattern, capability, place, offset = 0, in: where }, room) {
+      const shelf = shelfOf(where);
       const under = folder?.replace(/^\.?\//, '').replace(/\/+$/, '');
-      const fits = project.files.filter(
+      const fits = shelf.files.filter(
         (file) =>
           inPlace(file, place) &&
           (!under || file.path.startsWith(`${under}/`)) &&
@@ -148,7 +187,7 @@ export function researchTools(options: ToolOptions): TurnTool[] {
           text: `No file fits. list_files looks at paths${place === 'all' ? '' : ` of ${place ?? 'source'} files (place "all" shows every file)`}; to find text inside files, use grep.`,
         };
       }
-      const open = openFindingsByPath(project.findings);
+      const open = shelf.name === 'project' ? openFindingsByPath(project.findings) : new Map();
       const lines = page(
         fits.slice(offset).map((file) => describeBriefly(file, open.get(file.path) ?? 0)),
         PAGE_FILES,
@@ -156,7 +195,7 @@ export function researchTools(options: ToolOptions): TurnTool[] {
       );
       return {
         text: [
-          `${fits.length} files fit. These are ${offset + 1} to ${offset + lines.length}, the most important first.`,
+          `${fits.length} ${shelf.name === 'attached' ? 'attached ' : ''}files fit. These are ${offset + 1} to ${offset + lines.length}${shelf.name === 'attached' ? '' : ', the most important first'}.`,
           wrap('This is the list.', lines.join('\n')),
           more(fits.length, offset + lines.length, 'list_files'),
         ].join('\n'),
@@ -164,16 +203,18 @@ export function researchTools(options: ToolOptions): TurnTool[] {
     },
   };
 
-  const grep: Definition<typeof GrepInput> = {
+  const GrepWhere = withIn(GrepInput);
+  const grep: Definition<typeof GrepWhere> = {
     name: 'grep',
     core: true,
     description:
       'Find the lines of the project that contain a text, such as the name of a function or a setting. It ignores case unless asked not to. With regex true, the text is a JavaScript regular expression. Shows each line with its file and number; read the code around one with read_lines.',
-    schema: GrepInput,
+    schema: GrepWhere,
     async run(
-      { pattern, regex, caseSensitive, files: filter, place, context = 0, offset = 0 },
+      { pattern, regex, caseSensitive, files: filter, place, context = 0, offset = 0, in: where },
       room,
     ) {
+      const shelf = shelfOf(where);
       if (regex) {
         const problem = patternError(pattern);
         if (problem) {
@@ -182,13 +223,13 @@ export function researchTools(options: ToolOptions): TurnTool[] {
           );
         }
       }
-      const chosen = project.files.filter(
+      const chosen = shelf.files.filter(
         (file) => inPlace(file, place) && (!filter || fitsPattern(filter, file.path)),
       );
       const searchable: Searchable[] = [];
       let unreadable = 0;
       for (const file of chosen) {
-        const lines = textOf(file);
+        const lines = textOf(file, shelf);
         if (lines) searchable.push({ path: file.path, lines });
         else unreadable += 1;
       }
@@ -241,16 +282,18 @@ export function researchTools(options: ToolOptions): TurnTool[] {
     },
   };
 
-  const readLines: Definition<typeof ReadLinesInput> = {
+  const ReadLinesWhere = withIn(ReadLinesInput);
+  const readLines: Definition<typeof ReadLinesWhere> = {
     name: 'read_lines',
     core: true,
     description: `Read lines of a file of the project, with their numbers: ${PAGE_LINES} at a time from the start, or the lines you name. Find files with list_files or grep first.`,
-    schema: ReadLinesInput,
-    run({ path, start = 1, end }, room) {
-      const found = find(path);
+    schema: ReadLinesWhere,
+    run({ path, start = 1, end, in: where }, room) {
+      const shelf = shelfOf(where);
+      const found = find(path, shelf);
       if ('error' in found) return failed(found.error);
       const { file, note } = found;
-      const lines = textOf(file);
+      const lines = textOf(file, shelf);
       if (!lines) {
         return failed(
           `${file.path} cannot be read as text (${file.unreadable ?? 'its content is missing'}). file_info tells what is known about it.`,
@@ -274,13 +317,13 @@ export function researchTools(options: ToolOptions): TurnTool[] {
         if (part.length > 0 && size > room - 600) break;
         part.push(line);
       }
-      markRead(file.path);
+      markRead(file.path, shelf);
       const to = start + part.length - 1;
       return {
         text: [
           `${note}${file.path} has ${lines.length} lines. These are lines ${start} to ${to}.`,
           wrap(
-            `This is part of the file ${JSON.stringify(file.path)}.`,
+            `This is part of the ${shelf.name === 'attached' ? 'attached ' : ''}file ${JSON.stringify(file.path)}.`,
             numberLines(part, start - 1),
           ),
           to < lines.length
@@ -291,15 +334,23 @@ export function researchTools(options: ToolOptions): TurnTool[] {
     },
   };
 
-  const fileInfo: Definition<typeof FileInfoInput> = {
+  const FileInfoWhere = withIn(FileInfoInput);
+  const fileInfo: Definition<typeof FileInfoWhere> = {
     name: 'file_info',
     description:
       'What Linie knows about one file without reading it: its place in the project, its size, what its code can do, what an earlier reviewer said it does and relies on, the files it imports and that import it, and its open findings. To see the code, use read_lines.',
-    schema: FileInfoInput,
-    run({ path }) {
-      const found = find(path);
+    schema: FileInfoWhere,
+    run({ path, in: where }) {
+      const shelf = shelfOf(where);
+      const found = find(path, shelf);
       if ('error' in found) return failed(found.error);
       const { file, note } = found;
+      if (shelf.name === 'attached') {
+        const facts = attached?.describe(file.path) ?? [];
+        return {
+          text: `${note}${wrap('This is what Linie knows about the attached file.', [`Name: ${file.path}`, `Lines: ${file.lines ?? 'not counted'}`, ...facts].join('\n'))}`,
+        };
+      }
       const findings = project.findings
         .filter((finding) => finding.path === file.path)
         .sort(bySeverity);
@@ -413,8 +464,9 @@ export function researchTools(options: ToolOptions): TurnTool[] {
 
   const note: Definition<typeof NoteInput> = {
     name: 'note',
-    description:
-      'Write down something you found out, such as where a check happens or what a function relies on, with the files it is about. Notes are kept for the next threats and for the report, which see only notes and not what the tools returned.',
+    description: isChat
+      ? 'Write down something you found out, such as where a check happens or what a log line shows, with the files it is about. Notes are kept for the rest of the conversation, which sees notes but not what the tools returned.'
+      : 'Write down something you found out, such as where a check happens or what a function relies on, with the files it is about. Notes are kept for the next threats and for the report, which see only notes and not what the tools returned.',
     schema: NoteInput,
     run({ text, paths = [] }) {
       if (options.earlierNotes + state.notes.length >= MAX_NOTES) {
@@ -434,12 +486,13 @@ export function researchTools(options: ToolOptions): TurnTool[] {
   const logIssue: Definition<typeof LogIssueInput> = {
     name: 'log_issue',
     core: true,
-    description:
-      'Report a security problem that the code you read shows. Quote the line where it goes wrong and the line where data from outside enters, each copied exactly. Linie checks both quotations, and another reviewer checks the problem before it is reported. Log each problem once.',
+    description: `Report a security problem that the code you read shows. Quote the line where it goes wrong and the line where data from outside enters, each copied exactly. Linie checks both quotations, and another reviewer checks the problem before it is reported. Log each problem once.${isChat ? ' Both lines must be in the project, not in an attached file.' : ''}`,
     schema: LogIssueInput,
     run(input) {
       if (state.issues.length >= MAX_ISSUES) {
-        return failed(`That is ${MAX_ISSUES} issues, the most one threat may have. Call finish.`);
+        return failed(
+          `That is ${MAX_ISSUES} issues, the most one ${isChat ? 'answer' : 'threat'} may have. ${thenFinish}`,
+        );
       }
       const found = find(input.path);
       if ('error' in found) return failed(found.error);
@@ -478,7 +531,7 @@ export function researchTools(options: ToolOptions): TurnTool[] {
         entry: { path: entryFound.file.path, line: entryLine },
       });
       return {
-        text: `Logged, at ${found.file.path}:${line}. Another reviewer checks it against the code before it is reported. Log another problem if there is one, or call finish.`,
+        text: `Logged, at ${found.file.path}:${line}. Another reviewer checks it against the code before it is reported. Log another problem if there is one, or ${isChat ? 'answer' : 'call finish'}.`,
       };
     },
   };
@@ -489,21 +542,7 @@ export function researchTools(options: ToolOptions): TurnTool[] {
     description: `Write one section of the report: ${REPORT_SECTIONS.join(', ')}. Cite the lines of code that show what it says, each copied exactly. Writing a section again replaces it.`,
     schema: WriteReportInput,
     run({ section, text, cites = [] }) {
-      const kept: Citation[] = [];
-      const missing: string[] = [];
-      for (const cite of cites.slice(0, MAX_CITES)) {
-        const found = find(cite.path);
-        const lines = 'file' in found ? textOf(found.file) : null;
-        const line = lines && findQuote(lines, cite.quote, 1);
-        if ('error' in found || !lines || line === null) {
-          missing.push(cite.path);
-          continue;
-        }
-        const code = (lines[line - 1] ?? '').trim().slice(0, MAX_SHOWN_LINE);
-        if (!kept.some((other) => other.path === found.file.path && other.line === line)) {
-          kept.push({ path: found.file.path, line, code });
-        }
-      }
+      const { kept, missing } = checkCites(cites);
       state.sections.set(section, { text: text.trim(), cites: kept });
       const left = REPORT_SECTIONS.filter((name) => !state.sections.has(name));
       return {
@@ -515,6 +554,74 @@ export function researchTools(options: ToolOptions): TurnTool[] {
           left.length > 0
             ? `Sections still to write: ${left.join(', ')}.`
             : 'Every section is written. Call finish.',
+        ]
+          .filter(Boolean)
+          .join(' '),
+      };
+    },
+  };
+
+  /** The cites whose line Linie finds, and the paths of those it does not. */
+  function checkCites(
+    cites: readonly { path: string; quote: string; in?: 'project' | 'attached' | undefined }[],
+  ) {
+    const kept: InvestigationCitation[] = [];
+    const missing: string[] = [];
+    for (const cite of cites.slice(0, MAX_CITES)) {
+      const shelf = shelfOf(cite.in);
+      const found = find(cite.path, shelf);
+      const lines = 'file' in found ? textOf(found.file, shelf) : null;
+      const line = lines && findQuote(lines, cite.quote, 1);
+      if ('error' in found || !lines || line === null) {
+        missing.push(cite.path);
+        continue;
+      }
+      const code = (lines[line - 1] ?? '').trim().slice(0, MAX_SHOWN_LINE);
+      const attachedLine = shelf.name === 'attached';
+      const isKnown = kept.some(
+        (other) =>
+          other.path === found.file.path && other.line === line && other.attached === attachedLine,
+      );
+      if (!isKnown) kept.push({ path: found.file.path, line, code, attached: attachedLine });
+    }
+    return { kept, missing };
+  }
+
+  const RemediationInput = z.object({
+    section: z.enum(REMEDIATION_SECTIONS).describe(REMEDIATION_EXPLAINED),
+    text: z
+      .string()
+      .min(1)
+      .max(4_000)
+      .describe('Plain sentences, without headings. Name files by their path.'),
+    cites: z
+      .array(
+        z.object({
+          path: PathInput,
+          quote: z.string().min(1).max(500).describe('One line of that file, copied exactly.'),
+          ...(attachedShelf ? { in: InInput } : {}),
+        }),
+      )
+      .max(MAX_CITES)
+      .optional()
+      .describe('Lines of code, or of attached files, that show what the section says.'),
+  });
+  const writeRemediation: Definition<typeof RemediationInput> = {
+    name: 'write_report',
+    description: `Write one section of a remediation report, when the person asks for a report: ${REMEDIATION_SECTIONS.join(', ')}. Cite the lines that show what it says, each copied exactly. Writing a section again replaces it.`,
+    schema: RemediationInput,
+    run({ section, text, cites = [] }) {
+      const { kept, missing } = checkCites(
+        cites as { path: string; quote: string; in?: 'project' | 'attached' }[],
+      );
+      state.sections.set(section, { text: text.trim(), cites: kept });
+      return {
+        text: [
+          `The section ${section} is written, with ${kept.length} cited lines.`,
+          missing.length > 0
+            ? `These cites were left out, as their line is not in the file: ${missing.join(', ')}. Write the section again to fix them, or go on.`
+            : '',
+          'Write the next section, or answer once the report is done.',
         ]
           .filter(Boolean)
           .join(' '),
@@ -563,15 +670,20 @@ export function researchTools(options: ToolOptions): TurnTool[] {
       ? { search_reference: searchReference, read_reference: readReference }
       : {}),
   };
+  const ending =
+    kind === 'investigate'
+      ? [...(offered.includes('note') ? [note] : []), logIssue, finishInvestigation]
+      : kind === 'report'
+        ? [writeReport, finishReport]
+        : [note, logIssue, writeRemediation];
   const chosen: Definition<z.ZodType>[] = [
     ...Object.entries(reading).flatMap(([name, tool]) =>
       offered.includes(name as OptionalTool) && tool ? [tool] : [],
     ),
-    ...(kind === 'investigate'
-      ? [...(offered.includes('note') ? [note] : []), logIssue, finishInvestigation]
-      : [writeReport, finishReport]),
+    ...ending,
   ] as Definition<z.ZodType>[];
-  return chosen.map((definition) => asTool(definition, state, maxCalls));
+  const hurry = isChat ? ' Answer now.' : ' Call finish now.';
+  return chosen.map((definition) => asTool(definition, state, maxCalls, hurry));
 }
 
 /** Checks what the model sent, counts the call and says how many are left. */
@@ -579,6 +691,8 @@ function asTool<Schema extends z.ZodType>(
   definition: Definition<Schema>,
   state: TurnState,
   maxCalls: number,
+  /** What to do when few calls are left. */
+  hurryText: string,
 ): TurnTool {
   const { name, description, schema, core } = definition;
   return {
@@ -597,12 +711,16 @@ function asTool<Schema extends z.ZodType>(
             `The arguments do not fit: ${describeIssues(parsed.error)}. ${firstSentence(description)}`,
           );
       if (result.endTurn) return result;
-      const hurry = left <= 2 ? ' Call finish now.' : '';
+      const hurry = left <= 2 ? hurryText : '';
       return { ...result, text: `${result.text}\n\n(${left} tool calls left.${hurry})` };
     },
   };
 }
 
+const InInput = z
+  .enum(['project', 'attached'])
+  .optional()
+  .describe('Look in the project (the default), or in the files the person attached.');
 const ListFilesInput = z.object({
   folder: z.string().max(500).optional().describe('Only files in this folder, such as "src/api".'),
   pattern: z
@@ -677,6 +795,8 @@ const LogIssueInput = z.object({
 });
 const SECTIONS_EXPLAINED =
   'summary: what a reader must know, in a few sentences. architecture: the parts and how they connect. trust-boundaries: where data from outside enters, where it goes and what checks it. findings: what was confirmed, and how the problems connect across files. next-steps: what a person should look at, and what could not be settled.';
+const REMEDIATION_EXPLAINED =
+  'summary: what happened and what to do, in a few sentences. what-happened: what the attached files and the code show, in order. root-cause: the code that allowed it, and why. impact: what an attacker could reach. remediation: the changes to make, file by file. verification: how to check that the fix works. open-questions: what could not be settled.';
 const WriteReportInput = z.object({
   section: z.enum(REPORT_SECTIONS).describe(SECTIONS_EXPLAINED),
   text: z

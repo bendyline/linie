@@ -1,6 +1,7 @@
 import type {
   AiActivity,
   AiModel,
+  Attachment,
   CatalogArticle,
   CatalogHit,
   CatalogId,
@@ -14,6 +15,10 @@ import type {
   FileDetails,
   FileSummary,
   HostEvent,
+  Investigation,
+  InvestigationReportFormat,
+  InvestigationStart,
+  InvestigationSummary,
   NetworkRequest,
   ReferenceState,
   ReferenceUpdate,
@@ -61,6 +66,24 @@ export interface EngineMethods {
   findReferenceUpdate(): Promise<ReferenceUpdate | null>;
   updateReference(): Promise<void>;
   setOnBattery(onBattery: boolean): void;
+  listInvestigations(corpusId: string): InvestigationSummary[];
+  getInvestigation(investigationId: string): Investigation;
+  startInvestigation(corpusId: string, about: InvestigationStart | null): Investigation;
+  renameInvestigation(investigationId: string, title: string): void;
+  removeInvestigation(investigationId: string): void;
+  /** Paths the user chose or agreed to. The engine checks each again. */
+  attachFiles(investigationId: string, paths: string[]): Attachment[];
+  detachFiles(investigationId: string, attachmentIds: string[]): void;
+  /** Resolves with the turn's id once it started. */
+  askInvestigation(investigationId: string, text: string, attachmentIds: string[]): Promise<string>;
+  stopInvestigation(investigationId: string): void;
+  getInvestigationReport(investigationId: string): Promise<string>;
+  saveInvestigationReport(
+    investigationId: string,
+    format: InvestigationReportFormat,
+    path: string,
+  ): Promise<void>;
+  saveInvestigationTrace(investigationId: string, path: string): Promise<void>;
 }
 
 export type EngineMethod = keyof EngineMethods;

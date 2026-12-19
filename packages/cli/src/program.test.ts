@@ -3,10 +3,10 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSy
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AiModel } from '@bendyline/linie';
-import type { AiPort } from '@bendyline/linie-engine/ai';
+import type { AiPort, TurnRequest } from '@bendyline/linie-engine/ai';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import manifest from '../package.json' with { type: 'json' };
-import { createProgram } from './index.ts';
+import { type CliOptions, createProgram } from './index.ts';
 
 let scratch: string;
 let project: string;
@@ -24,7 +24,10 @@ async function linie(...args: string[]): Promise<string> {
   return linieWith({}, ...args);
 }
 
-async function linieWith(options: { ai?: AiPort }, ...args: string[]): Promise<string> {
+async function linieWith(
+  options: { ai?: AiPort; readLine?: NonNullable<CliOptions['readLine']> },
+  ...args: string[]
+): Promise<string> {
   let output = '';
   const program = createProgram({
     home: join(scratch, 'home'),
@@ -166,6 +169,7 @@ describe('linie init', () => {
     downloadBytes: null,
     fit: null,
     recommended: false,
+    toolTurns: true,
   };
   const BEST: AiModel = {
     id: 'test:best',
@@ -174,6 +178,7 @@ describe('linie init', () => {
     downloadBytes: 2_500_000_000,
     fit: 'fits',
     recommended: true,
+    toolTurns: true,
   };
   let models: AiModel[];
   let prepared: string[];
@@ -245,6 +250,111 @@ describe('linie init', () => {
     );
     expect(prepared).toEqual(['test:here']);
     expect(asked).toEqual([]);
+  });
+});
+
+describe('linie investigate', () => {
+  const MODEL: AiModel = {
+    id: 'test:chat',
+    name: 'Chat',
+    installed: true,
+    downloadBytes: null,
+    fit: null,
+    recommended: true,
+    toolTurns: true,
+  };
+  let turns: TurnRequest[];
+  /** What the model does in each turn, in order. */
+  let scripts: ((request: TurnRequest) => Promise<string>)[];
+  const call = async (request: TurnRequest, name: string, input: unknown) => {
+    const tool = request.tools.find((candidate) => candidate.name === name);
+    return tool?.run(input, { budgetChars: 20_000, callId: `${name}-${turns.length}` });
+  };
+  const ai: AiPort = {
+    parallel: 1,
+    listModels: async () => [MODEL],
+    prepareModel: async () => {},
+    complete: async () => ({ text: '{}', truncated: false }),
+    close: async () => {},
+    runTurn: async (request) => {
+      turns.push(request);
+      const text = (await scripts.shift()?.(request)) ?? '';
+      request.onEvent?.({ type: 'delta', text });
+      const transcript = [
+        { role: 'user' as const, content: request.task },
+        { role: 'assistant' as const, content: text },
+      ];
+      return { text, finish: 'stop', transcript };
+    },
+  };
+  const investigate = (...args: string[]) =>
+    linieWith({ ai }, 'investigate', 'project', '--model', MODEL.id, ...args);
+
+  beforeEach(async () => {
+    turns = [];
+    scripts = [];
+    writeFileSync(join(project, 'a.js'), "app.get('/export', handler);\n");
+    writeFileSync(join(scratch, 'access.log'), 'GET /export 200\n');
+    await linie('scan', project);
+  });
+
+  it('answers a question about the project and a log, and shows each tool call', async () => {
+    scripts = [
+      async (request) => {
+        await call(request, 'grep', { pattern: 'export', in: 'attached' });
+        return 'The log shows an export.\nNothing else.';
+      },
+    ];
+    const text = await investigate('What happened?', '--attach', join(scratch, 'access.log'));
+    expect(text).toMatch(
+      /^Attached access\.log \(1 line\)\n {2}· Searched in the attached files for export\nThe log shows an export\.\nNothing else\.\nGo on with: linie investigate "project" --continue [\w-]+\n$/,
+    );
+    expect(turns[0]?.context).toContain('access.log');
+  });
+
+  it('goes on with a conversation, asks line by line, and saves the report', async () => {
+    scripts = [
+      async (request) => {
+        await call(request, 'write_report', { section: 'summary', text: 'Lock the route.' });
+        return 'Written.';
+      },
+    ];
+    const first = JSON.parse(await investigate('Write a report', '--json'));
+    expect(first.turns[0]).toMatchObject({ answer: 'Written.', sections: ['summary'] });
+
+    const lines = ['Anything else?', ''];
+    scripts = [async () => 'No.'];
+    const text = await linieWith(
+      { ai, readLine: async () => lines.shift() ?? null },
+      'investigate',
+      'project',
+      '--model',
+      MODEL.id,
+      '--continue',
+      first.investigation,
+    );
+    expect(text).toContain('Ask about project. An empty line ends the conversation.\nNo.\n');
+    expect(turns[1]?.history).toEqual([
+      { role: 'user', content: 'Write a report' },
+      { role: 'assistant', content: 'Written.' },
+    ]);
+
+    const output = join(scratch, 'remediation.md');
+    await investigate('--continue', first.investigation, '--report', output);
+    expect(readFileSync(output, 'utf8')).toContain('`Lock the route.`');
+    expect(await investigate('--list')).toMatch(/2 messages {2}Write a report\n$/);
+  });
+
+  it('refuses a report of an unknown kind, and a conversation about another project', async () => {
+    await expect(investigate('--report', 'out.txt')).rejects.toThrow('Name the report with');
+    writeFileSync(join(scratch, 'other.js'), 'x');
+    await linie('corpus', 'add', scratch, '--name', 'other');
+    await linie('scan', 'other');
+    scripts = [async () => 'Hi.'];
+    const { investigation } = JSON.parse(await investigate('Hello', '--json'));
+    await expect(
+      linieWith({ ai }, 'investigate', 'other', '--continue', investigation, 'Hi'),
+    ).rejects.toThrow('That conversation is not about other');
   });
 });
 

@@ -13,6 +13,7 @@ const MODEL = {
   downloadBytes: null,
   fit: null,
   recommended: true,
+  toolTurns: true,
 };
 
 /** Reviews files by a rule of its own: a line with `BAD` is a problem. */

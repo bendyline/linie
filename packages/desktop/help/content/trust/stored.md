@@ -7,8 +7,10 @@ aliases: [data, delete, .linie]
 ---
 
 Linie keeps file names, fingerprints of their content, and short quotations from the code it reports, with secrets masked.
-Packages, websites and release files are kept in full.
+Packages, websites and release files are kept in full, as are your [conversations](../results/investigate.md) about a project
+and the files you attached to them.
 
 Everything stays in the folder `.linie` in your home folder. Other programs that run under your name can read it.
 
-**Remove** deletes what was stored about something Linie checked. To delete everything, close Linie and delete the folder.
+**Remove** deletes what was stored about something Linie checked, with its conversations. **Delete** in the Investigate
+tab deletes one conversation and the files only it had. To delete everything, close Linie and delete the folder.

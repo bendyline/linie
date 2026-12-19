@@ -4,7 +4,7 @@ import { chatRequest, readChatReply } from './chat.ts';
 import { againAfterCrash } from './crash.ts';
 import { createQueue } from './in-turn.ts';
 import type { AiPort } from './port.ts';
-import { readTurnResult, turnError, turnInput } from './turn.ts';
+import { readTurnResult, turnError, turnInput, turnOptions } from './turn.ts';
 
 type Embedding = typeof import('@bendyline/gezel-app-sdk/host');
 /**
@@ -62,6 +62,7 @@ export function createGezelPort(linieHome: string): AiPort {
         downloadBytes: model.download_bytes ?? null,
         fit: model.fit?.label ?? null,
         recommended: model.recommendation?.recommended ?? false,
+        toolTurns: model.tool_loop ? model.tool_loop.supported : null,
       }));
     },
 
@@ -94,9 +95,8 @@ export function createGezelPort(linieHome: string): AiPort {
     // Not asked again after a crash here: the tools have run by then, and only the caller can start them afresh.
     async runTurn(request) {
       const { app } = await connect();
-      const options = request.signal ? { signal: request.signal } : {};
       try {
-        return readTurnResult(await app.runTurn(turnInput(request), options));
+        return readTurnResult(await app.runTurn(turnInput(request), turnOptions(request)));
       } catch (error) {
         throw turnError(error);
       }

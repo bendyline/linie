@@ -38,6 +38,18 @@ export interface ResearchProject {
   reference: Reference | null;
 }
 
+/**
+ * Files a person attached to a conversation, such as logs. They are as hostile
+ * as the project's files. A name from a model only selects one of them.
+ */
+export interface AttachedFiles {
+  /** Each by its name, which is its path. */
+  files: readonly ResearchFile[];
+  read(name: string): string | null;
+  /** What Linie knows about one, line by line. */
+  describe(name: string): string[];
+}
+
 /** Lines as a model sees them, numbered from 1. */
 export function linesOf(text: string): string[] {
   return text.split(/\r\n|\n|\r/);

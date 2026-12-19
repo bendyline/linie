@@ -6,6 +6,7 @@ import {
   printable,
 } from '@bendyline/linie';
 import { useContext, useId, useState } from 'react';
+import { InvestigateFrom } from './investigate/investigate-from.ts';
 import { PLACE_NAMES } from './text.ts';
 import { OpenReference } from './use-reference.ts';
 
@@ -23,6 +24,7 @@ export function FindingDetail({ finding, onDecide }: FindingDetailProps) {
   const [note, setNote] = useState('');
   const noteId = useId();
   const openReference = useContext(OpenReference);
+  const investigate = useContext(InvestigateFrom);
   const by = finding.perhapsPreventedBy;
   const decide = (state: Decision['state']) => onDecide(finding.fingerprint, { state, note });
 
@@ -85,6 +87,21 @@ export function FindingDetail({ finding, onDecide }: FindingDetailProps) {
         <dt>Where</dt>
         <dd>{PLACE_NAMES[finding.place]}</dd>
       </dl>
+      {investigate && (
+        <p>
+          <button
+            type="button"
+            onClick={() =>
+              investigate(
+                { finding: finding.fingerprint },
+                'Is this finding real in this code? Show how it could be used, what it affects, and how to fix it.',
+              )
+            }
+          >
+            Investigate with AI…
+          </button>
+        </p>
+      )}
 
       {finding.triage ? (
         <>

@@ -649,6 +649,288 @@ test('reads a website only after the user agrees to the address', async () => {
   }
 });
 
+test('investigates a project with files the user attaches', async () => {
+  const access = join(scratch, 'access.log');
+  const errors = join(scratch, 'error.log');
+  await writeFile(access, '10.0.0.1 GET /admin?debug=1 200\n10.0.0.1 GET /export 200\n');
+  await writeFile(errors, 'TypeError: x is not a function\n');
+  const send = (event: object) =>
+    app.evaluate(
+      ({ BrowserWindow }, message) =>
+        BrowserWindow.getAllWindows()[0]?.webContents.send('host:event', message),
+      event,
+    );
+  const chooseModel = async (model: string | null) => {
+    await page.evaluate(
+      (id) => Reflect.get(globalThis, 'linieHost').changeSettings({ model: id }),
+      model,
+    );
+    await send({ type: 'model-done', modelId: model ?? 'none', error: null });
+  };
+  const answerQuestion = (response: number) =>
+    app.evaluate(({ dialog }, answer) => {
+      Reflect.set(globalThis, 'lastQuestion', null);
+      Object.assign(dialog, {
+        showMessageBox: async (_window: unknown, question: { message: string }) => {
+          Reflect.set(globalThis, 'lastQuestion', question.message);
+          return { response: answer };
+        },
+      });
+    }, response);
+  const lastQuestion = () => app.evaluate(() => Reflect.get(globalThis, 'lastQuestion'));
+  /** Drop files from the disk on the message box, as a person would from a file manager. */
+  const drop = async (paths: string[]) => {
+    await page.evaluate(() => {
+      const input = document.createElement('input');
+      input.type = 'file';
+      input.multiple = true;
+      input.id = 'e2e-files';
+      input.hidden = true;
+      document.body.append(input);
+    });
+    await page.setInputFiles('#e2e-files', paths);
+    await page.evaluate(() => {
+      const input = document.getElementById('e2e-files') as HTMLInputElement;
+      const carried = new DataTransfer();
+      for (const file of input.files ?? []) carried.items.add(file);
+      input.remove();
+      const form = document.querySelector('.linie-investigate form.gk-chat-composer');
+      for (const type of ['dragover', 'drop']) {
+        form?.dispatchEvent(
+          new DragEvent(type, { dataTransfer: carried, bubbles: true, cancelable: true }),
+        );
+      }
+    });
+  };
+
+  await page.getByRole('button', { name: /^project/ }).click();
+  const views = page.getByRole('navigation', { name: 'Views' });
+  await views.getByRole('button', { name: 'Investigate', exact: true }).click();
+  const tab = page.getByRole('region', { name: 'Investigate' });
+  await expect(tab.getByText('Investigating needs a model.')).toBeVisible();
+  await expect(tab.getByText('Choose a model in the AI settings first.')).toBeVisible();
+  await expect(tab.getByRole('button', { name: 'Write a remediation report' })).toBeVisible();
+
+  await chooseModel('m');
+  await expect(tab.getByText('Investigating needs a model.')).toBeHidden();
+  const waiting = tab.getByRole('list', { name: 'Attached' });
+
+  // Attaching by the dialog starts the conversation.
+  await answerDialog('showOpenDialog', access);
+  await tab.getByRole('button', { name: 'Attach files…' }).click();
+  await expect(waiting).toContainText('access.log');
+  await expect(waiting).toContainText('2 lines');
+
+  // A drop names files the page could not, so the app asks, and attaches only what the user agrees to.
+  await answerQuestion(1);
+  await drop([errors]);
+  await expect.poll(lastQuestion).toBe('Attach this file?');
+  await expect(waiting.getByRole('listitem')).toHaveCount(1);
+  await answerQuestion(0);
+  await drop([errors]);
+  await expect(waiting).toContainText('error.log');
+  await expect(waiting.getByRole('listitem')).toHaveCount(2);
+
+  // Files that the page made up have no place on the disk, so nothing is asked or attached.
+  await answerQuestion(0);
+  const made = await page.evaluate(async () => {
+    const select = document.querySelector('.linie-investigate select') as HTMLSelectElement;
+    const file = new File(['made up'], 'made.log');
+    return Reflect.get(globalThis, 'linieHost').attachDroppedFiles(select.value, [file]);
+  });
+  expect(made).toEqual([]);
+  expect(await lastQuestion()).toBeNull();
+
+  await tab.getByRole('button', { name: /^Attachments/ }).click();
+  const table = tab.getByRole('table');
+  await expect(table).toContainText('access.log');
+  await expect(table).toContainText('goes with the next message');
+  await waiting.getByRole('button', { name: 'Remove error.log' }).click();
+  await expect(waiting.getByRole('listitem')).toHaveCount(1);
+  await expect(table).not.toContainText('error.log');
+
+  // A finding leads to a new conversation about it, with the question written but not sent.
+  await views.getByRole('button', { name: 'Findings', exact: true }).click();
+  await page
+    .getByRole('article', { name: 'Selected finding' })
+    .getByRole('button', { name: 'Investigate with AI…' })
+    .click();
+  await expect(tab).toBeVisible();
+  await expect(tab.getByText(/^About the finding “/)).toBeVisible();
+  await expect(tab.getByLabel(/^Ask about this project/)).toHaveValue(/Is this finding real/);
+  await expect(waiting).toBeHidden();
+  // The first conversation is still there, with its file.
+  await tab
+    .getByRole('combobox', { name: 'Conversation' })
+    .selectOption({ label: 'New investigation' });
+  await expect(waiting).toContainText('access.log');
+  await expect(tab.getByLabel(/^Ask about this project/)).toHaveValue('');
+
+  if (process.env.LINIE_SCREENSHOTS) {
+    await page.screenshot({ path: join(process.env.LINIE_SCREENSHOTS, 'investigate.png') });
+  }
+  await chooseModel(null);
+  expect(serverHits).toEqual([]);
+});
+
+test('shows what the model thinks, its tool calls and its answer, in the order they came', async () => {
+  const send = (event: object) =>
+    app.evaluate(
+      ({ BrowserWindow }, message) =>
+        BrowserWindow.getAllWindows()[0]?.webContents.send('host:event', message),
+      event,
+    );
+  await page.evaluate(() => Reflect.get(globalThis, 'linieHost').changeSettings({ model: 'm' }));
+  await send({ type: 'model-done', modelId: 'm', error: null });
+  // No model runs here, so the test answers in the engine's place, and puts the engine back after.
+  await app.evaluate(({ ipcMain }) => {
+    const handlers = Reflect.get(ipcMain, '_invokeHandlers') as Map<string, unknown>;
+    Reflect.set(globalThis, 'engineAsks', handlers.get('investigation:ask'));
+    ipcMain.removeHandler('investigation:ask');
+    ipcMain.handle('investigation:ask', (_event, id: string) => {
+      Reflect.set(globalThis, 'asked', id);
+      return { ok: true, value: 'turn-e2e' };
+    });
+  });
+  try {
+    const tab = page.getByRole('region', { name: 'Investigate' });
+    const message = tab.getByLabel(/^Ask about this project/);
+    await message.fill('Who can export data?');
+    await message.press('Enter');
+    const asked = () => app.evaluate(() => Reflect.get(globalThis, 'asked') as string | undefined);
+    await expect.poll(asked).toBeTruthy();
+    const investigationId = (await asked()) as string;
+    const happen = (event: object) => send({ type: 'investigation', investigationId, event });
+
+    const turnId = 'turn-e2e';
+    const record = {
+      id: turnId,
+      question: 'Who can export data?',
+      attachments: [],
+      answer: '',
+      status: 'answering',
+      error: null,
+      steps: [],
+      parts: [],
+      issues: [],
+      notes: [],
+      sections: [],
+      finish: null,
+      tokens: null,
+      window: null,
+      model: 'm',
+      snapshotId: 1,
+      startedAt: Date.now(),
+      endedAt: null,
+    };
+    const grep = {
+      callId: 'c1',
+      tool: 'grep',
+      input: '{"pattern":"exportAll"}',
+      summary: 'Searched for exportAll: 2 lines',
+      state: 'done',
+      durationMs: 12,
+      resultChars: 180,
+      cut: false,
+    };
+    const read = {
+      ...grep,
+      callId: 'c2',
+      tool: 'read_lines',
+      input: '{"path":"src/routes.js"}',
+      summary: 'Read src/routes.js from line 1',
+    };
+    await happen({ type: 'turn', turn: record });
+    await happen({
+      type: 'reasoning',
+      turnId,
+      text: 'The log shows GET /export from one address.\nFind the route that serves it.',
+    });
+    const answer = tab.locator('.gk-chat-answer').last();
+    const thinking = answer.locator('.gk-chat-thinking').first();
+    await expect(thinking).toContainText('Thinking…');
+    await expect(thinking).toContainText('Find the route that serves it.');
+    if (process.env.LINIE_SCREENSHOTS) {
+      await page.screenshot({
+        path: join(process.env.LINIE_SCREENSHOTS, 'investigate-thinking.png'),
+      });
+    }
+
+    await happen({ type: 'text', turnId, text: 'Let me look at the export route.' });
+    await happen({
+      type: 'step',
+      turnId,
+      step: { ...grep, state: 'running', durationMs: null, resultChars: null },
+    });
+    await expect(answer).toContainText('Searched for exportAll');
+    await happen({ type: 'step', turnId, step: grep });
+    await happen({ type: 'step', turnId, step: read });
+    await happen({ type: 'reasoning', turnId, text: 'Nothing checks the user before exportAll.' });
+    await happen({ type: 'text', turnId, text: 'The **export** route is open to anyone.' });
+    await happen({
+      type: 'turn',
+      turn: {
+        ...record,
+        status: 'done',
+        answer: 'Let me look at the export route.The **export** route is open to anyone.',
+        steps: [grep, read],
+        parts: [
+          {
+            kind: 'reasoning',
+            text: 'The log shows GET /export from one address.\nFind the route that serves it.',
+          },
+          { kind: 'text', text: 'Let me look at the export route.' },
+          { kind: 'steps', callIds: ['c1', 'c2'] },
+          { kind: 'reasoning', text: 'Nothing checks the user before exportAll.' },
+          { kind: 'text', text: 'The **export** route is open to anyone.' },
+        ],
+        finish: 'stop',
+        endedAt: Date.now(),
+      },
+    });
+
+    await expect(answer).toHaveAttribute('aria-busy', 'false');
+    const order = await answer.evaluate((node) =>
+      [...node.children].map((child) => child.className),
+    );
+    expect(order).toEqual([
+      'gk-chat-speaker',
+      'gk-chat-thinking',
+      'gk-chat-part',
+      'gk-chat-steps',
+      'gk-chat-thinking',
+      'gk-chat-part',
+    ]);
+    // Thoughts close once the answer is done, and open on request.
+    await expect(answer.locator('.gk-chat-thinking summary').first()).toHaveText('Thoughts');
+    await expect(answer.getByText('Find the route that serves it.')).toBeHidden();
+    await answer.locator('.gk-chat-thinking summary').first().click();
+    await expect(answer.getByText(/Find the route that serves it\./)).toBeVisible();
+    // The tools it used are named, each once, without what they were given.
+    await expect(answer.locator('.gk-chat-steps > details > summary')).toHaveText(
+      'Used 2 tools: Searched, Read files',
+    );
+    // The answer says which model gave it.
+    await expect(answer.locator('.gk-chat-speaker')).toHaveText('m');
+    // Words are drawn as Markdown, in which nothing can act.
+    await expect(answer.locator('.gk-chat-part strong')).toHaveText('export');
+
+    if (process.env.LINIE_SCREENSHOTS) {
+      await answer.getByText('Used 2 tools').click();
+      await tab
+        .locator('.linie-chat-scroll')
+        .evaluate((scroller) => scroller.scrollTo(0, scroller.scrollHeight));
+      await page.screenshot({ path: join(process.env.LINIE_SCREENSHOTS, 'investigate-turn.png') });
+    }
+  } finally {
+    await app.evaluate(({ ipcMain }) => {
+      const handlers = Reflect.get(ipcMain, '_invokeHandlers') as Map<string, unknown>;
+      handlers.set('investigation:ask', Reflect.get(globalThis, 'engineAsks'));
+    });
+    await page.evaluate(() => Reflect.get(globalThis, 'linieHost').changeSettings({ model: null }));
+  }
+});
+
 test('refuses malformed calls from the page', async () => {
   const results = await page.evaluate(async () => {
     const host = Reflect.get(globalThis, 'linieHost');
@@ -659,12 +941,19 @@ test('refuses malformed calls from the page', async () => {
       () => host.removeCorpus('x', 'extra'),
       () => host.saveReport('x', 'exe'),
       () => host.decideFinding('x', 'y', { state: 'accepted', note: '', more: 1 }),
+      () => host.askInvestigation('investigation-1', '', []),
+      () => host.askInvestigation('investigation-1', 'x'.repeat(40_000), []),
+      () => host.askInvestigation('../../etc', 'Why?', []),
+      () => host.startInvestigation('x', { path: '/etc/passwd', finding: 'f' }),
+      () => host.saveInvestigationReport('investigation-1', 'exe'),
+      () => host.detachFiles('investigation-1', []),
       () => host.getResult('no-such-corpus'),
     ];
     return Promise.all(attempts.map((attempt) => attempt().catch((error) => error.message)));
   });
-  for (const message of results.slice(0, 6)) expect(message).toContain('malformed IPC call');
-  expect(results[6]).toBe('There is no corpus named "no-such-corpus"');
+  const refused = results.slice(0, -1);
+  for (const message of refused) expect(message).toContain('malformed IPC call');
+  expect(results.at(-1)).toBe('There is no corpus named "no-such-corpus"');
 });
 
 test('isolates and sandboxes the page', async () => {

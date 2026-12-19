@@ -158,6 +158,11 @@ export function LinieApp({ host, appInfo }: LinieAppProps) {
               failure={failures.get(selected.corpus.id) ?? null}
               attempt={attempt}
               hasModel={control.settings?.model !== null}
+              model={
+                settings?.model
+                  ? { id: settings.model, name: settings.modelName || modelLabel(settings.model) }
+                  : null
+              }
               onChooseModel={() => setSettingsTab('AI')}
               onRemoved={reload}
             />

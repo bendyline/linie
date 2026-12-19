@@ -7,6 +7,7 @@ export * from './file.ts';
 export * from './finding.ts';
 export * from './host.ts';
 export * from './host-requests.ts';
+export * from './investigation.ts';
 export * from './sarif.ts';
 export * from './scan.ts';
 export * from './search.ts';

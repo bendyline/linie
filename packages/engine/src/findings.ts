@@ -4,6 +4,7 @@ import {
   type CorpusSource,
   type Coverage,
   type FileFinding,
+  FileFindingSchema,
   type Finding,
   type FindingChanges,
   PACKAGE_VERDICTS,
@@ -18,6 +19,7 @@ import {
   severityRank,
 } from '@bendyline/linie';
 import type { ContentStore, SnapshotFile } from '@bendyline/linie-store';
+import { z } from 'zod';
 import { type FileReview, FileReviewSchema } from './ai/file-review.ts';
 import { isReviewable } from './ai/priority.ts';
 import type { FileAnalysis } from './analyzers/analyze-content.ts';
@@ -33,6 +35,48 @@ const BUILT_IN = 'built-in';
 export const FILE_REVIEW = 'ai-file-review';
 /** The analyzer of the findings that an assessment adds. */
 export const ASSESSMENT = 'ai-assessment';
+/** The analyzer of the findings that a model logged in a conversation, after a second look. */
+export const INVESTIGATION = 'ai-investigation';
+const INVESTIGATION_VERSION = '1';
+
+/**
+ * Where the findings of conversations about some content are kept. They are
+ * kept by the content, so they stay while it is unchanged, whichever
+ * conversation found them and whether or not it is still there.
+ */
+export function investigationKey(hash: string) {
+  return { subject: hash, analyzer: INVESTIGATION, version: INVESTIGATION_VERSION, settings: '' };
+}
+
+const InvestigationFindingsSchema = z.object({ findings: z.array(FileFindingSchema) });
+
+/** What conversations found in some content. */
+export function investigationFindings(store: ContentStore, hash: string): FileFinding[] {
+  return (
+    InvestigationFindingsSchema.safeParse(store.getResult(investigationKey(hash))).data?.findings ??
+    []
+  );
+}
+
+/** Add what a conversation found to its content. What is there already stays. */
+export function addInvestigationFindings(
+  store: ContentStore,
+  found: readonly (FileFinding & { path: string; file: string })[],
+): void {
+  const results = [...Map.groupBy(found, ({ file }) => file)].map(([hash, group]) => {
+    const kept = investigationFindings(store, hash);
+    const keyOf = ({ rule, line, evidence }: FileFinding) => JSON.stringify([rule, line, evidence]);
+    const known = new Set(kept.map(keyOf));
+    for (const { file: _file, path: _path, ...finding } of group) {
+      const parsed = FileFindingSchema.parse(finding);
+      if (known.has(keyOf(parsed))) continue;
+      known.add(keyOf(parsed));
+      kept.push(parsed);
+    }
+    return { key: investigationKey(hash), value: { findings: kept } };
+  });
+  store.putResults(results);
+}
 
 /** Where the built-in checks' result for a file is stored. */
 export function builtInKey(file: Pick<SnapshotFile, 'path' | 'hash'>) {
@@ -72,6 +116,8 @@ export function collectFindings(
     models: [],
   };
 
+  const investigated: Finding[] = [];
+
   for (const file of store.listFiles(snapshot.root)) {
     if (file.kind !== 'file') continue;
     coverage.files += 1;
@@ -80,6 +126,7 @@ export function collectFindings(
     else if (analysis.status === 'too-large') coverage.tooLarge += 1;
     else coverage[analysis.status] += 1;
     findings.push(...placeFindings(file, BUILT_IN, analysis, triage));
+    investigated.push(...placeInvestigated(store, file, triage));
 
     if (analysis?.status !== 'analyzed' || !isReviewable(fileKind(file.path))) continue;
     review.eligible += 1;
@@ -95,6 +142,7 @@ export function collectFindings(
   const assessment = latestAssessment(store, snapshot);
   if (assessment)
     findings.push(...assessmentFindings(store, assessment, snapshot, findings, triage));
+  findings.push(...notFoundIn(findings, investigated));
   const packages = isNpm(source) ? packagesIn(store, snapshot.root) : null;
   findings.push(...notedFindings(store, source, snapshot.root, triage));
   for (const item of packages ?? []) findings.push(...packageFindings(store, item, triage));
@@ -179,7 +227,29 @@ function fileFindings(
   return [
     ...placeFindings(file, BUILT_IN, checks, triage),
     ...placeFindings(file, FILE_REVIEW, review, triage),
+    ...placeInvestigated(store, file, triage),
   ];
+}
+
+function placeInvestigated(
+  store: ContentStore,
+  file: { path: string; hash: string },
+  triage: ReadonlyMap<string, Triage>,
+): Finding[] {
+  const findings = investigationFindings(store, file.hash);
+  if (findings.length === 0) return [];
+  return placeFindings(file, INVESTIGATION, { status: 'reviewed', findings }, triage);
+}
+
+/** Findings that no other check found first, at the same line and by the same rule. */
+function notFoundIn(others: readonly Finding[], findings: readonly Finding[]): Finding[] {
+  return findings.filter(
+    (finding) =>
+      !others.some(
+        ({ path, line, rule }) =>
+          path === finding.path && line === finding.line && rule === finding.rule,
+      ),
+  );
 }
 
 /** Give a file's findings their path, fingerprint and the user's decisions. */
@@ -246,20 +316,13 @@ function assessmentFindings(
   if (assessment.findings.length === 0) return [];
   const files = new Map([...store.listFiles(snapshot.root)].map(({ path, hash }) => [path, hash]));
   const current = assessment.findings.filter(({ path, file }) => files.get(path) === file);
-  return [...Map.groupBy(current, (finding) => finding.path)]
-    .flatMap(([path, group]) => {
-      const findings = group.map(({ path: _path, file: _file, ...finding }) => finding);
-      const file = { path, hash: files.get(path) as string };
-      return placeFindings(file, ASSESSMENT, { status: 'reviewed', findings }, triage);
-    })
-    .filter(
-      (finding) =>
-        // The review of the single file may have found it first.
-        !others.some(
-          ({ path, line, rule }) =>
-            path === finding.path && line === finding.line && rule === finding.rule,
-        ),
-    );
+  const placed = [...Map.groupBy(current, (finding) => finding.path)].flatMap(([path, group]) => {
+    const findings = group.map(({ path: _path, file: _file, ...finding }) => finding);
+    const file = { path, hash: files.get(path) as string };
+    return placeFindings(file, ASSESSMENT, { status: 'reviewed', findings }, triage);
+  });
+  // The review of the single file may have found it first.
+  return notFoundIn(others, placed);
 }
 
 /** What getting a release or a website showed, such as files that should not be there. */
