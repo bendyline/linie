@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import {
   type Finding,
   LinieError,
+  type ModelProgress,
   SEVERITIES,
   type ScanProfile,
   ScanProfileSchema,
@@ -10,13 +11,12 @@ import {
   type ScanResult,
   type Severity,
   bytes,
-  changeSettings,
   describeSource,
   printable,
   severityRank,
 } from '@bendyline/linie';
 import { Engine } from '@bendyline/linie-engine';
-import { type Strategy, StrategySchema } from '@bendyline/linie-engine/ai';
+import { type AiPort, type Strategy, StrategySchema } from '@bendyline/linie-engine/ai';
 import {
   REPORT_FORMATS,
   REPORT_TYPES,
@@ -47,6 +47,8 @@ const manifest = JSON.parse(readFileSync(new URL('../package.json', import.meta.
 export interface CliOptions {
   /** Linie's data directory. Defaults to `$LINIE_HOME`, then `~/.linie`. */
   home?: string;
+  /** How to reach models. Defaults to a private Gezel host. Closed after each command. */
+  ai?: AiPort;
   write?: (text: string) => void;
   /** Shows progress on one line that is replaced, or clears it with an empty text. */
   progress?: (text: string) => void;
@@ -71,7 +73,7 @@ export function createProgram(options: CliOptions = {}): Command {
     <Args extends unknown[]>(work: (engine: Engine, ...args: Args) => Output | Promise<Output>) =>
     async (...args: [...Args, unknown]) => {
       const command = args.at(-1) as Command;
-      const engine = new Engine({ home: options.home });
+      const engine = new Engine({ home: options.home, ai: options.ai });
       try {
         const output = await work(engine, ...(args.slice(0, -1) as Args));
         progress('');
@@ -95,6 +97,39 @@ export function createProgram(options: CliOptions = {}): Command {
     .configureOutput({ writeOut: write })
     // Subcommands inherit this, so it must come before them.
     .exitOverride();
+
+  command(program, 'init', 'Get this computer ready to review files with a model.')
+    .option('--model <id>', 'model to use instead of the one Gezel recommends here')
+    .option('--no-check', 'leave out the test question')
+    .addHelpText('after', INIT_HELP)
+    .action(
+      run(async (engine, flags: { model?: string; check: boolean }) => {
+        const setUp = await engine.setUpModel({
+          model: flags.model,
+          check: flags.check,
+          signal: options.signal,
+          onProgress: modelProgress(progress),
+          onCheck: ({ name }) => progress(`Asking ${printable(name)} a test question`),
+        });
+        const { model, downloaded, checkSeconds } = setUp;
+        const name = printable(model.name);
+        return {
+          json: { model: model.id, name: model.name, downloaded, checkSeconds },
+          text: [
+            ...(downloaded
+              ? [
+                  `Downloaded ${name}${model.downloadBytes ? `, ${bytes(model.downloadBytes)}` : ''}`,
+                ]
+              : []),
+            ...(checkSeconds === null
+              ? []
+              : [`It answered a test question in ${checkSeconds.toFixed(1)} s`]),
+            `Linie will review files with ${name}`,
+            'Scan with it: linie scan <folder> --profile standard',
+          ],
+        };
+      }),
+    );
 
   command(program, 'scan <name-or-folder>', 'Check everything that is new or changed.')
     .addOption(severityOption('--fail-on <severity>', 'exit with 1 for findings this serious'))
@@ -473,21 +508,14 @@ public, such as /.env. It never does that on other servers.`,
       }),
     );
 
-  command(models, 'use <id>', 'Choose a model, downloading it when needed.').action(
+  command(models, 'use <id>', 'Choose a model, downloading it and its engine when needed.').action(
     run(async (engine, id: string) => {
-      const model = (await engine.ai.listModels()).find((candidate) => candidate.id === id);
-      if (!model) throw new LinieError(`There is no model "${id}"`);
-      if (!model.installed) {
-        await engine.prepareModel(id, {
-          signal: options.signal,
-          onProgress: ({ message, percent, bytes: size }) => {
-            const share = percent === null ? '' : ` (${Math.round(percent)}%)`;
-            const amount = size ? `: ${bytes(size.done)} of ${bytes(size.total)}` : '';
-            progress(`${message}${amount}${share}`);
-          },
-        });
-      }
-      engine.settings = changeSettings(engine.settings, { model: id, modelName: model.name });
+      const { model } = await engine.setUpModel({
+        model: id,
+        check: false,
+        signal: options.signal,
+        onProgress: modelProgress(progress),
+      });
       return { json: { model: id }, text: [`Linie will review files with ${model.name}`] };
     }),
   );
@@ -496,7 +524,7 @@ public, such as /.env. It never does that on other servers.`,
     .command('mcp')
     .description('Let an AI agent read findings, over the Model Context Protocol. Read-only.')
     .action(async () => {
-      const engine = new Engine({ home: options.home });
+      const engine = new Engine({ home: options.home, ai: options.ai });
       try {
         await serveMcp(engine, process.stdin, process.stdout, manifest.version);
       } finally {
@@ -617,6 +645,18 @@ interface ScanFlags {
   strategy?: Strategy;
 }
 
+const INIT_HELP = `
+Downloads what a review needs, and nothing more: Gezel's inference engine for this
+computer, which is checked before it is used, and the model. Both go into the gezel
+folder in Linie's data directory. Gezel itself need not be installed. Run it again at
+any time: what is already here is kept.
+
+Without --model, it uses the chosen model, or else the one Gezel recommends for this
+computer. On a build server, give --model so that every run uses the same one, and
+keep the gezel folder between runs so that it downloads only once.
+
+Scans with --profile light, and npm, release, site and compare, use no model.`;
+
 const MAX_STRATEGY_BYTES = 64 * 1024;
 const STRATEGY_HELP = `
 A strategy changes how the model is questioned, to try something out. The file is JSON,
@@ -675,6 +715,14 @@ function elsewhere(result: ScanResult, everywhere = false): string[] {
   return hidden > 0
     ? [`${count(hidden, 'more finding')} in tests, third-party code or built files (--all)`]
     : [];
+}
+
+function modelProgress(progress: (text: string) => void) {
+  return ({ message, percent, bytes: size }: ModelProgress) => {
+    const share = percent === null ? '' : ` (${Math.round(percent)}%)`;
+    const amount = size ? `: ${bytes(size.done)} of ${bytes(size.total)}` : '';
+    progress(`${printable(message)}${amount}${share}`);
+  };
 }
 
 function progressText({ stage, done, total }: ScanProgress): string {

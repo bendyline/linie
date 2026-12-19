@@ -57,9 +57,9 @@ node packages/cli/dist/bin.js release app.zip --previous app-old.zip
 node packages/cli/dist/bin.js site example.com
 node packages/cli/dist/bin.js compare . main my-branch
 
-# Have a model on this computer read the most important files, for up to 20 minutes
-node packages/cli/dist/bin.js models list
-node packages/cli/dist/bin.js models use <id>
+# Have a model on this computer read the most important files, for up to 20 minutes.
+# init downloads Gezel's engine and the model it recommends here; models list shows others.
+node packages/cli/dist/bin.js init
 node packages/cli/dist/bin.js scan some-project --profile standard --minutes 20
 node packages/cli/dist/bin.js assess some-project
 ```

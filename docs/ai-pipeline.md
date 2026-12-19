@@ -153,3 +153,8 @@ Linie checks every quotation against the file before accepting a finding. See
 
 Only models on this computer, for every project. Cloud models may come later as an opt-in for each project, with their
 own decision record.
+
+`linie init` gets a computer ready: Gezel's inference engine for it, the model Gezel recommends there or the one given
+with `--model`, and a test question. Gezel's private host downloads both into the `gezel` folder of Linie's data
+directory and checks the engine before it runs, so Gezel itself need not be installed. Linie notes the download in its
+network log. A model becomes the chosen one only once it has answered.

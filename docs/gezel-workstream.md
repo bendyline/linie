@@ -23,6 +23,7 @@ by Linie. Only G-5, G-8, G-10, G-12 and G-13 have been started.
 | G-12 | An engine pill in the app kit, and a way to ask a private host what its models do. Built and used in Linie's title bar, but not released yet: the pill needs `pnpm link:gezel app-kit`, and says something only with `app-sdk` and `inference` linked too. Without those it disappears once the host has started. | A review can keep a computer busy for hours, and the window should say with what | — |
 | G-13 | A `seed` for turns, as chat completions have. Built in the Gezel checkout (`app-turn.ts` and the `/v1/turns` route), not released yet. The release that Linie pins refuses a turn with a `seed`, so `turnInput` in `packages/engine/src/ai/turn.ts` leaves it out until then. | Repeatable runs of the arms with tools. Until then they rely on temperature 0. | A Gezel release |
 | G-14 | Turns on cloud models, with the same rule that the app supplies every tool | Comparing local models with a cloud model in the arms with tools | — |
+| G-15 | Let a private host say whether a model can run without preparing it, as its weights may be here without the engine or the MLX runtime. Recommend among the models already here too. | `linie init` cannot check a computer without downloading, and `linie models list` calls a model ready when only its weights are here. Gezel recommends only models still to download, so a build server that loses Linie's settings would download a second model unless it gives `--model`. | — |
 
 ## Where the code is today
 

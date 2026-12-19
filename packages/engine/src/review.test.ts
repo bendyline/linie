@@ -19,10 +19,13 @@ const MODEL = {
 class FakeAi implements AiPort {
   parallel = 1;
   readonly paths: string[] = [];
+  readonly prepared: string[] = [];
   answer: (path: string) => string | null = () => null;
 
   listModels = async () => [MODEL, { ...MODEL, id: 'test:missing', installed: false }];
-  prepareModel = async () => {};
+  prepareModel = async (id: string) => {
+    this.prepared.push(id);
+  };
   close = async () => {};
   complete = async ({ prompt }: AiRequest) => {
     if (prompt.includes('Task: check a claim')) {
@@ -264,6 +267,36 @@ describe('choosing a model', () => {
     await expect(engine.scan('app', deep)).rejects.toThrow('Choose a model first');
     await expect(scan({ model: 'nope' })).rejects.toThrow('no model "nope"');
     await expect(scan({ model: 'test:missing' })).rejects.toThrow('Download the model first');
+  });
+
+  it('gets the recommended model ready, and chooses it once it answers', async () => {
+    const setUp = await engine.setUpModel();
+    expect(setUp).toMatchObject({ model: MODEL, downloaded: false });
+    expect(setUp.checkSeconds).toBeGreaterThanOrEqual(0);
+    // Prepared although it is here, as its engine may not be.
+    expect(ai.prepared).toEqual([MODEL.id]);
+    expect(engine.settings).toMatchObject({ model: MODEL.id, modelName: MODEL.name });
+  });
+
+  it('keeps the chosen model when it gets ready again', async () => {
+    engine.settings = { ...engine.settings, model: 'test:missing' };
+    expect(await engine.setUpModel({ check: false })).toEqual({
+      model: expect.objectContaining({ id: 'test:missing' }),
+      downloaded: true,
+      checkSeconds: null,
+    });
+    expect(ai.paths).toEqual([]);
+  });
+
+  it('chooses no model that gives no answer', async () => {
+    ai.complete = async () => ({ text: '', truncated: false });
+    await expect(engine.setUpModel()).rejects.toThrow('Test is here, but gave no answer');
+    expect(engine.settings.model).toBeNull();
+  });
+
+  it('refuses a model that is not there', async () => {
+    await expect(engine.setUpModel({ model: 'nope' })).rejects.toThrow('no model "nope"');
+    expect(ai.prepared).toEqual([]);
   });
 
   it('remembers the choice', async () => {

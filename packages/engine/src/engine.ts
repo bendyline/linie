@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import {
+  type AiModel,
   type Assessment,
   type Corpus,
   type CorpusSource,
@@ -21,6 +22,7 @@ import {
   type Severity,
   type Snapshot,
   type Triage,
+  changeSettings,
   describeSource,
 } from '@bendyline/linie';
 import {
@@ -50,6 +52,19 @@ import { proofInstructions } from './site/ownership.ts';
 
 /** Files a standard scan has a model read. Enough for the hotspots of most projects. */
 const STANDARD_REVIEW_FILES = 40;
+
+/** Answered at once by any model that runs, so it tests the engine and nothing else. */
+const CHECK_QUESTION: Omit<AiRequest, 'model' | 'signal'> = {
+  system: 'Answer in JSON.',
+  prompt: 'Say that you can answer.',
+  schema: {
+    type: 'object',
+    properties: { ready: { type: 'boolean' } },
+    required: ['ready'],
+    additionalProperties: false,
+  },
+  maxTokens: 64,
+};
 
 export interface EngineOptions {
   /** Linie's data directory. Defaults to `$LINIE_HOME`, then `~/.linie`. */
@@ -85,6 +100,23 @@ export interface AiUsage {
   answerTokens: number;
   /** Time spent on answers. Several at once each count. */
   seconds: number;
+}
+
+export interface SetUpModelOptions extends PrepareOptions {
+  /** Defaults to the chosen model, then the one Gezel recommends for this computer. */
+  model?: string | undefined;
+  /** Ask the model a short question, to prove that it runs here. Defaults to true. */
+  check?: boolean | undefined;
+  /** The test question starts. The first one can take a while. */
+  onCheck?: ((model: AiModel) => void) | undefined;
+}
+
+export interface ModelSetUp {
+  model: AiModel;
+  /** Its weights were not on this computer before. */
+  downloaded: boolean;
+  /** How long the test question took, or null when none was asked. */
+  checkSeconds: number | null;
 }
 
 export interface AddFolderOptions {
@@ -323,6 +355,28 @@ export class Engine {
     });
   }
 
+  /**
+   * Make this computer ready to review with a model: Gezel's engine for it, the
+   * model, and a test question. What is already here is kept, so it is cheap to
+   * run again. The model becomes the chosen one only once all of that worked.
+   */
+  async setUpModel(options: SetUpModelOptions = {}): Promise<ModelSetUp> {
+    const { signal, onProgress, check = true } = options;
+    const model = chooseModel(await this.ai.listModels(), options.model ?? this.settings.model);
+    // Even with the weights here, the engine that runs them may not be.
+    await this.prepareModel(model.id, { signal, onProgress });
+    let checkSeconds: number | null = null;
+    if (check) {
+      options.onCheck?.(model);
+      const started = performance.now();
+      const reply = await this.#ask({ ...CHECK_QUESTION, model: model.id, signal });
+      if (!reply.text.trim()) throw new LinieError(`${model.name} is here, but gave no answer`);
+      checkSeconds = (performance.now() - started) / 1000;
+    }
+    this.settings = changeSettings(this.settings, { model: model.id, modelName: model.name });
+    return { model, downloaded: !model.installed, checkSeconds };
+  }
+
   /** Files the chosen model has not read yet. Ones it could not answer for do not count. */
   filesToReview(nameOrId: string): number {
     const { model } = this.settings;
@@ -339,12 +393,12 @@ export class Engine {
     }
     const model = options.model ?? this.settings.model;
     if (!model) {
-      throw new LinieError('Choose a model first. List them with: linie models');
+      throw new LinieError('Choose a model first. Get one ready with: linie init');
     }
     const known = (await this.ai.listModels()).find(({ id }) => id === model);
     if (!known) throw new LinieError(`There is no model "${model}"`);
     if (!known.installed) {
-      throw new LinieError(`Download the model first: linie models download ${model}`);
+      throw new LinieError(`Download the model first: linie init --model ${model}`);
     }
     // After an update, Gezel may first need a newer engine for a model that is here.
     await this.prepareModel(model, { signal: options.signal });
@@ -517,6 +571,23 @@ export class Engine {
         : `"${corpus.name}" has no snapshot ${id}`,
     );
   }
+}
+
+/**
+ * The model asked for, or else the one Gezel recommends here. Gezel recommends
+ * only among models still to download, so nothing is guessed from what is here.
+ */
+function chooseModel(models: readonly AiModel[], wanted: string | null | undefined): AiModel {
+  if (wanted) {
+    const model = models.find(({ id }) => id === wanted);
+    if (model) return model;
+    throw new LinieError(`There is no model "${wanted}". See them with: linie models list --all`);
+  }
+  const recommended = models.find((model) => model.recommended);
+  if (recommended) return recommended;
+  throw new LinieError(
+    'Gezel recommends no model for this computer. See them with: linie models list --all',
+  );
 }
 
 function isSameSource(a: CorpusSource, b: CorpusSource): boolean {

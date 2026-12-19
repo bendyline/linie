@@ -4,6 +4,8 @@ export {
   Engine,
   type EngineOptions,
   type EngineScanOptions,
+  type ModelSetUp,
+  type SetUpModelOptions,
   type SnapshotDiff,
   readAddress,
 } from './engine.ts';

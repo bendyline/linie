@@ -2,6 +2,8 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { AiModel } from '@bendyline/linie';
+import type { AiPort } from '@bendyline/linie-engine/ai';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import manifest from '../package.json' with { type: 'json' };
 import { createProgram } from './index.ts';
@@ -19,9 +21,14 @@ beforeEach(() => {
 afterEach(() => rmSync(scratch, { recursive: true, force: true }));
 
 async function linie(...args: string[]): Promise<string> {
+  return linieWith({}, ...args);
+}
+
+async function linieWith(options: { ai?: AiPort }, ...args: string[]): Promise<string> {
   let output = '';
   const program = createProgram({
     home: join(scratch, 'home'),
+    ...options,
     write: (text) => {
       output += text;
     },
@@ -148,6 +155,96 @@ describe('linie', () => {
   it('refuses a snapshot number that is not a number', async () => {
     await linie('corpus', 'add', project);
     await expect(linie('diff', 'project', 'latest')).rejects.toThrow('not a snapshot number');
+  });
+});
+
+describe('linie init', () => {
+  const HERE: AiModel = {
+    id: 'test:here',
+    name: 'Here',
+    installed: true,
+    downloadBytes: null,
+    fit: null,
+    recommended: false,
+  };
+  const BEST: AiModel = {
+    id: 'test:best',
+    name: 'Best',
+    installed: false,
+    downloadBytes: 2_500_000_000,
+    fit: 'fits',
+    recommended: true,
+  };
+  let models: AiModel[];
+  let prepared: string[];
+  let asked: string[];
+
+  /** Like Gezel, it recommends only a model that is still to download. */
+  const ai: AiPort = {
+    parallel: 1,
+    listModels: async () => models,
+    prepareModel: async (id) => {
+      prepared.push(id);
+      models = models.map((model) =>
+        model.id === id ? { ...model, installed: true, recommended: false } : model,
+      );
+    },
+    complete: async ({ model }) => {
+      asked.push(model);
+      return { text: '{"ready": true}', truncated: false };
+    },
+    close: async () => {},
+  };
+  const init = (...args: string[]) => linieWith({ ai }, 'init', ...args);
+
+  beforeEach(() => {
+    models = [HERE, BEST];
+    prepared = [];
+    asked = [];
+  });
+
+  it('downloads the model Gezel recommends, tests it and chooses it', async () => {
+    const text = await init();
+    expect(text).toMatch(
+      /^Downloaded Best, 2\.5 GB\nIt answered a test question in \d+\.\d s\nLinie will review files with Best\n/,
+    );
+    expect(prepared).toEqual(['test:best']);
+    expect(asked).toEqual(['test:best']);
+  });
+
+  it('keeps the chosen model when run again', async () => {
+    await init();
+    const again = JSON.parse(await init('--json'));
+    expect(again).toMatchObject({ model: 'test:best', downloaded: false });
+    expect(prepared).toEqual(['test:best', 'test:best']);
+  });
+
+  it('takes a model by its id, and can leave out the test question', async () => {
+    expect(JSON.parse(await init('--model', 'test:here', '--no-check', '--json'))).toEqual({
+      model: 'test:here',
+      name: 'Here',
+      downloaded: false,
+      checkSeconds: null,
+    });
+    expect(asked).toEqual([]);
+  });
+
+  it('says when Gezel recommends nothing for this computer', async () => {
+    models = [HERE];
+    await expect(init()).rejects.toThrow('Gezel recommends no model for this computer');
+  });
+
+  it('is what a scan without a model points to', async () => {
+    const scan = linieWith({ ai }, 'scan', project, '--profile', 'standard');
+    await expect(scan).rejects.toThrow('Get one ready with: linie init');
+  });
+
+  it('shares its work with models use, which also gets a missing engine', async () => {
+    expect(await linieWith({ ai }, 'models', 'use', 'test:here')).toBe(
+      'Linie will review files with Here\n',
+    );
+    expect(prepared).toEqual(['test:here']);
+    expect(asked).toEqual([]);
   });
 });
 
