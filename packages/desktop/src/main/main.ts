@@ -19,7 +19,8 @@ import { serveRenderer } from './renderer-protocol.ts';
 
 const RENDERER_ROOT = join(import.meta.dirname, '..', 'renderer');
 const PRELOAD = join(import.meta.dirname, '..', 'preload', 'preload.cjs');
-// Windows picks the best size from an .ico. A Mac takes the icon of the app bundle instead.
+// Windows picks the best size from an .ico. A Mac takes the icon of the app bundle instead, which
+// has to be made from icon-mac.png.
 const ICON = join(
   import.meta.dirname,
   '..',

@@ -8,6 +8,8 @@
 }
 
 /*
+ * The look is described in docs/style-guide.md.
+ *
  * Stone and water. Red and amber only ever mean a problem, so nothing else may be a warm color,
  * and nothing is green, because Linie never says that something is safe.
  */
@@ -26,10 +28,14 @@
   --linie-wall: light-dark(#1d4e60, #5f9aad);
   --linie-gap: light-dark(#6f7b7f, #80919a);
   --linie-failed: light-dark(#a8321f, #ff9c87);
-  --linie-radius: 3px;
+  /* Linie is built from blocks, and blocks have square corners. */
+  --linie-radius: 0;
   --linie-font: "Hanken Grotesk", system-ui, sans-serif;
   /* The editor's own menus and buttons. */
   --squisq-ux-font: var(--linie-font);
+  /* The parts from Gezel's app kit. */
+  --gk-radius: var(--linie-radius);
+  --gk-radius-sm: var(--linie-radius);
 }
 
 * {
@@ -156,7 +162,6 @@ pre {
   --gk-text-muted: var(--linie-quiet);
   --gk-surface: var(--linie-page);
   --gk-border: var(--linie-line);
-  --gk-radius: var(--linie-radius);
   --gk-accent: var(--linie-accent);
   justify-self: end;
 }
@@ -311,7 +316,6 @@ pre {
 .linie-catalog {
   --gk-text-muted: var(--linie-quiet);
   --gk-border: var(--linie-line);
-  --gk-radius: var(--linie-radius);
   --gk-danger: var(--linie-failed);
   --gk-accent: var(--linie-accent);
   --gk-surface-hover: var(--linie-panel);
@@ -530,7 +534,6 @@ pre {
   padding: 0.4rem 0.9rem;
   border: 0;
   border-bottom: 3px solid transparent;
-  border-radius: 0;
   background: none;
   color: var(--linie-quiet);
   font-weight: 500;
@@ -750,7 +753,6 @@ ul.linie-pane,
 .linie-count {
   min-width: 1.3rem;
   padding: 0 0.3rem;
-  border-radius: 999px;
   background: var(--linie-line);
   font-size: 0.75rem;
   line-height: 1.3rem;
@@ -769,6 +771,12 @@ ul.linie-pane,
   border: 1px solid var(--linie-line);
   border-radius: var(--linie-radius);
   overflow: hidden;
+}
+
+/* Monaco's search box brings its own round corners. */
+.linie-code .find-widget,
+.linie-code .find-widget * {
+  border-radius: var(--linie-radius) !important;
 }
 
 .linie-mark-low {

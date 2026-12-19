@@ -70,6 +70,8 @@ Reading git state is fine.
   why it is needed, above all one that wants to run an install script.
 - **Relative imports end in `.ts` or `.tsx`.** Node 24 runs the source directly, worker threads included, and `tsc`
   rewrites the extension when it builds.
+- **The UI is blocky.** No rounded corners, above all on buttons and text boxes. The [style guide](docs/style-guide.md)
+  has the rest.
 - **Tests sit beside the code** as `name.test.ts`. Desktop window tests are in `packages/desktop/e2e`.
 - **Commit messages follow [Conventional Commits](https://www.conventionalcommits.org)**; CI checks them.
 - **Record decisions** that are hard to reverse in [`docs/decisions`](docs/decisions/README.md).
@@ -77,6 +79,6 @@ Reading git state is fine.
 ## Design documents
 
 [Roadmap](docs/roadmap.md) · [Architecture](docs/architecture.md) · [Security model](docs/security-model.md) ·
-[Content store](docs/content-store.md) · [Scan pipeline](docs/scan-pipeline.md) ·
+[Style guide](docs/style-guide.md) · [Content store](docs/content-store.md) · [Scan pipeline](docs/scan-pipeline.md) ·
 [AI pipeline](docs/ai-pipeline.md) · [npm](docs/npm.md) · [Releases](docs/releases.md) ·
 [Websites](docs/websites.md) · [Security reference](docs/security-reference.md) · [Liniebench](docs/liniebench.md) · [Gezel workstream](docs/gezel-workstream.md)
