@@ -92,7 +92,7 @@ test('checks a folder, from adding it to saving a report', async () => {
   await expect(adding).toBeHidden();
 
   await expect(page.getByRole('heading', { name: 'project' })).toBeVisible();
-  await expect(page.getByText('Checked 2 of 2 files')).toBeVisible();
+  await expect(page.getByText('2 files, last checked')).toBeVisible();
   const detail = page.getByRole('article', { name: 'Selected finding' });
   await expect(detail).toContainText('Decodes text and runs it as code');
   await expect(detail).toContainText(hostile);
@@ -350,6 +350,15 @@ test('has help that can be read, followed and searched', async () => {
   await expect(title).toHaveText('What Linie does');
   await expect(chosen).toContainText('What Linie does');
   await picture('welcome');
+  // It starts where the search field does, and its list scrolls at the edge of the column.
+  const search = page.getByRole('combobox', { name: 'Search everything' });
+  const heading = help.getByRole('heading', { name: 'Help', exact: true });
+  expect((await heading.boundingBox())?.x).toBe((await search.boundingBox())?.x);
+  const gap = await list.evaluate((column) => {
+    const scroller = column.querySelector('.gk-viewer-scroll') as Element;
+    return column.getBoundingClientRect().right - scroller.getBoundingClientRect().right;
+  });
+  expect(gap).toBeLessThanOrEqual(1);
 
   await article.getByRole('link', { name: 'What Linie can access' }).click();
   await expect(title).toHaveText('What Linie can access');
@@ -434,9 +443,14 @@ test('shows every file with what is known about it', async () => {
   await writeFile(join(project, 'data.bin'), Buffer.from([1, 0, 2]));
   await page.getByRole('button', { name: /^project/ }).click();
   await page.getByRole('button', { name: 'Check now' }).click();
-  await expect(page.getByText('Checked 4 of 5 files')).toBeVisible();
+  await expect(page.getByText('5 files, last checked')).toBeVisible();
+  const stages = page.getByRole('list', { name: 'How far the files are' });
+  await expect(stages.getByRole('listitem')).toHaveText(['4 checked', '1 not text, only recorded']);
 
   await page.getByRole('button', { name: 'Files', exact: true }).click();
+  // The wall belongs to the findings. What goes on is said on every tab.
+  await expect(stages).toBeHidden();
+  await expect(page.getByText('5 files, last checked')).toBeVisible();
   const tree = page.getByRole('tree', { name: 'Files' });
   const row = (name: string) => tree.getByRole('treeitem').filter({ hasText: name });
   await expect(tree.getByRole('treeitem')).toHaveCount(5);
@@ -469,6 +483,10 @@ test('shows every file with what is known about it', async () => {
 
   const about = page.getByRole('region', { name: 'About this file' });
   await expect(about).toContainText('No model has read this file.');
+  // Its scroll bar is at the edge of the window.
+  expect(
+    await about.evaluate((pane) => innerWidth - pane.getBoundingClientRect().right),
+  ).toBeLessThan(1);
   await expect(about).toContainText('200');
   await expect(about).toContainText('process');
   // Picking a finding scrolls to its line and points at it.
@@ -524,7 +542,7 @@ test('looks inside a release file', async () => {
   await page.getByRole('button', { name: 'Add…' }).click();
   await page.getByRole('button', { name: 'Choose file…' }).click();
   await expect(page.getByRole('heading', { name: 'release.gz' })).toBeVisible();
-  await expect(page.getByText('Checked 1 of 1 file')).toBeVisible();
+  await expect(page.getByText('1 file, last checked')).toBeVisible();
 });
 
 test('goes home, and finds things from the title bar', async () => {
@@ -569,7 +587,10 @@ test('goes home, and finds things from the title bar', async () => {
   await expect(hits).toBeHidden();
   await search.fill('project');
   await hits.getByRole('option').first().click();
-  await expect(page.getByRole('heading', { name: 'project', exact: true })).toBeVisible();
+  const heading = page.getByRole('heading', { name: 'project', exact: true });
+  await expect(heading).toBeVisible();
+  // The search field starts where the page does.
+  expect((await search.boundingBox())?.x).toBe((await heading.boundingBox())?.x);
 });
 
 test('reads a website only after the user agrees to the address', async () => {
@@ -620,7 +641,7 @@ test('reads a website only after the user agrees to the address', async () => {
     await answerQuestion(0);
     await page.getByRole('button', { name: 'Read site…' }).click();
     await expect(page.getByRole('heading', { name: host })).toBeVisible();
-    await expect(page.getByText('Checked 2 of 2 files')).toBeVisible();
+    await expect(page.getByText('2 files, last checked')).toBeVisible();
     expect(hits).toContain('GET /');
     expect(hits.every((hit) => hit.startsWith('GET '))).toBe(true);
   } finally {

@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { type ScanProgress, stageCounts } from '@bendyline/linie';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { type AiPort, type AiRequest, StrategySchema } from './ai/index.ts';
 import { Engine, type EngineScanOptions } from './index.ts';
@@ -97,6 +98,38 @@ describe('a scan with a model', () => {
       setAside: 0,
       models: [MODEL.id],
     });
+  });
+
+  it('tells how far every file is, and ends with what the result says', async () => {
+    write({ 'a.js': '1', 'copy.js': '1', 'b.js': 'answer badly', 'notes.md': 'x', 'c.bin': '\0' });
+    ai.answer = (path) => (path === 'b.js' ? 'nonsense' : null);
+    const seen: string[] = [];
+    const onProgress = ({ stage, files }: ScanProgress) => {
+      const some = Object.entries(files ?? {}).filter(([, count]) => count > 0);
+      const text = `${stage}: ${some.map(([name, count]) => `${count} ${name}`).join(', ')}`;
+      if (text !== seen.at(-1)) seen.push(text);
+    };
+    await scan({ onProgress });
+    expect(seen.filter((text) => !text.startsWith('checking'))).toEqual([
+      'reading: ',
+      'reviewing: 4 analyzed, 1 binary',
+      // Files with the same content are read once, and one without an answer was not read.
+      'reviewing: 2 reviewed, 2 analyzed, 1 binary',
+      'rechecking: 2 reviewed, 2 analyzed, 1 binary',
+    ]);
+    expect(seen).toContain('checking: 5 pending');
+    const expected = { reviewed: 2, analyzed: 2, pending: 0, binary: 1, 'too-large': 0, failed: 0 };
+    expect(stageCounts(engine.result('app'))).toEqual(expected);
+
+    // Files that were read before are so from the start, and a changed one starts over.
+    seen.length = 0;
+    write({ 'a.js': '2' });
+    await engine.scan('app', { onProgress });
+    expect(seen.slice(1)).toEqual([
+      'checking: 1 reviewed, 2 analyzed, 1 pending, 1 binary',
+      'checking: 1 reviewed, 3 analyzed, 1 binary',
+    ]);
+    expect(stageCounts(engine.result('app'))).toMatchObject({ reviewed: 1, analyzed: 3 });
   });
 
   it('counts what it asked, and takes another strategy for a new question', async () => {

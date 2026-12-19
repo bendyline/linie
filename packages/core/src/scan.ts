@@ -34,6 +34,46 @@ export interface ScanProgress {
   done: number;
   /** Not known while reading files or a website. */
   total: number | null;
+  /** How far all files are by now. Missing before Linie knows which files there are. */
+  files?: StageCounts | undefined;
+}
+
+/**
+ * How far Linie got with a file, the deepest look first. Every file is at exactly one stage. The
+ * last three are where it ends for files that Linie cannot look into.
+ */
+export const FILE_STAGES = [
+  /** The built-in checks and a model read it. */
+  'reviewed',
+  /** Only the built-in checks read it. */
+  'analyzed',
+  'pending',
+  /** Not text, so the text checks do not apply. */
+  'binary',
+  'too-large',
+  'failed',
+] as const;
+export type FileStage = (typeof FILE_STAGES)[number];
+export type StageCounts = Record<FileStage, number>;
+
+export function noStages(): StageCounts {
+  return { reviewed: 0, analyzed: 0, pending: 0, binary: 0, 'too-large': 0, failed: 0 };
+}
+
+/** The same numbers as `coverage` and `review`, with every file counted once. */
+export function stageCounts({
+  coverage,
+  review,
+}: Pick<ScanResult, 'coverage' | 'review'>): StageCounts {
+  const reviewed = review?.reviewed ?? 0;
+  return {
+    reviewed,
+    analyzed: coverage.analyzed - reviewed,
+    pending: coverage.pending,
+    binary: coverage.binary,
+    'too-large': coverage.tooLarge,
+    failed: coverage.failed,
+  };
 }
 
 /** Everything known about one snapshot. Reports are made from this. */

@@ -19,6 +19,13 @@ value, and change the look there.
 - **Flat, with thin lines.** A line of one pixel separates things. Only what lies on top of the page, such as a dialog or
   the search results, has a shadow.
 
+## Layout
+
+- **One left edge.** The page and the search field in the title bar start at the same place. So does the first column of a
+  page that has its own columns, such as the help.
+- **Scroll bars sit at the edge** of the window, dialog or column that they belong to. The margin goes between the content
+  and the scroll bar, never outside it.
+
 ## Color
 
 Stone and water: warm grays, and the deep blue of a moat. Light and dark mode get equal care, so give every new color a
@@ -42,8 +49,26 @@ such as a date or a path under a name, is smaller and gray.
 
 ## Progress
 
-Work on files is a brick wall that Linie builds while it checks. It must never look better than it is: finished work rounds
-down, and a single gap or failure still gets a block. Text next to it says the same. A download has a plain bar.
+Work on files is a brick wall that Linie builds while it checks, at the top of the Findings tab. One line of text above the
+tabs says what goes on, whichever tab is open. The closer Linie has looked at a file, the more solid its block:
+
+| Block | Files |
+| --- | --- |
+| Hollow | Not checked yet |
+| Rough and pale blue | Read by the built-in checks only |
+| Smooth and strong blue, with an edge that catches the light | Also read by a model |
+| Gray | Not text, so only recorded |
+| Gray stripes | Too large to check |
+| Red edge | Could not be checked |
+
+- **The blues are one scale.** They get stronger with each phase, and texture says the same for people who cannot tell them
+  apart. A new phase goes at the strong end. Files that go no further have no blue.
+- **It never looks better than it is.** Finished work rounds down, and a single gap or failure still gets a block.
+- **Labels stand below their blocks**, with the number of files. A label without enough room moves aside, so each one
+  starts with a sample of its block.
+- **A list has a small wall** for the current step alone. A model may have to read only a few files out of thousands.
+
+A download has a plain bar.
 
 ## Name and icon
 

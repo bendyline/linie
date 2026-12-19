@@ -19,6 +19,7 @@ import { type Collected, collectPackages, comparePackages } from './npm/collect.
 import { recheckCorpus } from './recheck.ts';
 import { type ReviewOptions, reviewFiles } from './review.ts';
 import { snapshotWebsite } from './site/website.ts';
+import { Tally } from './tally.ts';
 
 export interface ScanOptions {
   /** Linie's data directory. */
@@ -62,17 +63,21 @@ export async function runScan(
       // What it is compared with. Otherwise every finding would look new.
       ...(before ? [store.getSnapshot(before)?.root ?? snapshot.root] : []),
     ];
-    await runBuiltInChecks(store, corpus, roots, scan, options);
+    const tally = new Tally(store, snapshot);
+    const onProgress = (progress: ScanProgress) =>
+      options.onProgress?.({ ...progress, files: tally.counts });
+    const job = { signal: options.signal, onProgress, tally };
+    await runBuiltInChecks(store, corpus, roots, scan, job);
     comparePackages(store, comparisons);
     if (options.review && scan.profile !== 'light') {
       const { review } = options;
       const started = Date.now();
-      await reviewFiles(store, corpus, snapshot, scan, review, options);
+      await reviewFiles(store, corpus, snapshot, scan, review, job);
       const isOutOfTime =
         Date.now() - started >= (review.minutes ?? Number.POSITIVE_INFINITY) * 60_000;
       const { recheck } = review.strategy ?? DEFAULT_STRATEGY;
       if (recheck === 'on' && !isOutOfTime) {
-        const { signal, onProgress } = options;
+        const { signal } = options;
         await recheckCorpus(store, corpus, snapshot, { ...review, signal, onProgress });
       }
     }
@@ -114,7 +119,7 @@ async function runBuiltInChecks(
   corpus: Corpus,
   roots: readonly string[],
   scan: Scan,
-  options: ScanOptions,
+  options: Pick<ScanOptions, 'signal' | 'onProgress'> & { tally: Tally },
 ): Promise<void> {
   const { jobs, known } = planBuiltInChecks(store, roots);
   const total = jobs.length;
@@ -151,6 +156,7 @@ async function runBuiltInChecks(
       });
       options.signal?.throwIfAborted();
       unsaved.push({ key, value });
+      options.tally.checked(key, value);
       report();
       if (unsaved.length >= RESULT_BATCH) save();
     });

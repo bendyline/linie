@@ -25,11 +25,16 @@
   /* The app colors the window buttons to match. See main.ts in the desktop package. */
   --linie-bar: light-dark(#1d4e60, #183a47);
   --linie-on-bar: #f3efe4;
-  --linie-wall: light-dark(#1d4e60, #5f9aad);
+  --linie-stone: light-dark(#1d4e60, #8fc1d1);
+  --linie-stone-rough: light-dark(#6694a4, #44778a);
+  --linie-stone-aside: light-dark(#b3afa3, #50595d);
   --linie-gap: light-dark(#6f7b7f, #80919a);
   --linie-failed: light-dark(#a8321f, #ff9c87);
   /* Linie is built from blocks, and blocks have square corners. */
   --linie-radius: 0;
+  --linie-sidebar: 16rem;
+  /* Around the page. The search field in the title bar starts where the page does. */
+  --linie-margin: 1.25rem;
   --linie-font: "Hanken Grotesk", system-ui, sans-serif;
   /* The editor's own menus and buttons. */
   --squisq-ux-font: var(--linie-font);
@@ -97,7 +102,7 @@ pre {
 
 .linie-app {
   display: grid;
-  grid-template: 40px minmax(0, 1fr) / 16rem minmax(0, 1fr);
+  grid-template: 40px minmax(0, 1fr) / var(--linie-sidebar) minmax(0, 1fr);
   height: 100vh;
 }
 
@@ -112,14 +117,24 @@ pre {
   z-index: 100;
   grid-column: 1 / -1;
   display: grid;
-  grid-template-columns: 1fr minmax(0, 34rem) 1fr;
+  /* The first one ends a gap before the page starts, whatever the system puts to its left. */
+  grid-template-columns:
+    calc(var(--linie-sidebar) - var(--free-left) - 1rem)
+    minmax(0, 34rem) minmax(max-content, 1fr);
   gap: 1rem;
   align-items: center;
   padding: 0 calc(100vw - var(--free-left) - var(--free-width) + 0.75rem) 0
-    calc(var(--free-left) + 1.25rem);
+    calc(var(--free-left) + var(--linie-margin));
   background: var(--linie-bar);
   color: var(--linie-on-bar);
   -webkit-app-region: drag;
+}
+
+/* Too narrow to line up and still have room to type. */
+@media (max-width: 52rem) {
+  .linie-titlebar {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
 }
 
 .linie-titlebar button,
@@ -308,7 +323,7 @@ pre {
   display: flex;
   flex-direction: column;
   min-width: 0;
-  padding: 1.25rem 1.5rem;
+  padding: var(--linie-margin);
   overflow-y: auto;
 }
 
@@ -322,7 +337,24 @@ pre {
   --gk-surface-selected: var(--linie-chosen);
   flex: 1;
   min-height: 0;
-  margin: -1.25rem -1.5rem;
+  margin: calc(-1 * var(--linie-margin));
+}
+
+/* Its first column starts where other pages do. Each column scrolls at its own edge. */
+.linie-catalog .gk-viewer-topics {
+  padding: var(--linie-margin) 0.75rem var(--linie-margin) var(--linie-margin);
+}
+
+.linie-catalog .gk-viewer-documents {
+  padding: var(--linie-margin) 0 0 0.5rem;
+}
+
+.linie-catalog .gk-viewer-scroll {
+  padding: 0 0.5rem var(--linie-margin) 0;
+}
+
+.linie-catalog .gk-viewer-article {
+  padding-block: var(--linie-margin);
 }
 
 /* Long addresses and names of functions break rather than make the page scroll sideways. */
@@ -468,7 +500,8 @@ pre {
 
 .linie-settings [role="tabpanel"] {
   flex: 1;
-  padding-right: 0.75rem;
+  margin-right: -1.5rem;
+  padding-right: 1.5rem;
   overflow-y: auto;
 }
 
@@ -548,33 +581,98 @@ pre {
   color: var(--linie-text);
 }
 
+.linie-status {
+  display: block;
+  margin-top: 0.9rem;
+}
+
+/*
+ * Each label is at least as wide as its text, and else as wide as its blocks. So it stands below
+ * them, or close to it when there are few. One line high from the start, so that nothing moves.
+ */
+.linie-wall-labels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1rem;
+  max-width: 46rem;
+  min-height: 1.5em;
+  margin: 0.4rem 0 0;
+  padding: 0;
+  color: var(--linie-quiet);
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+  list-style: none;
+}
+
+.linie-wall-labels li {
+  flex: 0 1 0;
+  min-width: max-content;
+}
+
+.linie-wall-labels li > span {
+  display: inline-block;
+  width: 18px;
+  height: 10px;
+  margin-right: 0.4rem;
+}
+
+.linie-wall-labels strong {
+  color: var(--linie-text);
+  font-weight: 600;
+}
+
 .linie-wall {
   display: grid;
   gap: 3px;
   max-width: 46rem;
-  margin: 0.9rem 0 0.35rem;
+  margin: 0.4rem 0 0;
 }
 
 .linie-wall > span {
   display: flex;
   gap: 3px;
-  height: 11px;
+  height: 14px;
 }
 
 /* A block is as wide as two halves and the joint between them. */
 .linie-wall > span > span {
   flex: 2 1 3px;
+  transition: background-color 0.4s;
 }
 
 .linie-wall > span + span > :is(:first-child, :last-child) {
   flex: 1 1 0;
 }
 
-.linie-wall-laid {
-  background: var(--linie-wall);
+/*
+ * The deeper Linie looked, the more solid the block: a hole, rough stone, and smooth stone with an
+ * edge that catches the light. One blue that gets stronger, so that the order shows without a key.
+ */
+.linie-wall-pending {
+  box-shadow: inset 0 0 0 1px var(--linie-gap);
 }
 
-.linie-wall-gap {
+.linie-wall-analyzed {
+  background: var(--linie-stone-rough)
+    repeating-linear-gradient(
+      135deg,
+      transparent 0 3px,
+      color-mix(in srgb, var(--linie-page) 38%, transparent) 3px 4px
+    );
+}
+
+.linie-wall-reviewed {
+  background: var(--linie-stone);
+  box-shadow: inset 0 2px rgb(255 255 255 / 28%), inset 0 -2px rgb(0 0 0 / 28%);
+}
+
+/* Not on the way to anything, so without a color. */
+.linie-wall-binary {
+  background: var(--linie-stone-aside);
+}
+
+.linie-wall-too-large {
+  background: repeating-linear-gradient(45deg, var(--linie-stone-aside) 0 2px, transparent 2px 5px);
   box-shadow: inset 0 0 0 1px var(--linie-gap);
 }
 
@@ -584,8 +682,24 @@ pre {
 
 /* The block that is being laid fills up, and pulses to show that work goes on. */
 .linie-wall-next {
-  background: linear-gradient(var(--linie-wall), var(--linie-wall)) no-repeat;
+  position: relative;
+}
+
+.linie-wall-next::after {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: var(--fill);
+  background: var(--linie-stone);
   animation: linie-pulse 1.2s ease-in-out infinite alternate;
+  content: "";
+}
+
+.linie-wall-to-analyzed::after {
+  background: var(--linie-stone-rough);
+}
+
+.linie-wall-to-binary::after {
+  background: var(--linie-stone-aside);
 }
 
 .linie-wall-set {
@@ -594,12 +708,18 @@ pre {
 
 @keyframes linie-set {
   from {
-    background: color-mix(in srgb, var(--linie-wall), white 60%);
+    filter: brightness(1.6);
   }
 }
 
-.linie-wall-counting > span > span {
-  animation: linie-pulse 0.8s ease-in-out infinite alternate;
+.linie-wall-waiting > span > span {
+  animation: linie-wave 0.8s ease-in-out infinite alternate;
+}
+
+@keyframes linie-wave {
+  from {
+    opacity: 0.55;
+  }
 }
 
 /* In the list it lies on the lower edge of its row, so that nothing moves when work starts. */
@@ -612,6 +732,15 @@ pre {
 .linie-wall-small > span {
   gap: 1px;
   height: 4px;
+}
+
+/* Too low for a texture. */
+.linie-wall-small .linie-wall-analyzed {
+  background: var(--linie-stone-rough);
+}
+
+.linie-wall-small .linie-wall-reviewed {
+  box-shadow: none;
 }
 
 .linie-quiet,
@@ -818,8 +947,10 @@ ul.linie-pane,
   z-index: 2;
 }
 
+/* Goes to the edges of the window, so that its scroll bar does. The margin is inside. */
 .linie-facts {
-  padding: 0 0.5rem 1rem 0.25rem;
+  margin: 0 calc(-1 * var(--linie-margin)) calc(-1 * var(--linie-margin)) 0;
+  padding: 0 var(--linie-margin) var(--linie-margin) 0.25rem;
 }
 
 .linie-facts h3 {

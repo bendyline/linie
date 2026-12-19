@@ -6,7 +6,7 @@ import {
   printable,
 } from '@bendyline/linie';
 import { amount, progressText } from './text.ts';
-import { Wall, wallFor } from './wall.tsx';
+import { StepWall } from './wall.tsx';
 
 export interface SidebarProps {
   corpora: readonly CorpusSummary[];
@@ -30,7 +30,6 @@ export function Sidebar(props: SidebarProps) {
         {props.corpora.map((summary) => {
           const { corpus } = summary;
           const running = props.progress.get(corpus.id);
-          const wall = running && wallFor(running, null);
           return (
             <li key={corpus.id}>
               <button
@@ -40,7 +39,7 @@ export function Sidebar(props: SidebarProps) {
               >
                 <strong>{printable(corpus.name)}</strong>
                 <small>{running ? progressText(running) : standing(summary)}</small>
-                {wall && <Wall {...wall} small />}
+                {running && <StepWall progress={running} />}
               </button>
             </li>
           );

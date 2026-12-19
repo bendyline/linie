@@ -16,10 +16,19 @@ A file opens as plain text. Nothing in it can run, and there are no links to cli
 
 ## The wall
 
-The wall fills up while Linie works, from left to right. When it is done:
+The wall at the top of Findings stands for all files, and gets more solid the closer Linie has looked at them:
 
-- a full block stands for files that were dealt with,
-- a hollow block means that some files were not checked,
-- a red block means that checking some files failed.
+- a hollow block: not checked yet,
+- a rough, pale block: read by the built-in checks,
+- a smooth, strong block: also read by an AI model.
 
-The line below the wall has the numbers. Files that are not text are only recorded, because there is nothing in them to read.
+Files that Linie cannot look into are at the right end:
+
+- a gray block: not text, so there is nothing to read and the file is only recorded,
+- a striped block: too large to check,
+- a block with a red edge: checking failed, and Linie tries again next time.
+
+The labels below the wall have the numbers. A review with AI reads only files in which code can do harm, so some blocks stay
+rough even when it is done. A few files out of thousands can be too few for a block of their own.
+
+While Linie works, the small wall in the list on the left shows how far the current step is.

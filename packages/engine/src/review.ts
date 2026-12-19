@@ -9,6 +9,7 @@ import { type FileAnalysis, decode } from './analyzers/analyze-content.ts';
 import { fileKind, placeOf } from './analyzers/file-kind.ts';
 import { contentOf, contentRequest } from './content.ts';
 import { FILE_REVIEW, builtInKey } from './findings.ts';
+import type { Tally } from './tally.ts';
 
 export interface ReviewOptions {
   ai: AiPort;
@@ -42,6 +43,7 @@ export async function reviewFiles(
   options: {
     signal?: AbortSignal | undefined;
     onProgress?: ((progress: ScanProgress) => void) | undefined;
+    tally: Tally;
   },
 ): Promise<void> {
   const { jobs, total } = planReviews(store, snapshot, review);
@@ -79,6 +81,7 @@ export async function reviewFiles(
       value = { status: 'failed', reason: (error as Error).message };
     }
     store.putResults([{ key: job.key, value }]);
+    options.tally.reviewed(job.key, value);
     done += 1;
     report();
   };
