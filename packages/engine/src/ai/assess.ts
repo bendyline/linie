@@ -194,6 +194,7 @@ export function assessmentVersion(strategy: Strategy, reference: Reference | nul
       SYSTEM,
       TASKS,
       DEFAULT_STRATEGY.project.materialChars,
+      DEFAULT_STRATEGY.thinking,
       CONCERN_VERSION_PARTS,
       [OverviewSchema, DataFlowsSchema, AccessSchema, ThreatsSchema, InvestigationSchema].map(
         (schema) => z.toJSONSchema(schema),

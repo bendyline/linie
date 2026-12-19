@@ -104,7 +104,8 @@ describe('running a case', () => {
     });
     expect(outcome.calls[0]).toMatchObject({ promptTokens: 500, completionTokens: 50 });
     // The same question as in the product, plus a seed.
-    expect(asked[0]).toMatchObject({ temperature: 0, seed: 7, reasoning_effort: 'none' });
+    expect(asked[0]).toMatchObject({ temperature: 0, seed: 7 });
+    expect(asked[0]).not.toHaveProperty('reasoning_effort');
   });
 
   it('blames the model for an answer nobody can use', async () => {

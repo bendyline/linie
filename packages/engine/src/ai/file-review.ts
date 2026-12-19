@@ -138,6 +138,7 @@ export function fileReviewVersion(
       ANSWER_JSON_SCHEMA,
       CONCERN_VERSION_PARTS,
       DEFAULT_STRATEGY.review.partChars,
+      DEFAULT_STRATEGY.thinking,
       OVERLAP_LINES,
       MAX_WINDOWS,
       ...(strategy.review.notes === 'contracts' ? [CONTRACTS_JSON_SCHEMA] : []),

@@ -73,10 +73,11 @@ const ProjectSchema = z.strictObject({
 /** Every part has a default, so a strategy needs to name only what it changes. */
 export const StrategySchema = z.strictObject({
   /**
-   * When a model that can think before it answers may do so. Slow. `second-look` is only for
-   * judging claims, and `model-default` for every question.
+   * When a model that can think before it answers may do so, as much as Gezel's catalog has it do.
+   * `second-look` is only for judging claims. `off` is several times as fast, but then some models
+   * answer at once that nothing is wrong: Qwen 3.8 27B missed half of some plain flaws that way.
    */
-  thinking: z.enum(['off', 'second-look', 'model-default']).default('off'),
+  thinking: z.enum(['off', 'second-look', 'model-default']).default('model-default'),
   /**
    * Whether a question says what each field of its answer is for. Engines hold a model to the
    * shape of an answer and do not show it, so with `named` a local model sees only the names.

@@ -111,7 +111,7 @@ version, so two strategies never mix. An arm is a named strategy to compare, lis
 | `contracts` | Notes what each file relies on others to have checked, and what it passes on unchecked |
 | `assumptions` | Both, and checks what each file relies on against the files that call it |
 | `only-assumptions` | The same, without describing the project first |
-| `thinking` | Lets a model think before it answers |
+| `no-thinking` | Has a model answer at once, also when it could think first |
 | `thinking-judge` | Lets it think only when it checks a claim |
 | `tools` | Looks into each threat with [Linie's tools](ai-pipeline.md#tools-for-models), and has the model write a report |
 | `tools-directly` | The same, with threats listed without describing the project first |

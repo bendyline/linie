@@ -184,8 +184,9 @@ Models on this computer, unless the user chooses one elsewhere for every project
 in to it. Such a model answers questions, and gets no turns with tools. Known secrets are hidden from it, and it never
 replaces a local model that failed, nor the other way round.
 
-Linie asks such a model to think as little as it can, as it does with local ones. The limit for the length of an answer does not
-reach a command line.
+Every model may think before it answers, as much as Gezel's catalog has it do, or as the command line does by itself. That takes
+several times as long. Asked to answer at once, Qwen 3.8 27B said of half of some plainly flawed files that nothing was wrong
+([Liniebench](liniebench.md#results)). The limit for the length of an answer does not reach a command line.
 
 `linie init` gets a computer ready: Gezel's inference engine for it, the model Gezel recommends there or the one given
 with `--model`, and a test question. Gezel's private host downloads both into the `gezel` folder of Linie's data

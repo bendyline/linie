@@ -3,6 +3,7 @@ import { assessmentVersion } from './assess.ts';
 import { chatRequest, readChatReply } from './chat.ts';
 import { fileReviewVersion, reviewFile } from './file-review.ts';
 import type { AiPort, AiRequest } from './port.ts';
+import { recheckVersion } from './recheck.ts';
 import { DEFAULT_STRATEGY, type StrategyChanges, StrategySchema, versionOf } from './strategy.ts';
 
 const strategy = (changes: StrategyChanges) => StrategySchema.parse(changes);
@@ -83,6 +84,13 @@ describe('a strategy', () => {
     expect(versionOf(['question'], { size: 1, extra: 'yes' }, { size: 1, extra: 'no' })).not.toBe(
       before,
     );
+  });
+
+  it('does not take answers from before models could think for new ones', () => {
+    // Settings count in a version only when they differ from the default, so these were the same once.
+    expect(fileReviewVersion()).not.toBe('f7215ef6acb7');
+    expect(assessmentVersion(DEFAULT_STRATEGY)).not.toBe('a635f05d9834');
+    expect(recheckVersion(DEFAULT_STRATEGY)).not.toBe('1ccf27bc5018');
   });
 
   it('can leave out the second look, and is then less sure', async () => {
@@ -195,14 +203,17 @@ describe('a strategy', () => {
 
   it('can give the second look more room', async () => {
     const ai = fake();
-    await reviewFile(ai, { ...FILE, strategy: strategy({ secondLookTokens: 3000 }) });
+    await reviewFile(ai, {
+      ...FILE,
+      strategy: strategy({ secondLookTokens: 3000, thinking: 'off' }),
+    });
     expect(ai.requests.map((request) => request.maxTokens)).toEqual([2000, 3000]);
   });
 
-  it('leaves room to think, when a model may', async () => {
+  it('lets a model think unless told otherwise, and leaves room for it', async () => {
     const [plain, thinking] = [fake(), fake()];
-    await reviewFile(plain, FILE);
-    await reviewFile(thinking, { ...FILE, strategy: strategy({ thinking: 'model-default' }) });
+    await reviewFile(plain, { ...FILE, strategy: strategy({ thinking: 'off' }) });
+    await reviewFile(thinking, FILE);
     const [before, after] = [plain.requests[0], thinking.requests[0]] as [AiRequest, AiRequest];
     expect(after.maxTokens).toBeGreaterThan(before.maxTokens);
     expect(chatRequest(before)).toMatchObject({ reasoning_effort: 'none' });
