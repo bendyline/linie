@@ -20,6 +20,12 @@ function arm(id: string, label: string, changes: StrategyChanges = {}, assess = 
 export const ARMS: readonly Arm[] = [
   arm(PRODUCT, 'What people get'),
   arm('files-only', 'File reviews, without looking at the project as a whole', {}, false),
+  arm(
+    'no-notes',
+    'As `files-only`, without a note on what another file may prevent',
+    { recheck: 'off' },
+    false,
+  ),
   arm('threats-directly', 'Threats without describing the project first', {
     project: { steps: [] },
   }),
@@ -67,15 +73,6 @@ export const ARMS: readonly Arm[] = [
   }),
   arm('bundles-and-threats', 'Files that import each other, and threats directly', {
     project: { steps: [], bundleChars: 40_000 },
-  }),
-  arm(
-    'recheck',
-    'As `files-only`, and looks at each finding again with the files around it',
-    { recheck: 'on' },
-    false,
-  ),
-  arm('recheck-and-assess', 'As `recheck`, and then looks at the project as a whole', {
-    recheck: 'on',
   }),
   arm('explained', 'Questions say what each field of the answer is for', { fields: 'explained' }),
   arm('explained-first', 'As `explained`, but not where a claim is judged', {

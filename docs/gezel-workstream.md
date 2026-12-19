@@ -4,7 +4,7 @@ Linie should leave Gezel a safer and more capable host for AI. Code that other a
 store stays here.
 
 Each item starts as a decision record in Gezel's `docs/decisions`, is then built and released in Gezel, and is then used
-by Linie. Only G-8 and G-10 have been started.
+by Linie. Only G-8, G-10 and G-12 have been started.
 
 | Id | Change | Why Linie needs it | Blocks |
 | --- | --- | --- | --- |
@@ -20,6 +20,7 @@ by Linie. Only G-8 and G-10 have been started.
 | G-9 | Keep raw website files when capturing, and separate the crawler from the connector | Website scanning. Linie now has a small crawler of its own, so nothing waits for this. | — |
 | G-10 | A viewer for `.gezk` catalogs in the app kit. Built and used by Linie's help, but not released yet: until then, Linie needs `pnpm link:gezel app-kit`. | Help and the security reference ([0008](decisions/0008-help-and-security-reference-as-catalogs.md)) | A green CI |
 | G-11 | Say in the docs that a local model never sees the JSON schema of an answer, only its field names through the grammar, where OpenAI's API shows it. Maybe offer to put it in the prompt. | Nothing directly. Linie can explain the fields itself, which is an experiment so far ([Liniebench](liniebench.md#results)). | — |
+| G-12 | An engine pill in the app kit, and a way to ask a private host what its models do. Built and used in Linie's title bar, but not released yet: the pill needs `pnpm link:gezel app-kit`, and says something only with `app-sdk` and `inference` linked too. Without those it disappears once the host has started. | A review can keep a computer busy for hours, and the window should say with what | — |
 
 ## Where the code is today
 

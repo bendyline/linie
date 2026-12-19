@@ -90,7 +90,7 @@ export const StrategySchema = z.strictObject({
    * Whether to look again at what the reviews of single files found, with the files around them. A
    * finding gets a note when the model can point at the line that may prevent it.
    */
-  recheck: z.enum(['on', 'off']).default('off'),
+  recheck: z.enum(['on', 'off']).default('on'),
   review: ReviewSchema.prefault({}),
   project: ProjectSchema.prefault({}),
 });

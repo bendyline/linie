@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { LinieError } from '@bendyline/linie';
+import { type AiActivity, LinieError } from '@bendyline/linie';
 import { chatRequest, readChatReply } from './chat.ts';
 import { againAfterCrash } from './crash.ts';
 import { createQueue } from './in-turn.ts';
@@ -13,6 +13,8 @@ type Embedding = typeof import('@bendyline/gezel-app-sdk/host');
 const WINDOW_TOKENS = 32_768;
 
 type Connection = Awaited<ReturnType<Embedding['connectDesktopEmbedding']>>;
+/** Not in the SDK that Linie pins, but in the next one. See G-12 in the Gezel workstream. */
+type TellsActivity = { activity?(): Promise<AiActivity | null> };
 
 /**
  * Models through a private Gezel host that runs inside this process. The host
@@ -82,6 +84,13 @@ export function createGezelPort(linieHome: string): AiPort {
       const options = request.signal ? { signal: request.signal } : {};
       const ask = () => app.chat(chatRequest(request), options);
       return readChatReply(await againAfterCrash(ask, request.signal));
+    },
+
+    async activity() {
+      // Only to look must not start the host, which is large.
+      const open = await connection?.catch(() => null);
+      if (!open) return { models: [], memory: null };
+      return (await (open.app as Connection['app'] & TellsActivity).activity?.()) ?? null;
     },
 
     async close() {

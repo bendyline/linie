@@ -80,6 +80,7 @@ version, so two strategies never mix. An arm is a named strategy to compare, lis
 | Arm | Differs from `product` in |
 | --- | --- |
 | `files-only` | Stops after reviewing each file |
+| `no-notes` | The same, without [a second look with the files around](ai-pipeline.md#looking-again-with-the-files-around) |
 | `threats-directly` | Lists threats without describing the project first |
 | `overview-only` | Leaves out data flows and access control |
 | `first-look` | Believes a concern without a second look |
@@ -98,8 +99,6 @@ version, so two strategies never mix. An arm is a named strategy to compare, lis
 | `reference-both` | Both |
 | `bundles` | Reviews files together with those they import, and lists no threats |
 | `bundles-and-threats` | Does both, without describing the project first |
-| `recheck` | Reviews files, then looks at each finding again with the files around it |
-| `recheck-and-assess` | The same, and then looks at the project as a whole |
 | `explained` | Says in each question what the fields of the answer are for. Engines do not show a local model the schema of an answer |
 | `explained-first` | The same, but not where a claim is judged |
 | `larger-parts` | Shows twice as much code in one question |
@@ -160,17 +159,25 @@ then. `passes`, `reference` and `reference-first` were no better than `product` 
 | `product` | 56 | 44 | | | 914 |
 | `files-only` | 67 | 50 | 5 / 1 | 0.22 | 573 |
 | `bundles` | 56 | | 4 / 3 | 1.00 | 816 |
-| `recheck` | 84 | 47 | 9 / 1 | 0.02 | 620 |
 
-On all of `test`, which nothing was tuned on, `product` gets 58 (files 73, flows 44), `files-only` 61 and `recheck` 60. All
-three leave every safe file alone.
+On all of `test`, which nothing was tuned on, `product` gets 58 (files 73, flows 44) and `files-only` 61. Both leave every safe
+file alone.
+
+**Notes that another file may prevent a finding.** They do not change the score, because the finding stays in the list. So the
+summary counts them. Wrong claims should have one, and real flaws should not. With Qwen 4, over one to three trials of each
+case:
+
+| Cases | Wrong claims with a note | Real flaws with a note |
+| --- | --- | --- |
+| `dev` | 7 of 22 | 0 of 27 |
+| `test` | 15 of 26 | 1 of 17 |
 
 What this says:
 
 - **Qwen 4 finds flaws that span files while it reads one file at a time**: all 16 in `dev`. It loses points because it makes
   the same claim when another file prevents the attack.
-- **`recheck` removes such claims, and is not proven.** It did well on `dev` and changed nothing on `test`. Of 17 findings that
-  it set aside, 16 were rightly gone. The other one was a real flaw. So it stays off.
+- **A look with the files around tells many of these claims from real flaws**: nearly half of the wrong ones get a note, and
+  hardly any real flaw. It was first built to set such findings aside. That hid a real flaw, so now it only adds the note.
 - **The ladder does not help to find flaws.** File reviews alone were at least as good, for two thirds of the questions.
 - **`bundles` helps Opus and not Qwen 4**: 98 against 56 with `files-only` on 12 projects.
 - **The second look works.** It is the one difference that chance cannot explain. Without it, a model reports the same flaw in
@@ -198,8 +205,7 @@ What this says:
 
 ## Next
 
-1. Show what may prevent a finding next to it, in place of setting the finding aside, and measure that.
-2. Run the arms that did best with a larger local model and with a small one.
-3. More cases in `test` and more real flaws. With today's numbers, only large differences can be told from chance.
-4. The Architecture and Reports families.
-5. Scores for the models that Linie offers, from the harness in Gezel ([G-8](gezel-workstream.md)).
+1. Run the arms that did best with a larger local model and with a small one.
+2. More cases in `test` and more real flaws. With today's numbers, only large differences can be told from chance.
+3. The Architecture and Reports families.
+4. Scores for the models that Linie offers, from the harness in Gezel ([G-8](gezel-workstream.md)).

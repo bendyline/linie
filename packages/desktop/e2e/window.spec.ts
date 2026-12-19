@@ -242,6 +242,93 @@ test('keeps settings, and leads to them when a model is needed', async () => {
   await expect(settings).not.toContainText('Model');
 });
 
+test('shows in the title bar what AI holds in memory', async () => {
+  const bar = page.getByRole('banner');
+  const pill = bar.getByRole('button', { name: /^AI: / });
+  const choose = async (model: string | null) => {
+    await page.evaluate(
+      (id) => Reflect.get(globalThis, 'linieHost').changeSettings({ model: id }),
+      model,
+    );
+    await page.reload();
+  };
+  // A model is too large for a test, so answer what Gezel would.
+  const answer = (activity: object) =>
+    app.evaluate(({ ipcMain }, value) => {
+      ipcMain.removeHandler('model:activity');
+      ipcMain.handle('model:activity', () => ({ ok: true, value }));
+    }, activity);
+  const nothing = { models: [], memory: null };
+
+  // Without a model there is no AI to show anything about.
+  await answer(nothing);
+  await page.reload();
+  await page.waitForTimeout(500);
+  await expect(pill).toBeHidden();
+  await choose('m');
+  await expect(pill).toHaveAccessibleName('AI: no model in memory');
+
+  const gigabyte = 1024 ** 3;
+  const model = { waiting: 0, unloadsAt: null };
+  await answer({
+    models: [
+      {
+        ...model,
+        id: 'llama-cpp:m',
+        name: 'Model M (4B)',
+        state: 'working',
+        running: 3,
+        waiting: 2,
+        slots: 4,
+        reservedBytes: 6 * gigabyte,
+      },
+      {
+        ...model,
+        id: 'llama-cpp:n',
+        name: 'Model N (1B)',
+        state: 'idle',
+        running: 0,
+        slots: 1,
+        reservedBytes: 2 * gigabyte,
+        unloadsAt: Date.now() + 4.5 * 60_000,
+      },
+    ],
+    memory: {
+      kind: 'unified',
+      aiBytes: 8 * gigabyte,
+      approximate: true,
+      otherBytes: 9 * gigabyte,
+      totalBytes: 24 * gigabyte,
+    },
+  });
+  // While nothing happens, the pill looks only every five seconds.
+  const name = 'AI: working, using about 8.0 GB of 24 GB';
+  await expect(pill).toHaveAccessibleName(name, { timeout: 15_000 });
+  await pill.click();
+  const panel = bar.getByRole('region', { name: 'AI in this app' });
+  await expect(panel).toContainText('Working on 3 requests, up to 4 at once, 2 waiting');
+  await expect(panel).toContainText('Ready, one at a time, unloads in about 4 min');
+  const { right, top } = await panel.evaluate((element) => element.getBoundingClientRect());
+  expect(right).toBeLessThanOrEqual(await page.evaluate(() => innerWidth));
+  expect(top).toBeGreaterThanOrEqual(0);
+  for (const colorScheme of process.env.LINIE_SCREENSHOTS ? (['light', 'dark'] as const) : []) {
+    await page.emulateMedia({ colorScheme });
+    await page.waitForTimeout(400);
+    const path = join(process.env.LINIE_SCREENSHOTS as string, `engine-${colorScheme}.png`);
+    await page.screenshot({ path });
+  }
+  await page.emulateMedia({ colorScheme: null });
+  await page.keyboard.press('Escape');
+  await expect(panel).toBeHidden();
+  await expect(pill).toBeFocused();
+
+  // A model that was let go can stay in memory for a while.
+  await choose(null);
+  await expect(pill).toBeVisible();
+  await answer(nothing);
+  await expect(pill).toBeHidden();
+});
+
 test('has help that can be read, followed and searched', async () => {
   const open = page.getByRole('button', { name: 'Help', exact: true });
   const help = page.getByRole('region', { name: 'Help' });

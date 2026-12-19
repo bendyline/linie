@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { Engine } from '@bendyline/linie-engine';
-import { type AiPort, StrategySchema } from '@bendyline/linie-engine/ai';
+import type { AiPort } from '@bendyline/linie-engine/ai';
 import { _electron, expect, test } from '@playwright/test';
 
 // Found by reading one file, so a model cannot see there that the other one prevents it.
@@ -51,8 +51,7 @@ test('shows the line that may prevent a finding next to it', async () => {
   await writeFile(join(project, 'shop/web.py'), `${GUARD}\n`);
   const engine = new Engine({ home, ai });
   engine.addFolder(project);
-  const strategy = StrategySchema.parse({ recheck: 'on' });
-  await engine.scan('project', { profile: 'comprehensive', model: 'test:model', strategy });
+  await engine.scan('project', { profile: 'comprehensive', model: 'test:model' });
   await engine.close();
 
   const app = await _electron.launch({

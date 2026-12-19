@@ -36,6 +36,10 @@ export class EngineClient {
     });
   }
 
+  get isRunning(): boolean {
+    return this.#process !== null;
+  }
+
   stop(): void {
     this.#process?.kill();
   }

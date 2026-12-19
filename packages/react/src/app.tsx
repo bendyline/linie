@@ -112,6 +112,7 @@ export function LinieApp({ host, appInfo }: LinieAppProps) {
       <TitleBar
         host={host}
         isHome={!selected && typeof page !== 'string'}
+        hasModel={settings?.model != null}
         onHome={() => setPage(null)}
         onOpen={open}
       />

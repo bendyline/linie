@@ -231,6 +231,7 @@ const methods: EngineMethods = {
   changeSettings: saveSettings,
   listModels,
   downloadModel,
+  getAiActivity: async () => (await engine.ai.activity?.()) ?? null,
   getNetworkLog: () => engine.downloader.history(200),
   search: (text) => engine.search(text),
   getCatalogTopics: (catalog) => catalogs.open(catalog).topics(),

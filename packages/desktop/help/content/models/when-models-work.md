@@ -13,3 +13,9 @@ Reading files with a model keeps a computer busy. So you decide in **Settings…
 - **Whenever Linie is open:** also by day, on mains power.
 
 Linie has to be open for this. When it works by itself, it takes turns between projects, and continues where it stopped.
+
+## See what it does
+
+**AI** at the top of the window shows how much memory the models hold. Select it to see which models are in memory, how
+many questions each works on at once, and when an idle one leaves memory. It is there once you have
+[chosen a model](choose-a-model.md).

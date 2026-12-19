@@ -40,6 +40,7 @@ export const HOST_CHANNELS = {
   changeSettings: 'settings:change',
   listModels: 'model:list',
   downloadModel: 'model:download',
+  getAiActivity: 'model:activity',
   getNetworkLog: 'network:log',
   search: 'search:find',
   getCatalogTopics: 'catalog:topics',
@@ -103,6 +104,34 @@ export interface ModelProgress {
   bytes: { done: number; total: number } | null;
 }
 
+/** What Linie's own models do now, and the memory they hold. */
+export interface AiActivity {
+  /** Only models in memory, or on their way there. */
+  models: {
+    id: string;
+    name?: string;
+    state: 'loading' | 'working' | 'idle';
+    /** Questions it answers now. */
+    running: number;
+    waiting: number;
+    /** Questions it can answer at once. 0 while that is not known yet. */
+    slots: number;
+    /** Set aside for it. 0 while that is not known yet. */
+    reservedBytes: number;
+    /** When it leaves memory if nothing asks for it, in milliseconds since 1970. */
+    unloadsAt: number | null;
+  }[];
+  /** Null while no model is in memory. */
+  memory: {
+    kind: 'vram' | 'ram' | 'unified';
+    aiBytes: number;
+    approximate: boolean;
+    /** Everything else in use. Null where the system does not say. */
+    otherBytes: number | null;
+    totalBytes: number;
+  } | null;
+}
+
 export type HostEvent =
   | { type: 'progress'; corpusId: string; progress: ScanProgress }
   /** A scan ended, or something about the corpus changed. Load it again. */
@@ -156,6 +185,8 @@ export interface LinieHost {
   listModels(): Promise<AiModel[]>;
   /** Download a model and review files with it from then on. Progress arrives as events. */
   downloadModel(modelId: string): Promise<void>;
+  /** Null when Linie cannot know. Asking starts nothing, so the UI may ask every few seconds. */
+  getAiActivity(): Promise<AiActivity | null>;
   /** The last network requests, oldest first. */
   getNetworkLog(): Promise<NetworkRequest[]>;
   /** Find projects, open findings and files that contain every word of the text. */

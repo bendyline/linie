@@ -1,4 +1,5 @@
 import type {
+  AiActivity,
   AiModel,
   CatalogArticle,
   CatalogHit,
@@ -49,6 +50,7 @@ export interface EngineMethods {
   changeSettings(changes: SettingsChanges): void;
   listModels(): Promise<AiModel[]>;
   downloadModel(modelId: string): Promise<void>;
+  getAiActivity(): Promise<AiActivity | null>;
   getNetworkLog(): NetworkRequest[];
   search(text: string): SearchResults;
   getCatalogTopics(catalog: CatalogId): CatalogTopic[];

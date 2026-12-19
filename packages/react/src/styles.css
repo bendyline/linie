@@ -117,6 +117,7 @@ pre {
 }
 
 .linie-titlebar button,
+.linie-titlebar .gk-engine,
 .linie-search {
   -webkit-app-region: no-drag;
 }
@@ -128,7 +129,7 @@ pre {
 }
 
 /* Wider than the logo, for the hover, and moved back by as much. */
-.linie-app .linie-titlebar button {
+.linie-app .linie-titlebar > button {
   justify-self: start;
   height: 30px;
   margin-left: -0.6rem;
@@ -137,7 +138,7 @@ pre {
   background: none;
 }
 
-.linie-app .linie-titlebar button:hover {
+.linie-app .linie-titlebar > button:hover {
   background: rgb(255 255 255 / 16%);
 }
 
@@ -147,6 +148,23 @@ pre {
 
 .linie-search {
   position: relative;
+}
+
+/* Gezel's engine pill, in Linie's colors, as tall as the search field. */
+.linie-titlebar .gk-engine {
+  --gk-text: var(--linie-text);
+  --gk-text-muted: var(--linie-quiet);
+  --gk-surface: var(--linie-page);
+  --gk-border: var(--linie-line);
+  --gk-radius: var(--linie-radius);
+  --gk-accent: var(--linie-accent);
+  justify-self: end;
+}
+
+/* Also on a touch screen, where the kit makes it taller than the bar. */
+.linie-titlebar .gk-engine-pill {
+  height: 28px;
+  min-height: 0;
 }
 
 /* The bar is dark in both modes, and so is what the system draws in the field. */

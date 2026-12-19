@@ -1,4 +1,4 @@
-import type { AiModel, ModelProgress } from '@bendyline/linie';
+import type { AiActivity, AiModel, ModelProgress } from '@bendyline/linie';
 
 /**
  * The only way the engine reaches a model. Gezel implements it; tests use a
@@ -12,6 +12,8 @@ export interface AiPort {
   /** Download a model, or finish preparing one that is already here. */
   prepareModel(id: string, options?: PrepareOptions): Promise<void>;
   complete(request: AiRequest): Promise<AiReply>;
+  /** What the models do now, or null when that is not known. Starts nothing. */
+  activity?(): Promise<AiActivity | null>;
   close(): Promise<void>;
 }
 

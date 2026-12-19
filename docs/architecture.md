@@ -41,6 +41,8 @@ The sandboxed scanners wait for Gezel's sandbox. The rest exists.
   models on this computer. It can read, but not change, models the user already has in Gezel.
 - The host runs inside the engine's process, so the CLI and the desktop app use models the same way, and the inference
   code stays out of Electron's main process.
+- The title bar shows what the models do and the memory they hold, with the app kit's engine pill. It asks every few
+  seconds, so asking starts neither the host nor an engine process that stopped.
 - The screen for choosing a model is Linie's own. Gezel's app kit expects to own the host in the main process; it is worth
   another look when Linie needs more than a model picker.
 

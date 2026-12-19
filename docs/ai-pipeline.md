@@ -60,7 +60,8 @@ HIGH  Fetches any address
   ([0004](decisions/0004-ai-cannot-clear-findings.md)).
 - The note goes when either of the two files changes, until a model has looked again.
 
-RESULT_HERE
+In [Liniebench](liniebench.md#results), with Qwen 4 35B, 22 of 48 wrong claims got a note, and 1 of 44 real flaws. Reviews of
+those projects took about a sixth longer. `{"recheck": "off"}` in a `--strategy` file leaves the step out.
 
 ## The ladder
 

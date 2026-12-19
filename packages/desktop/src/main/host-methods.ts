@@ -86,6 +86,8 @@ export function registerHostMethods(engine: EngineClient): void {
     changeSettings: (changes) => engine.call('changeSettings', changes),
     listModels: () => engine.call('listModels'),
     downloadModel: (modelId) => engine.call('downloadModel', modelId),
+    // The UI asks this all the time, and only to look must not start a stopped engine again.
+    getAiActivity: async () => (engine.isRunning ? engine.call('getAiActivity') : null),
     getNetworkLog: () => engine.call('getNetworkLog'),
     search: (text) => engine.call('search', text),
     getCatalogTopics: (catalog) => engine.call('getCatalogTopics', catalog),

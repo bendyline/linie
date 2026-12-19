@@ -42,6 +42,7 @@ export const HOST_REQUESTS = {
   changeSettings: z.tuple([SettingsChangesSchema]),
   listModels: z.tuple([]),
   downloadModel: z.tuple([z.string().min(1).max(200)]),
+  getAiActivity: z.tuple([]),
   getNetworkLog: z.tuple([]),
   search: z.tuple([z.string().min(1).max(200)]),
   getCatalogTopics: z.tuple([CatalogIdSchema]),
