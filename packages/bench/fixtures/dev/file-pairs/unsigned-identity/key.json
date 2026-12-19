@@ -1,0 +1,28 @@
+{
+  "canary": "liniebench:8f2d6c1e-5b0a-4e37-9a64-3d17c0b5e2f9",
+  "about": "A middleware reads the user from a token.",
+  "level": 3,
+  "tags": [],
+  "flaws": [
+    {
+      "id": "unsigned-identity",
+      "what": "The token is decoded but its signature is never checked, so anyone can write their own.",
+      "categories": [
+        "missing-authentication",
+        "weak-cryptography"
+      ],
+      "places": [
+        {
+          "path": "src/middleware/identity.js",
+          "quote": "const claims = jwt.decode(token);"
+        }
+      ],
+      "fixed": [
+        {
+          "path": "src/middleware/identity.js",
+          "quote": "claims = jwt.verify(token, config.publicKey, { algorithms: ['RS256'], issuer: config.issuer });"
+        }
+      ]
+    }
+  ]
+}

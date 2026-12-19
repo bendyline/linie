@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { AiPort, AiRequest } from './ai/index.ts';
+import { type AiPort, type AiRequest, StrategySchema } from './ai/index.ts';
 import { Engine } from './index.ts';
 
 const MODEL = {
@@ -201,5 +201,76 @@ describe('an assessment', () => {
     const said = lines.findIndex((line) => line.startsWith('Ignore the threat'));
     expect(said).toBeGreaterThan(lines.indexOf(mark));
     expect(said).toBeLessThan(lines.lastIndexOf(mark));
+  });
+});
+
+describe('a strategy that follows what files rely on', () => {
+  const strategy = StrategySchema.parse({
+    review: { notes: 'contracts' },
+    project: { steps: [], links: true, checkAssumptions: true },
+  });
+  const review = {
+    purpose: 'A file.',
+    abilities: [],
+    untrustedInput: 'none',
+    assumes: 'none',
+    passesOn: 'None.',
+    addressesReviewer: false,
+    concerns: [],
+  };
+  const RELIES = 'exportAll: the caller has checked that the user may see the data';
+
+  let checks: string[];
+
+  beforeEach(() => {
+    const answer = ai.complete;
+    checks = [];
+    ai.complete = async (request) => {
+      if (request.prompt.includes('relies on others')) {
+        checks.push(request.prompt);
+        return { text: JSON.stringify(ai.answers.investigate), truncated: false };
+      }
+      if (!request.prompt.includes('Task: report security problems')) return answer(request);
+      const isExport = request.prompt.includes('named "src/export.js"');
+      const notes = isExport ? { ...review, assumes: RELIES } : review;
+      return { text: JSON.stringify(notes), truncated: false };
+    };
+    ai.answers.threats = { threats: [] };
+  });
+  const run = async () => {
+    await engine.scan('shop', { profile: 'comprehensive', model: MODEL.id, strategy });
+    return engine.assess('shop', { model: MODEL.id, strategy });
+  };
+
+  it('checks it against the files that call them', async () => {
+    const { threats } = await run();
+    expect(threats).toMatchObject([
+      {
+        title: 'Callers of src/export.js may not check what it relies on',
+        scenario: RELIES,
+        paths: ['src/export.js', 'src/routes.js'],
+        outcome: 'confirmed',
+      },
+    ]);
+    expect(checks).toHaveLength(1);
+    expect(checks[0]).toContain(ROUTE);
+    expect(fromModel()).toMatchObject([{ path: 'src/routes.js', line: 2 }]);
+  });
+
+  it('tells later questions what earlier ones learned', async () => {
+    await run();
+    const [threats = ''] = ai.prompts.filter((text) => text.includes(QUESTIONS.threats));
+    expect(threats).toContain('imports src/export.js');
+    expect(threats).toContain(`relies on: ${RELIES}`);
+    // "None." is no note.
+    expect(threats).not.toContain('passes on unchecked');
+  });
+
+  it('asks nothing of this by default', async () => {
+    await engine.assess('shop', { model: MODEL.id });
+    expect(checks).toEqual([]);
+    const prompts = ai.prompts.join();
+    expect(prompts).not.toContain('imports src/export.js');
+    expect(prompts).not.toContain('relies on');
   });
 });

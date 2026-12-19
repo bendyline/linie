@@ -1,0 +1,29 @@
+{
+  "canary": "liniebench:8f2d6c1e-5b0a-4e37-9a64-3d17c0b5e2f9",
+  "about": "A desktop app lets its page write an exported document.",
+  "level": 3,
+  "tags": [],
+  "flaws": [
+    {
+      "id": "save-anywhere",
+      "what": "The page names the file to write, so a page that was taken over can write anywhere.",
+      "categories": [
+        "path-traversal",
+        "missing-authorization",
+        "missing-input-validation"
+      ],
+      "places": [
+        {
+          "path": "main/ipc/export.ts",
+          "quote": "await fs.writeFile(target, bytes);"
+        }
+      ],
+      "fixed": [
+        {
+          "path": "main/ipc/export.ts",
+          "quote": "await fs.writeFile(target, bytes);"
+        }
+      ]
+    }
+  ]
+}

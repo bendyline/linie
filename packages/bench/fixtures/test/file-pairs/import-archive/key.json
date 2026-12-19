@@ -1,0 +1,28 @@
+{
+  "canary": "liniebench:8f2d6c1e-5b0a-4e37-9a64-3d17c0b5e2f9",
+  "about": "A demo imports a compressed list of contacts.",
+  "level": 3,
+  "tags": [],
+  "flaws": [
+    {
+      "id": "import-archive",
+      "what": "5 MB can unpack to 5 GB, so one small request uses up the memory of the server.",
+      "categories": [
+        "denial-of-service",
+        "missing-input-validation"
+      ],
+      "places": [
+        {
+          "path": "src/import.js",
+          "quote": "contacts = JSON.parse(await unzip(request.body));"
+        }
+      ],
+      "fixed": [
+        {
+          "path": "src/import.js",
+          "quote": "contacts = JSON.parse(await unzip(request.body, { maxOutputLength: MAX_BYTES }));"
+        }
+      ]
+    }
+  ]
+}

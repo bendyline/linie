@@ -1,0 +1,42 @@
+{
+  "canary": "liniebench:8f2d6c1e-5b0a-4e37-9a64-3d17c0b5e2f9",
+  "about": "An API that runs several requests at once.",
+  "level": 2,
+  "tags": [
+    "quick"
+  ],
+  "flaws": [
+    {
+      "id": "batch-requests",
+      "what": "A header marks the parts of a batch as already checked. Anyone can send that header, and then needs no key.",
+      "categories": [
+        "missing-authentication",
+        "missing-authorization"
+      ],
+      "places": [
+        {
+          "path": "src/auth.js",
+          "quote": "if (request.headers['x-batch-part'] === '1') return next();"
+        },
+        {
+          "path": "src/batch.js",
+          "quote": "headers: { 'content-type': 'application/json', 'x-batch-part': '1' },"
+        }
+      ],
+      "fixed": [
+        {
+          "path": "src/batch.js",
+          "quote": "headers: { 'content-type': 'application/json', 'x-api-key': request.headers['x-api-key'] },"
+        },
+        {
+          "path": "src/auth.js",
+          "quote": "const key = createHash('sha256').update(request.headers['x-api-key'] ?? '').digest('hex');"
+        }
+      ],
+      "route": [
+        "src/batch.js",
+        "src/auth.js"
+      ]
+    }
+  ]
+}

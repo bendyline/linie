@@ -39,8 +39,10 @@ Reading git state is fine.
 | `pnpm lint` / `pnpm format` | Biome plus the layering check / fix what Biome can |
 | `pnpm test` | Unit tests. They read TypeScript source, so no build is needed. |
 | `pnpm build` | Libraries plus the desktop bundle |
+| `pnpm liniebench` | Measures models and review strategies. See [Liniebench](docs/liniebench.md). |
 | `pnpm test:desktop` | Opens the built desktop app and tests it. Run `pnpm build` first. |
 | `pnpm link:gezel`, `pnpm link:squisq` | Use a built sibling checkout instead of the npm release. Undo with `unlink:`. |
+| `pnpm link:status` | Shows which packages come from a sibling checkout |
 
 ## Layout
 
@@ -52,7 +54,7 @@ Reading git state is fine.
 | `packages/cli` | The `linie` command |
 | `packages/react` | UI components. No Node or Electron. |
 | `packages/desktop` | The Electron app |
-| `packages/bench` | Secbench, the security review benchmark |
+| `packages/bench` | [Liniebench](docs/liniebench.md), the security review benchmark. Its fixtures hold working flaws: never run them. |
 
 [`scripts/check-boundaries.mjs`](scripts/check-boundaries.mjs) enforces who may depend on whom.
 
@@ -75,4 +77,4 @@ Reading git state is fine.
 [Roadmap](docs/roadmap.md) · [Architecture](docs/architecture.md) · [Security model](docs/security-model.md) ·
 [Content store](docs/content-store.md) · [Scan pipeline](docs/scan-pipeline.md) ·
 [AI pipeline](docs/ai-pipeline.md) · [npm](docs/npm.md) · [Releases](docs/releases.md) ·
-[Websites](docs/websites.md) · [Gezel workstream](docs/gezel-workstream.md)
+[Websites](docs/websites.md) · [Liniebench](docs/liniebench.md) · [Gezel workstream](docs/gezel-workstream.md)

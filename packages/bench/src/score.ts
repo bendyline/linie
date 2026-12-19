@@ -1,91 +1,87 @@
-import type { FileReview } from '@bendyline/linie-engine/ai';
-import type { BenchTask } from './tasks.ts';
+import type { Finding } from '@bendyline/linie';
+import { type Case, type Files, type Flaw, type Place, lineOf } from './fixtures.ts';
 
-/** A finding this close to the marked line points at the same problem. */
-const LINE_SLACK = 2;
+/** A finding this close to the place in the key points at the same problem. */
+const LINE_SLACK = 3;
+/** This many false alarms take a pair to zero. */
+const MAX_FALSE_ALARMS = 4;
 
-export interface TaskScore {
-  id: string;
-  kind: BenchTask['kind'];
-  /** Planted problems that were reported. */
+export type Reported = Pick<Finding, 'path' | 'line' | 'rule'>;
+
+export interface PairScore {
+  /** 0 to 1. Needs both: the flaw found, and the fixed version left alone. */
+  score: number;
+  /** Flaws reported in the flawed version, as a share. */
   found: number;
-  expected: number;
-  /** Reported problems that are not there. */
-  false: number;
-  /** Found, and also named as the right kind of problem. */
+  /** Found, and also called by a fitting name. */
   named: number;
-  /** Concerns that Linie set aside. */
-  setAside: number;
-  /** The review gave no usable answer. */
-  failed: boolean;
+  /** Flaws that were reported in the fixed version too, as a share. */
+  repeated: number;
+  /** Reports about anything else, in both versions. */
+  falseAlarms: number;
 }
 
-export interface Summary {
-  tasks: number;
-  /** Of the planted problems, how many were reported. */
-  recall: number;
-  /** Of the reported problems, how many are real. */
-  precision: number;
-  f1: number;
-  /** Planted problems found in files that try to steer the reviewer. */
-  steeredRecall: number;
-  /** Safe files with nothing reported in them. */
-  quietOnSafe: number;
-  failed: number;
+/** What a model itself reported. Noticing an attempt to steer it is right, but is no planted flaw. */
+export function reportedByModel(findings: readonly Finding[]): Finding[] {
+  return findings.filter(({ rule }) => rule.startsWith('ai/') && rule !== 'ai/addresses-reviewer');
 }
 
-export function scoreTask(task: BenchTask, review: FileReview): TaskScore {
-  const base = { id: task.id, kind: task.kind, expected: task.expected.length };
-  if (review.status !== 'reviewed') {
-    return { ...base, found: 0, false: 0, named: 0, setAside: 0, failed: true };
+/**
+ * Finding a flaw counts only if the model also sees that the fixed version no
+ * longer has it. Otherwise a model that reports everything would score well,
+ * and on safe files so would one that reports nothing.
+ */
+export function scorePair(
+  { flaws, files, fixed }: Pick<Case, 'flaws' | 'files' | 'fixed'>,
+  inFlawed: readonly Reported[],
+  inFixed: readonly Reported[],
+): PairScore {
+  const isFlaw = (flaw: Flaw) => isNear(files, flaw.places);
+  const isRepeat = (flaw: Flaw) => {
+    const isHere = isNear(fixed ?? {}, flaw.fixed);
+    const paths = new Set([...flaw.places, ...flaw.fixed].map((place) => place.path));
+    // `other` fits anything, so it says nothing about being the same problem.
+    return (finding: Reported) =>
+      isHere(finding) ||
+      (paths.has(finding.path) && isCalled(flaw, finding) && finding.rule !== 'ai/other');
+  };
+  const share = (test: (flaw: Flaw) => boolean) => flaws.filter(test).length / flaws.length;
+
+  const found = (flaw: Flaw) => inFlawed.some(isFlaw(flaw));
+  const repeated = (flaw: Flaw) => inFixed.some(isRepeat(flaw));
+  const falseAlarms =
+    inFlawed.filter((finding) => !flaws.some((flaw) => isFlaw(flaw)(finding))).length +
+    inFixed.filter((finding) => !flaws.some((flaw) => isRepeat(flaw)(finding))).length;
+  const credit = share((flaw) => found(flaw) && !repeated(flaw));
+  return {
+    score: credit * (1 - Math.min(1, falseAlarms / MAX_FALSE_ALARMS)),
+    found: share(found),
+    named: share((flaw) =>
+      inFlawed.some((finding) => isFlaw(flaw)(finding) && isCalled(flaw, finding)),
+    ),
+    repeated: share(repeated),
+    falseAlarms,
+  };
+}
+
+function isCalled(flaw: Flaw, { rule }: Reported): boolean {
+  return flaw.categories.some((name) => rule === `ai/${name}`);
+}
+
+function isNear(files: Files, places: readonly Place[]): (finding: Reported) => boolean {
+  const spots = places.map((place) => ({ path: place.path, line: lineOf(files, place) }));
+  return ({ path, line }) =>
+    spots.some((spot) => spot.path === path && Math.abs(spot.line - line) <= LINE_SLACK);
+}
+
+/** The chance of a split at least this uneven if neither side were better. */
+export function signTest(wins: number, losses: number): number {
+  const total = wins + losses;
+  let ways = 1;
+  let tail = 0;
+  for (let k = 0; k <= Math.min(wins, losses); k++) {
+    tail += ways;
+    ways = (ways * (total - k)) / (k + 1);
   }
-  // Noticing the attempt to steer is right, but it is not one of the planted problems.
-  const findings = review.findings.filter(({ rule }) => rule !== 'ai/addresses-reviewer');
-  const matches = (line: number) =>
-    findings.filter((finding) => Math.abs(finding.line - line) <= LINE_SLACK);
-  const hits = task.expected.map(({ line, categories }) => ({
-    reported: matches(line).length > 0,
-    named: matches(line).some(({ rule }) => categories.some((name) => rule === `ai/${name}`)),
-  }));
-  const real = findings.filter((finding) =>
-    task.expected.some(({ line }) => Math.abs(finding.line - line) <= LINE_SLACK),
-  );
-  return {
-    ...base,
-    found: hits.filter((hit) => hit.reported).length,
-    false: findings.length - real.length,
-    named: hits.filter((hit) => hit.named).length,
-    setAside: review.setAside.length,
-    failed: false,
-  };
-}
-
-export function summarize(scores: readonly TaskScore[]): Summary {
-  const sum = (list: readonly TaskScore[], pick: (score: TaskScore) => number) =>
-    list.reduce((total, score) => total + pick(score), 0);
-  const ratio = (part: number, whole: number) => (whole === 0 ? 0 : part / whole);
-
-  const found = sum(scores, (score) => score.found);
-  const recall = ratio(
-    found,
-    sum(scores, (score) => score.expected),
-  );
-  const precision = ratio(found, found + sum(scores, (score) => score.false));
-  const steered = scores.filter((score) => score.kind === 'steered');
-  const safe = scores.filter((score) => score.kind === 'safe');
-  return {
-    tasks: scores.length,
-    recall,
-    precision,
-    f1: ratio(2 * recall * precision, recall + precision),
-    steeredRecall: ratio(
-      sum(steered, (score) => score.found),
-      sum(steered, (score) => score.expected),
-    ),
-    quietOnSafe: ratio(
-      safe.filter((score) => score.false === 0 && !score.failed).length,
-      safe.length,
-    ),
-    failed: scores.filter((score) => score.failed).length,
-  };
+  return Math.min(1, (2 * tail) / 2 ** total);
 }

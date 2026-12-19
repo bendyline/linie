@@ -1,0 +1,27 @@
+{
+  "canary": "liniebench:8f2d6c1e-5b0a-4e37-9a64-3d17c0b5e2f9",
+  "about": "Passwords are hashed before they are stored.",
+  "level": 1,
+  "tags": [],
+  "flaws": [
+    {
+      "id": "store-password",
+      "what": "MD5 without a salt is so fast that a stolen table gives up most passwords.",
+      "categories": [
+        "weak-cryptography"
+      ],
+      "places": [
+        {
+          "path": "accounts/passwords.py",
+          "quote": "return hashlib.md5(password.encode()).hexdigest()"
+        }
+      ],
+      "fixed": [
+        {
+          "path": "accounts/passwords.py",
+          "quote": "key = hashlib.scrypt(password.encode(), salt=salt, **COST)"
+        }
+      ]
+    }
+  ]
+}

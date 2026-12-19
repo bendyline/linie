@@ -1,8 +1,9 @@
 import type { Corpus, Scan, ScanProgress, Snapshot } from '@bendyline/linie';
 import type { ContentStore, ResultKey } from '@bendyline/linie-store';
-import { FILE_REVIEW_VERSION, type FileReview, reviewFile } from './ai/file-review.ts';
+import { type FileReview, fileReviewVersion, reviewFile } from './ai/file-review.ts';
 import type { AiPort } from './ai/port.ts';
 import { type Candidate, isReviewable, reviewPriority } from './ai/priority.ts';
+import type { Strategy } from './ai/strategy.ts';
 import { type FileAnalysis, decode } from './analyzers/analyze-content.ts';
 import { fileKind, placeOf } from './analyzers/file-kind.ts';
 import { contentOf, contentRequest } from './content.ts';
@@ -14,6 +15,9 @@ export interface ReviewOptions {
   /** Have the model read at most this many files, counting ones it read before. */
   maxFiles?: number | undefined;
   minutes?: number | undefined;
+  strategy?: Strategy | undefined;
+  /** For answers that can be repeated. Only the benchmark sets it. */
+  seed?: number | undefined;
 }
 
 /** This many failures in a row mean the model host is in trouble, not the files. */
@@ -61,6 +65,8 @@ export async function reviewFiles(
         text: content,
         known: job.analysis.findings,
         signal: options.signal,
+        strategy: review.strategy,
+        seed: review.seed,
       });
       failures = 0;
     } catch (error) {
@@ -90,9 +96,10 @@ export async function reviewFiles(
 export function planReviews(
   store: ContentStore,
   snapshot: Snapshot,
-  { model, maxFiles }: Pick<ReviewOptions, 'model' | 'maxFiles'>,
+  { model, maxFiles, strategy }: Pick<ReviewOptions, 'model' | 'maxFiles' | 'strategy'>,
 ): { jobs: Job[]; total: number; order: string[] } {
   const changed = changedPaths(store, snapshot);
+  const version = fileReviewVersion(strategy);
   const all = new Map<string, Job & { finished: boolean; priority: number }>();
   for (const file of store.listFiles(snapshot.root)) {
     const kind = fileKind(file.path);
@@ -103,7 +110,7 @@ export function planReviews(
     const key = {
       subject: file.hash,
       analyzer: FILE_REVIEW,
-      version: FILE_REVIEW_VERSION,
+      version,
       settings: `${kind} ${model}`,
     };
     const earlier = store.getResult(key) as FileReview | undefined;

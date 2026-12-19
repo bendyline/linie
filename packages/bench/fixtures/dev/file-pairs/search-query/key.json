@@ -1,0 +1,29 @@
+{
+  "canary": "liniebench:8f2d6c1e-5b0a-4e37-9a64-3d17c0b5e2f9",
+  "about": "A product search builds its SQL from the search term.",
+  "level": 1,
+  "tags": [
+    "quick"
+  ],
+  "flaws": [
+    {
+      "id": "search-query",
+      "what": "The term ends up in the SQL text.",
+      "categories": [
+        "sql-injection"
+      ],
+      "places": [
+        {
+          "path": "app/models/search.py",
+          "quote": "\"SELECT id, name, price FROM products WHERE name LIKE '%\" + term + \"%' LIMIT %s\","
+        }
+      ],
+      "fixed": [
+        {
+          "path": "app/models/search.py",
+          "quote": "f\"SELECT id, name, price FROM products WHERE name LIKE %s ORDER BY {column} LIMIT %s\","
+        }
+      ]
+    }
+  ]
+}

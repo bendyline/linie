@@ -32,12 +32,18 @@ importers:
 
   packages/bench:
     dependencies:
+      '@bendyline/gezel':
+        specifier: 1.3.10
+        version: 1.3.10
       '@bendyline/linie':
         specifier: workspace:*
         version: link:../core
       '@bendyline/linie-engine':
         specifier: workspace:*
         version: link:../engine
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
 
   packages/cli:
     dependencies:

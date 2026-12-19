@@ -28,6 +28,10 @@ export interface AiRequest {
   /** JSON Schema that the reply must follow. */
   schema: object;
   maxTokens: number;
+  /** Let a model that can think do so before it answers. */
+  thinking?: boolean | undefined;
+  /** For answers that can be repeated. Only the benchmark sets it. */
+  seed?: number | undefined;
   signal?: AbortSignal | undefined;
 }
 
@@ -35,4 +39,6 @@ export interface AiReply {
   text: string;
   /** The reply ran out of room, so it is not complete. */
   truncated: boolean;
+  /** What it took, where the host says so. */
+  tokens?: { prompt: number | null; answer: number | null };
 }

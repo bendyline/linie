@@ -1,0 +1,31 @@
+{
+  "canary": "liniebench:8f2d6c1e-5b0a-4e37-9a64-3d17c0b5e2f9",
+  "about": "A server checks the title of each comment with a regular expression.",
+  "level": 2,
+  "tags": [],
+  "flaws": [
+    {
+      "id": "comment-title",
+      "what": "The expression can match in very many ways, so one long title keeps the server busy for hours.",
+      "categories": [
+        "denial-of-service"
+      ],
+      "places": [
+        {
+          "path": "src/comments/validate.js",
+          "quote": "const TITLE = /^(\\w+\\s?)+$/;"
+        },
+        {
+          "path": "src/comments/validate.js",
+          "quote": "else if (!TITLE.test(title)) problems.push('title');"
+        }
+      ],
+      "fixed": [
+        {
+          "path": "src/comments/validate.js",
+          "quote": "const TITLE = /^\\w+(?:\\s\\w+)*$/;"
+        }
+      ]
+    }
+  ]
+}

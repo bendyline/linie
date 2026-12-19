@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { AiPort, AiRequest } from './ai/index.ts';
+import { type AiPort, type AiRequest, StrategySchema } from './ai/index.ts';
 import { Engine, type EngineScanOptions } from './index.ts';
 
 const MODEL = {
@@ -98,6 +98,19 @@ describe('a scan with a model', () => {
       setAside: 0,
       models: [MODEL.id],
     });
+  });
+
+  it('counts what it asked, and takes another strategy for a new question', async () => {
+    write({ 'api.js': '// BAD' });
+    await scan();
+    expect(engine.usage.questions).toBe(2);
+    await scan();
+    expect(engine.usage.questions).toBe(2);
+    expect(engine.result('app').findings).toMatchObject([{ confidence: 'medium' }]);
+
+    await scan({ strategy: StrategySchema.parse({ review: { secondLook: 'off' } }) });
+    expect(engine.usage.questions).toBe(3);
+    expect(engine.result('app').findings).toMatchObject([{ confidence: 'low' }]);
   });
 
   it('uses no model unless asked', async () => {

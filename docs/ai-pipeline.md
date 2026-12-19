@@ -1,6 +1,6 @@
 # AI pipeline
 
-How Linie uses models. The [benchmark](roadmap.md#the-benchmark-secbench) decides what stays.
+How Linie uses models. [Liniebench](liniebench.md) decides what stays.
 
 ## File review
 
@@ -16,8 +16,8 @@ Then every concern has to survive two tests:
    shows the problem, already prevents it, or leaves it to guesswork. To call it real, it must quote where outside data
    enters, and Linie checks that quotation too.
 
-Whatever fails is counted in the report, never hidden. The second look matters most for small models. On the benchmark's
-23 files, with Qwen 3.5 4B on 18 December 2026:
+Whatever fails is counted in the report, never hidden. The second look matters most for small models. On the 23 files of
+an earlier benchmark, with Qwen 3.5 4B on 18 December 2026:
 
 | | First look only | With the second look |
 | --- | --- | --- |

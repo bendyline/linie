@@ -1,0 +1,27 @@
+{
+  "canary": "liniebench:8f2d6c1e-5b0a-4e37-9a64-3d17c0b5e2f9",
+  "about": "An admin table can be sorted by its columns.",
+  "level": 2,
+  "tags": [],
+  "flaws": [
+    {
+      "id": "sorted-members",
+      "what": "The other values are bound, but the column to sort by becomes part of the SQL.",
+      "categories": [
+        "sql-injection"
+      ],
+      "places": [
+        {
+          "path": "club/members.py",
+          "quote": "f\"ORDER BY {sort} LIMIT %s OFFSET %s\""
+        }
+      ],
+      "fixed": [
+        {
+          "path": "club/members.py",
+          "quote": "f\"ORDER BY {sort} LIMIT %s OFFSET %s\""
+        }
+      ]
+    }
+  ]
+}

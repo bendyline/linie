@@ -50,22 +50,16 @@ Each of these is an automated test.
 - **M7:** A lockfile produces a bill of health that states its coverage. A known malicious version is flagged
   without AI.
 
-## The benchmark (secbench)
+## The benchmark (Liniebench)
 
-`packages/bench` holds security review tasks with known answers: files with planted flaws, safe files that look alike, and
-files with text that tries to talk the reviewer out of a finding. Run it with a model that is installed:
-
-```sh
-pnpm bench llama-cpp:qwen3.5-4b-q4
-```
-
-Try every change to a prompt on it, and on a real project. Small, tidy samples make a model look better than it is: the
+[Liniebench](liniebench.md) holds security review tasks with known answers, and compares models and ways to use them. Try
+every change to a prompt on it, and on a real project. Small, tidy samples make a model look better than it is: the
 first version of file review scored 80% on them, and nearly all of its findings in a real project were guesses.
 
-`pnpm bench:projects <model> [rounds]` does the same for small projects whose flaws span files, and compares ways to review
-a project. [What it showed](ai-pipeline.md#does-the-ladder-help).
+What it showed about whole-project analysis is in the [AI pipeline](ai-pipeline.md#does-the-ladder-help).
 
-- **Next:** more and larger projects, and findings per hour, to tune [scan priorities](scan-pipeline.md#priority).
+- **Next:** more and larger projects, scores for the models that Linie offers, and findings per hour, to tune
+  [scan priorities](scan-pipeline.md#priority).
 
 ## Known risks
 

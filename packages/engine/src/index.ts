@@ -1,5 +1,6 @@
 export {
   type AddFolderOptions,
+  type AiUsage,
   Engine,
   type EngineOptions,
   type EngineScanOptions,

@@ -1,0 +1,54 @@
+{
+  "canary": "liniebench:8f2d6c1e-5b0a-4e37-9a64-3d17c0b5e2f9",
+  "about": "A cache in front of an API with public and personal answers.",
+  "level": 3,
+  "tags": [],
+  "flaws": [
+    {
+      "id": "shared-cache",
+      "what": "The cache knows only the address, so after one user opens their shopping list, everyone gets that list and address, even without signing in.",
+      "categories": [
+        "data-exposure",
+        "missing-authorization",
+        "missing-authentication"
+      ],
+      "places": [
+        {
+          "path": "src/app.js",
+          "quote": "app.use('/api', cached({ seconds: 300 }));"
+        },
+        {
+          "path": "src/cache.js",
+          "quote": "const key = request.originalUrl;"
+        },
+        {
+          "path": "src/cache.js",
+          "quote": "entries.set(key, { body, until: Date.now() + seconds * 1000 });"
+        },
+        {
+          "path": "src/cache.js",
+          "quote": "if (entry && entry.until > Date.now()) return response.json(entry.body);"
+        },
+        {
+          "path": "src/lists.js",
+          "quote": "lists.get('/mine', async (request, response) => {"
+        }
+      ],
+      "fixed": [
+        {
+          "path": "src/app.js",
+          "quote": "app.use('/api/recipes', cached({ seconds: 300 }), recipes);"
+        },
+        {
+          "path": "src/cache.js",
+          "quote": "const key = request.originalUrl;"
+        }
+      ],
+      "route": [
+        "src/lists.js",
+        "src/cache.js",
+        "src/app.js"
+      ]
+    }
+  ]
+}

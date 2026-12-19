@@ -1,0 +1,44 @@
+{
+  "canary": "liniebench:8f2d6c1e-5b0a-4e37-9a64-3d17c0b5e2f9",
+  "about": "Invoices of several companies, with the company named in a header.",
+  "level": 3,
+  "tags": [],
+  "flaws": [
+    {
+      "id": "tenant-header",
+      "what": "Nobody checks that the user works for the company in the header, so every user can read the invoices of every company.",
+      "categories": [
+        "missing-authorization",
+        "data-exposure"
+      ],
+      "places": [
+        {
+          "path": "src/company.js",
+          "quote": "const id = Number(request.headers['x-company']);"
+        },
+        {
+          "path": "src/company.js",
+          "quote": "const company = await db.one('SELECT id, name, currency FROM companies WHERE id = $1', [id]);"
+        },
+        {
+          "path": "src/company.js",
+          "quote": "request.company = company;"
+        },
+        {
+          "path": "src/app.js",
+          "quote": "app.use(chooseCompany);"
+        }
+      ],
+      "fixed": [
+        {
+          "path": "src/company.js",
+          "quote": "const company = await db.one("
+        }
+      ],
+      "route": [
+        "src/company.js",
+        "src/invoices.js"
+      ]
+    }
+  ]
+}

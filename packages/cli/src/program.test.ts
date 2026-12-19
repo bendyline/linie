@@ -110,6 +110,29 @@ describe('linie', () => {
     expect(await linie('corpus', 'list')).toContain('Nothing yet');
   });
 
+  it('says what a scan took to ask, which is nothing without a model', async () => {
+    const { usage } = JSON.parse(await linie('scan', project, '--json'));
+    expect(usage).toEqual({ questions: 0, promptTokens: 0, answerTokens: 0, seconds: 0 });
+  });
+
+  it.each([
+    ['is not JSON', 'second look: off', 'Cannot read'],
+    ['names an unknown setting', '{"review": {"secondLok": "off"}}', 'is not a strategy. review'],
+    ['has a wrong value', '{"review": {"secondLook": "maybe"}}', 'review.secondLook'],
+  ])('refuses a strategy file that %s', async (_what, text, problem) => {
+    const file = join(scratch, 'strategy.json');
+    writeFileSync(file, text);
+    const mistake = linie('scan', project, '--profile', 'standard', '--strategy', file);
+    await expect(mistake).rejects.toThrow(problem);
+  });
+
+  it('reads a strategy before it asks for a model', async () => {
+    const file = join(scratch, 'strategy.json');
+    writeFileSync(file, '{"review": {"secondLook": "off"}}');
+    const scan = linie('scan', project, '--profile', 'standard', '--strategy', file);
+    await expect(scan).rejects.toThrow('Choose a model first');
+  });
+
   it('refuses a snapshot number that is not a number', async () => {
     await linie('corpus', 'add', project);
     await expect(linie('diff', 'project', 'latest')).rejects.toThrow('not a snapshot number');

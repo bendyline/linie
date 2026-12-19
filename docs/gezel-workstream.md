@@ -4,7 +4,7 @@ Linie should leave Gezel a safer and more capable host for AI. Code that other a
 store stays here.
 
 Each item starts as a decision record in Gezel's `docs/decisions`, is then built and released in Gezel, and is then used
-by Linie. Nothing here has been started.
+by Linie. Only G-10 has been started.
 
 | Id | Change | Why Linie needs it | Blocks |
 | --- | --- | --- | --- |
@@ -16,8 +16,9 @@ by Linie. Nothing here has been started.
 | G-5 | Tool turns that end in schema-checked output and summarize long conversations | Simpler, longer investigations | — |
 | G-6 | Let an app supply its own `.gezk` catalog | Optional; Linie can read catalogs directly | — |
 | G-7 | A stricter security profile for a single session or app | Using the user's own Gezel instead of a private one | — |
-| G-8 | Accept the secbench task pack in the evaluation harness | Model scores for security review | — |
+| G-8 | Run Linie's [task pack](liniebench.md) in the evaluation harness, and publish its scores in the model catalog | Model scores for security review ([0009](decisions/0009-liniebench.md)) | — |
 | G-9 | Keep raw website files when capturing, and separate the crawler from the connector | Website scanning. Linie now has a small crawler of its own, so nothing waits for this. | — |
+| G-10 | A viewer for `.gezk` catalogs in the app kit. Built, not released yet. | Help and the security reference ([0008](decisions/0008-help-and-security-reference-as-catalogs.md)) | — |
 
 ## Where the code is today
 
@@ -40,9 +41,12 @@ Paths are in the Gezel repository.
 
 - **squisq:** video links and images in raw HTML can load from the network even under the local-only policy. Reports need a
   setting for untrusted content. Line numbers, highlighted lines and callouts would also help.
-- **knowledge:** publish the computer security catalog.
+- **knowledge:** publish the computer security catalog, and a smaller edition of it for Linie to pack in.
 
 ## Developing against a local checkout
 
-Build the sibling repository, then run `pnpm link:gezel` or `pnpm link:squisq`. Undo it with the matching `unlink:` command
-before committing.
+Build the sibling repository, then run `pnpm link:gezel` or `pnpm link:squisq`. This links every package of the sibling that
+Linie declares. `pnpm link:status` shows what is linked, and the matching `unlink:` command goes back to the npm release.
+
+Only `node_modules` changes, so a link cannot be committed. While it lasts, `pnpm all` tests the sibling and not the release
+that CI uses.

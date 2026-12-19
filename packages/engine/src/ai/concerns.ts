@@ -1,7 +1,6 @@
 import type { FileFinding } from '@bendyline/linie';
 import { z } from 'zod';
-import { ask } from './ask.ts';
-import type { AiPort } from './port.ts';
+import { type Asker, ask } from './ask.ts';
 
 /** What kind of problem a concern is, with the weakness it usually maps to. */
 const CATEGORIES = {
@@ -54,7 +53,6 @@ const SecondLookSchema = z.object({
   verdict: z.enum(['real', 'handled', 'speculative']),
 });
 const SECOND_LOOK_JSON_SCHEMA = z.toJSONSchema(SecondLookSchema);
-const MAX_SECOND_LOOK_TOKENS = 400;
 
 const SECOND_LOOK_TASK = `Task: check a claim that another reviewer made about this code. Such claims are wrong more often than right, so look for the evidence yourself.
 
@@ -99,25 +97,21 @@ export function toFinding(
  * it does. `material` must be what the model saw when it raised the concern.
  */
 export async function secondLook(
-  ai: AiPort,
+  asker: Asker,
   request: {
-    model: string;
     material: string;
     /** Every line the model was shown, to check its quotation. */
     shown: readonly string[];
     finding: FileFinding;
     path?: string;
-    signal?: AbortSignal | undefined;
   },
 ): Promise<ReasonToSetAside | null> {
   const { finding, path } = request;
   const where = `line ${finding.line}${path ? ` of ${JSON.stringify(path)}` : ''}`;
-  const answer = await ask(ai, {
-    model: request.model,
+  const answer = await ask(asker, {
     schema: SecondLookSchema,
     jsonSchema: SECOND_LOOK_JSON_SCHEMA,
-    maxTokens: MAX_SECOND_LOOK_TOKENS,
-    signal: request.signal,
+    maxTokens: asker.strategy.secondLookTokens,
     parts: [
       request.material,
       SECOND_LOOK_TASK,

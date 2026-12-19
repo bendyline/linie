@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 import { LinieError } from '@bendyline/linie';
+import { chatRequest, readChatReply } from './chat.ts';
 import type { AiPort } from './port.ts';
 
 type Embedding = typeof import('@bendyline/gezel-app-sdk/host');
@@ -65,30 +66,8 @@ export function createGezelPort(linieHome: string): AiPort {
 
     async complete(request) {
       const { app } = await connect();
-      const reply = await app.chat(
-        {
-          model: request.model,
-          messages: [
-            { role: 'system', content: request.system },
-            { role: 'user', content: request.prompt },
-          ],
-          // The same question should get the same answer.
-          temperature: 0,
-          max_tokens: request.maxTokens,
-          reasoning_effort: 'none',
-          response_format: {
-            type: 'json_schema',
-            json_schema: { name: 'answer', schema: request.schema, strict: true },
-          },
-        },
-        request.signal ? { signal: request.signal } : {},
-      );
-      const choice = reply.choices[0];
-      const content = choice?.message.content;
-      return {
-        text: typeof content === 'string' ? content : '',
-        truncated: choice?.finish_reason === 'length',
-      };
+      const options = request.signal ? { signal: request.signal } : {};
+      return readChatReply(await app.chat(chatRequest(request), options));
     },
 
     async close() {

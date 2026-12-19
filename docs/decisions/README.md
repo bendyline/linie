@@ -13,3 +13,5 @@ one as superseded.
 | [0005](0005-no-executable-bit.md) | Tree hashes leave out the executable bit |
 | [0006](0006-websites-get-only.md) | Websites: GET only, and hidden files only for the owner |
 | [0007](0007-one-editor-through-squisq.md) | One editor, hosted by squisq, and inline styles for it |
+| [0008](0008-help-and-security-reference-as-catalogs.md) | Help and security reference are catalogs (proposed) |
+| [0009](0009-liniebench.md) | Liniebench: Linie owns the tasks, Gezel runs them |

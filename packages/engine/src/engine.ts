@@ -30,9 +30,9 @@ import {
   resolveLinieHome,
 } from '@bendyline/linie-store';
 
-import type { StepName } from './ai/assess.ts';
 import { createGezelPort } from './ai/gezel.ts';
-import type { AiPort, PrepareOptions } from './ai/port.ts';
+import type { AiPort, AiRequest, PrepareOptions } from './ai/port.ts';
+import type { Strategy } from './ai/strategy.ts';
 import { decode } from './analyzers/analyze-content.ts';
 import { assessCorpus } from './assessment.ts';
 import { contentOf, contentRequest } from './content.ts';
@@ -56,6 +56,8 @@ export interface EngineOptions {
   ai?: AiPort | undefined;
   /** How to reach the network. Tests give their own. */
   fetch?: typeof fetch | undefined;
+  /** Makes questions to a model repeatable. Only the benchmark sets it. */
+  seed?: number | undefined;
 }
 
 export interface EngineScanOptions extends Pick<ScanOptions, 'signal' | 'onProgress'> {
@@ -64,6 +66,17 @@ export interface EngineScanOptions extends Pick<ScanOptions, 'signal' | 'onProgr
   model?: string | undefined;
   /** Stop reviewing after this long. The next scan continues. */
   minutes?: number | undefined;
+  /** How to question the model. Only experiments and the benchmark change it. */
+  strategy?: Strategy | undefined;
+}
+
+/** What the questions to a model took, since this engine started. */
+export interface AiUsage {
+  questions: number;
+  promptTokens: number;
+  answerTokens: number;
+  /** Time spent on answers. Several at once each count. */
+  seconds: number;
 }
 
 export interface AddFolderOptions {
@@ -73,10 +86,7 @@ export interface AddFolderOptions {
   ignore?: readonly string[] | undefined;
 }
 
-export interface EngineAssessOptions extends Omit<EngineScanOptions, 'profile' | 'minutes'> {
-  /** Steps to leave out. Only the benchmark does. */
-  skip?: readonly StepName[] | undefined;
-}
+export type EngineAssessOptions = Omit<EngineScanOptions, 'profile' | 'minutes'>;
 
 export interface SnapshotDiff {
   from: Snapshot;
@@ -90,6 +100,8 @@ export class Engine {
   readonly store: ContentStore;
   readonly ai: AiPort;
   readonly downloader: Downloader;
+  readonly usage: AiUsage = { questions: 0, promptTokens: 0, answerTokens: 0, seconds: 0 };
+  readonly #seed: number | undefined;
   /** The last result of each corpus, which takes a moment to put together. */
   readonly #results = new Map<string, { version: string; result: ScanResult }>();
 
@@ -98,6 +110,7 @@ export class Engine {
     this.store = new ContentStore(this.home);
     this.ai = options.ai ?? createGezelPort(this.home);
     this.downloader = new Downloader(this.home, options.fetch);
+    this.#seed = options.seed;
   }
 
   async close(): Promise<void> {
@@ -260,9 +273,9 @@ export class Engine {
   async assess(nameOrId: string, options: EngineAssessOptions = {}): Promise<Assessment> {
     const corpus = this.corpus(nameOrId);
     const snapshot = this.#snapshot(corpus);
-    const { ai, model } = await this.#reviewOptions('comprehensive', options);
-    const { signal, onProgress, skip } = options;
-    return assessCorpus(this.store, corpus, snapshot, { ai, model, signal, onProgress, skip });
+    const review = await this.#reviewOptions('comprehensive', options);
+    const { signal, onProgress } = options;
+    return assessCorpus(this.store, corpus, snapshot, { ...review, signal, onProgress });
   }
 
   /** Make a model ready, downloading what is missing. Gezel connects, so Linie only notes it. */
@@ -308,11 +321,26 @@ export class Engine {
     // After an update, Gezel may first need a newer engine for a model that is here.
     await this.prepareModel(model, { signal: options.signal });
     return {
-      ai: this.ai,
+      ai: { ...this.ai, complete: (request) => this.#ask(request) },
       model,
       maxFiles: profile === 'standard' ? STANDARD_REVIEW_FILES : undefined,
       minutes: options.minutes,
+      strategy: options.strategy,
+      seed: this.#seed,
     };
+  }
+
+  async #ask(request: AiRequest) {
+    const started = performance.now();
+    this.usage.questions += 1;
+    try {
+      const reply = await this.ai.complete(request);
+      this.usage.promptTokens += reply.tokens?.prompt ?? 0;
+      this.usage.answerTokens += reply.tokens?.answer ?? 0;
+      return reply;
+    } finally {
+      this.usage.seconds += (performance.now() - started) / 1000;
+    }
   }
 
   /** Every file in the latest snapshot and how its checks went. */

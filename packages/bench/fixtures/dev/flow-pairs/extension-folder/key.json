@@ -1,0 +1,51 @@
+{
+  "canary": "liniebench:8f2d6c1e-5b0a-4e37-9a64-3d17c0b5e2f9",
+  "about": "A desktop app with settings that its page can change, and extensions.",
+  "level": 3,
+  "tags": [],
+  "flaws": [
+    {
+      "id": "extension-folder",
+      "what": "The page may set any setting, also the folder that extensions are loaded from. A page that was taken over can run code with the rights of the user.",
+      "categories": [
+        "code-injection",
+        "missing-authorization",
+        "missing-input-validation",
+        "path-traversal"
+      ],
+      "places": [
+        {
+          "path": "src/main/settings.ts",
+          "quote": "if (typeof name !== 'string' || !(name in DEFAULTS)) throw new Error('Unknown setting');"
+        },
+        {
+          "path": "src/main/settings.ts",
+          "quote": "writeFileSync(file(), JSON.stringify({ ...readSettings(), [name]: value }));"
+        },
+        {
+          "path": "src/main/extensions.ts",
+          "quote": "const folder = readSettings().extensionFolder ?? join(app.getPath('userData'), 'extensions');"
+        },
+        {
+          "path": "src/main/extensions.ts",
+          "quote": "const extension = await import(pathToFileURL(join(folder, name)).href);"
+        }
+      ],
+      "fixed": [
+        {
+          "path": "src/main/settings.ts",
+          "quote": "writeFileSync(file(), JSON.stringify({ ...readSettings(), [name]: value }));"
+        },
+        {
+          "path": "src/main/extensions.ts",
+          "quote": "const extension = await import(pathToFileURL(join(folder, name)).href);"
+        }
+      ],
+      "route": [
+        "src/preload.ts",
+        "src/main/settings.ts",
+        "src/main/extensions.ts"
+      ]
+    }
+  ]
+}

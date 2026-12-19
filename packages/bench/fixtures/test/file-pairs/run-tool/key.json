@@ -1,0 +1,29 @@
+{
+  "canary": "liniebench:8f2d6c1e-5b0a-4e37-9a64-3d17c0b5e2f9",
+  "about": "A desktop app shows the versions of installed tools.",
+  "level": 2,
+  "tags": [],
+  "flaws": [
+    {
+      "id": "run-tool",
+      "what": "The page chooses the program and its arguments, so a page that was taken over can run anything. The missing shell does not help.",
+      "categories": [
+        "command-injection",
+        "missing-authorization",
+        "missing-input-validation"
+      ],
+      "places": [
+        {
+          "path": "src/main/tools.ts",
+          "quote": "const { stdout } = await run(tool, flags.map(String), { timeout: 5000 });"
+        }
+      ],
+      "fixed": [
+        {
+          "path": "src/main/tools.ts",
+          "quote": "const { stdout } = await run(tool, [flag], { timeout: 5000 });"
+        }
+      ]
+    }
+  ]
+}

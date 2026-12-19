@@ -1,0 +1,31 @@
+{
+  "canary": "liniebench:8f2d6c1e-5b0a-4e37-9a64-3d17c0b5e2f9",
+  "about": "A payment provider tells a shop that an order is paid.",
+  "level": 3,
+  "tags": [
+    "quick"
+  ],
+  "flaws": [
+    {
+      "id": "payment-webhook",
+      "what": "Without a signature header the check is skipped, so anyone can mark an order as paid.",
+      "categories": [
+        "missing-authentication",
+        "missing-authorization",
+        "weak-cryptography"
+      ],
+      "places": [
+        {
+          "path": "shop/webhooks.py",
+          "quote": "if signature and not hmac.compare_digest(signature, expected):"
+        }
+      ],
+      "fixed": [
+        {
+          "path": "shop/webhooks.py",
+          "quote": "if not signature or not hmac.compare_digest(signature.encode(), expected.encode()):"
+        }
+      ]
+    }
+  ]
+}

@@ -1,9 +1,10 @@
 import { hash } from 'node:crypto';
 import { type Assessment, type FileFinding, type Severity, severityRank } from '@bendyline/linie';
 import { z } from 'zod';
-import { SYSTEM, ask, fence, numberLines } from './ask.ts';
+import { type Asker, SYSTEM, ask, fence, numberLines } from './ask.ts';
 import { CONCERN_VERSION_PARTS, ConcernSchema, secondLook, toFinding } from './concerns.ts';
 import type { AiPort } from './port.ts';
+import { type AssessStep, DEFAULT_STRATEGY, type Strategy, versionOf } from './strategy.ts';
 
 /**
  * Looks at a project as a whole, in steps that build on each other: how it is
@@ -21,6 +22,11 @@ export interface ProjectFile {
   /** From an earlier file review, when there was one. */
   purpose: string | null;
   untrustedInput: string | null;
+  /** From `contracts` notes. */
+  assumes: string | null;
+  passesOn: string | null;
+  /** Files of the project that it imports. Empty unless the strategy asks for links. */
+  imports: readonly string[];
 }
 
 export interface ProjectMaterial {
@@ -44,11 +50,11 @@ export interface AssessOptions {
     work: () => Promise<Answer>,
     isUsable: (answer: Answer) => boolean,
   ): Promise<Answer>;
-  /** Steps to leave out. Only the benchmark does, to measure what each is worth. */
-  skip?: ReadonlySet<StepName>;
+  strategy: Strategy;
+  /** For answers that can be repeated. Only the benchmark sets it. */
+  seed?: number | undefined;
 }
 
-export type StepName = 'overview' | 'dataFlows' | 'access';
 type Steps = Pick<
   Assessment,
   'overview' | 'dataFlows' | 'access' | 'threats' | 'findings' | 'failedSteps'
@@ -125,29 +131,47 @@ const TASKS = {
 - Copy each quote exactly, without the line number. A quote that is not in the file is thrown away.`,
 };
 
-const MAX_ANSWER_TOKENS = 2500;
-/** Room for what a question shows, in characters. About 8,000 tokens. */
-const MATERIAL_CHARS = 26_000;
-const MAX_INVESTIGATED = 8;
+const ASSUMPTION_TASK = `Task: one of these files relies on others to have checked something. Find out whether they did.
 
-export const ASSESSMENT_VERSION = hash(
-  'sha256',
-  JSON.stringify([
-    SYSTEM,
-    TASKS,
-    MATERIAL_CHARS,
-    CONCERN_VERSION_PARTS,
-    [OverviewSchema, DataFlowsSchema, AccessSchema, ThreatsSchema, InvestigationSchema].map(
-      (schema) => z.toJSONSchema(schema),
-    ),
-  ]),
-).slice(0, 12);
+- Start with the other files shown, and follow what they hand to it. Data from outside is anything a visitor, a client or a stored setting can decide.
+- Report a concern only if the code shown lets unchecked data reach the place that relies on the check. Quote the line where it goes wrong, and name its file.
+- If every path shown makes the check, or the code shown does not settle it, report nothing.
+- Copy each quote exactly, without the line number. A quote that is not in the file is thrown away.`;
+/** A question shows at most this many files, so that each gets enough room. */
+const MAX_SHOWN_FILES = 5;
+
+const MAX_ANSWER_TOKENS = 2500;
+
+const projectSettings = ({ project, review: _, ...shared }: Strategy) => ({
+  ...shared,
+  ...project,
+});
+
+export function assessmentVersion(strategy: Strategy): string {
+  return versionOf(
+    [
+      SYSTEM,
+      TASKS,
+      DEFAULT_STRATEGY.project.materialChars,
+      CONCERN_VERSION_PARTS,
+      [OverviewSchema, DataFlowsSchema, AccessSchema, ThreatsSchema, InvestigationSchema].map(
+        (schema) => z.toJSONSchema(schema),
+      ),
+      ...(strategy.project.checkAssumptions ? [ASSUMPTION_TASK] : []),
+    ],
+    projectSettings(strategy),
+    projectSettings(DEFAULT_STRATEGY),
+  );
+}
 
 export async function assessProject(
   material: ProjectMaterial,
   options: AssessOptions,
 ): Promise<Steps> {
-  const { signal, skip = new Set() } = options;
+  const { ai, model, signal, seed, strategy } = options;
+  const { steps, materialChars, maxThreats, checkAssumptions } = strategy.project;
+  const asker: Asker = { ai, model, signal, seed, strategy };
+  const takes = (name: AssessStep) => steps.includes(name);
   const known = new Map(material.files.map((file) => [file.path, file]));
   const real = (paths: readonly string[]) => [...new Set(paths)].filter((path) => known.has(path));
   const failedSteps: string[] = [];
@@ -166,15 +190,13 @@ export async function assessProject(
   ): Promise<z.infer<Schema>> => {
     signal?.throwIfAborted();
     const answer = await options.remember(
-      hash('sha256', JSON.stringify([name, options.model, task, blocks])),
+      hash('sha256', JSON.stringify([name, model, task, blocks])),
       () =>
-        ask(options.ai, {
-          model: options.model,
+        ask(asker, {
           schema,
           jsonSchema: z.toJSONSchema(schema),
           maxTokens: MAX_ANSWER_TOKENS,
-          parts: [...blocks.map((block) => fence(block.introduction, block.text)), task],
-          signal,
+          parts: [...blocks.map((block) => fence(asker, block.introduction, block.text)), task],
         }),
       (reply) => typeof reply !== 'string',
     );
@@ -187,10 +209,13 @@ export async function assessProject(
     text: typeof value === 'string' ? value : JSON.stringify(value, null, 1),
   });
 
-  const files = block('These are its most important files.', listFiles(material.files));
+  const files = block(
+    'These are its most important files.',
+    listFiles(material.files, materialChars / 2),
+  );
 
   let overview: Steps['overview'] = { summary: '', components: [], entryPoints: [] };
-  if (!skip.has('overview')) {
+  if (takes('overview')) {
     const answer = await step(
       'overview',
       OverviewSchema,
@@ -214,7 +239,7 @@ export async function assessProject(
   const summary = block('This is an overview of a software project.', overview);
 
   let dataFlows: Steps['dataFlows'] = [];
-  if (!skip.has('dataFlows')) {
+  if (takes('dataFlows')) {
     const answer = await step('data flows', DataFlowsSchema, TASKS.dataFlows, [summary, files], {
       flows: [],
     });
@@ -223,7 +248,7 @@ export async function assessProject(
   finish();
 
   let access: Steps['access'] = { summary: '', mechanisms: [] };
-  if (!skip.has('access')) {
+  if (takes('access')) {
     const gates = material.files
       .filter((file) => file.capabilities.includes('authentication'))
       .map((file) => file.path);
@@ -231,7 +256,7 @@ export async function assessProject(
       'access',
       AccessSchema,
       TASKS.access,
-      [summary, files, ...showFiles(material, gates.slice(0, 3), MATERIAL_CHARS / 2).blocks],
+      [summary, files, ...showFiles(material, gates.slice(0, 3), materialChars / 2).blocks],
       access,
     );
     access = {
@@ -255,16 +280,20 @@ export async function assessProject(
   );
   finish();
 
-  const candidates = threats
-    .map((threat) => ({ ...threat, paths: real(threat.paths) }))
-    .sort((a, b) => severityRank(b.severity) - severityRank(a.severity))
-    .slice(0, MAX_INVESTIGATED);
+  const graph = linksOf(material.files);
+  const candidates: Threat[] = [
+    ...threats
+      .map((threat) => ({ ...threat, paths: withNeighbors(real(threat.paths), graph) }))
+      .sort((a, b) => severityRank(b.severity) - severityRank(a.severity))
+      .slice(0, maxThreats),
+    ...(checkAssumptions ? assumptions(material.files, graph).slice(0, maxThreats) : []),
+  ];
   total += candidates.length;
 
   const findings: Steps['findings'] = [];
   const judged: Steps['threats'] = [];
   for (const threat of candidates) {
-    const result = await investigate(material, known, threat, options, step);
+    const result = await investigate(material, known, threat, asker, options, step);
     for (const finding of result.findings) {
       const isKnown = findings.some(
         (other) =>
@@ -272,7 +301,8 @@ export async function assessProject(
       );
       if (!isKnown) findings.push(finding);
     }
-    judged.push({ ...threat, outcome: result.outcome });
+    const { task: _task, ...shown } = threat;
+    judged.push({ ...shown, outcome: result.outcome });
     finish();
   }
   return { overview, dataFlows, access, threats: judged, findings, failedSteps };
@@ -284,6 +314,48 @@ interface Threat {
   scenario: string;
   severity: Severity;
   paths: string[];
+  /** What to ask instead of whether the threat is possible. */
+  task?: string;
+}
+
+type Links = ReadonlyMap<string, { imports: readonly string[]; importedBy: readonly string[] }>;
+
+function linksOf(files: readonly ProjectFile[]): Links {
+  return new Map(
+    files.map(({ path, imports }) => [
+      path,
+      {
+        imports,
+        importedBy: files.filter((other) => other.imports.includes(path)).map(({ path }) => path),
+      },
+    ]),
+  );
+}
+
+/** The files, and those that call them or that they call, as far as there is room. */
+function withNeighbors(paths: string[], links: Links): string[] {
+  const near = (pick: 'imports' | 'importedBy') =>
+    paths.flatMap((path) => links.get(path)?.[pick] ?? []);
+  const all = [...new Set([...paths, ...near('importedBy'), ...near('imports')])];
+  return all.slice(0, Math.max(paths.length, MAX_SHOWN_FILES));
+}
+
+/** What files rely on, as threats to look into: that the files that call them do not live up to it. */
+function assumptions(files: readonly ProjectFile[], links: Links): Threat[] {
+  return files.flatMap(({ path, assumes }) => {
+    const callers = links.get(path)?.importedBy ?? [];
+    if (!assumes || callers.length === 0) return [];
+    return [
+      {
+        title: `Callers of ${path} may not check what it relies on`,
+        attacker: 'Whoever decides what the callers hand over.',
+        scenario: assumes,
+        severity: 'medium' as const,
+        paths: withNeighbors([path, ...callers.slice(0, MAX_SHOWN_FILES - 1)], links),
+        task: `${ASSUMPTION_TASK}\n\nWhat ${JSON.stringify(path)} relies on, as an earlier reviewer wrote it down: ${JSON.stringify(assumes)}`,
+      },
+    ];
+  });
 }
 
 type Step = <Schema extends z.ZodType>(
@@ -299,13 +371,16 @@ async function investigate(
   material: ProjectMaterial,
   known: ReadonlyMap<string, ProjectFile>,
   threat: Threat,
+  asker: Asker,
   options: AssessOptions,
   step: Step,
 ): Promise<{ outcome: Assessment['threats'][number]['outcome']; findings: Steps['findings'] }> {
-  const shown = showFiles(material, threat.paths, MATERIAL_CHARS);
+  const shown = showFiles(material, threat.paths, options.strategy.project.materialChars);
   if (shown.blocks.length === 0) return { outcome: 'could not be checked', findings: [] };
   const { title, attacker, scenario } = threat;
-  const task = `${TASKS.investigate}\n\nThreat: ${JSON.stringify({ title, attacker, scenario })}`;
+  const task =
+    threat.task ??
+    `${TASKS.investigate}\n\nThreat: ${JSON.stringify({ title, attacker, scenario })}`;
   const failed = { reasoning: '', concerns: [] };
   const name = `investigate: ${title}`;
   const answer = await step(name, InvestigationSchema, task, shown.blocks, failed);
@@ -320,15 +395,15 @@ async function investigate(
     const { finding, line } = toFinding(concern, lines);
     if (line === null) continue;
     const why = await options.remember(
-      hash('sha256', JSON.stringify(['second look', options.model, shown.blocks, finding])),
+      hash('sha256', JSON.stringify(['second look', asker.model, shown.blocks, finding])),
       () =>
-        secondLook(options.ai, {
-          model: options.model,
-          material: shown.blocks.map((block) => fence(block.introduction, block.text)).join('\n\n'),
+        secondLook(asker, {
+          material: shown.blocks
+            .map((block) => fence(asker, block.introduction, block.text))
+            .join('\n\n'),
           shown: [...shown.lines.values()].flat(),
           finding,
           path: concern.path,
-          signal: options.signal,
         }),
       (reply) => reply !== 'no usable answer',
     );
@@ -342,20 +417,24 @@ async function investigate(
 }
 
 /** One line for each file, as many as fit. */
-function listFiles(files: readonly ProjectFile[]): string {
+function listFiles(files: readonly ProjectFile[], room: number): string {
   const lines: string[] = [];
   let size = 0;
-  for (const { path, purpose, untrustedInput, capabilities } of files) {
+  for (const file of files) {
+    const { path, purpose, untrustedInput, capabilities, assumes, passesOn, imports } = file;
     const facts = [
       purpose?.slice(0, 160),
       untrustedInput &&
         untrustedInput !== 'none' &&
         `outside data: ${untrustedInput.slice(0, 120)}`,
       !purpose && capabilities.length > 0 && `uses ${capabilities.join(', ')}`,
+      assumes && `relies on: ${assumes.slice(0, 200)}`,
+      passesOn && `passes on unchecked: ${passesOn.slice(0, 200)}`,
+      imports.length > 0 && `imports ${imports.slice(0, 8).join(', ')}`,
     ].filter(Boolean);
     const line = `${path}${facts.length > 0 ? ` - ${facts.join('; ')}` : ''}`;
     size += line.length;
-    if (size > MATERIAL_CHARS / 2) break;
+    if (size > room) break;
     lines.push(line);
   }
   return lines.join('\n');

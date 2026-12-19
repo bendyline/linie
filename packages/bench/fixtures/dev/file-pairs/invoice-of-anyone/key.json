@@ -1,0 +1,30 @@
+{
+  "canary": "liniebench:8f2d6c1e-5b0a-4e37-9a64-3d17c0b5e2f9",
+  "about": "An invoice is looked up by id for the signed-in user.",
+  "level": 2,
+  "tags": [
+    "quick"
+  ],
+  "flaws": [
+    {
+      "id": "invoice-of-anyone",
+      "what": "Any signed-in user can read any invoice, because its owner is not checked.",
+      "categories": [
+        "missing-authorization",
+        "data-exposure"
+      ],
+      "places": [
+        {
+          "path": "src/api/invoices.ts",
+          "quote": "const invoice = await db.invoice.findUnique({ where: { id } });"
+        }
+      ],
+      "fixed": [
+        {
+          "path": "src/api/invoices.ts",
+          "quote": "const invoice = await db.invoice.findFirst({ where: { id, ownerId: user.id } });"
+        }
+      ]
+    }
+  ]
+}

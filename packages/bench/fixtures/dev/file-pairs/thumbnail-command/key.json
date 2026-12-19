@@ -1,0 +1,27 @@
+{
+  "canary": "liniebench:8f2d6c1e-5b0a-4e37-9a64-3d17c0b5e2f9",
+  "about": "Thumbnails are made with ImageMagick from uploaded files.",
+  "level": 1,
+  "tags": [],
+  "flaws": [
+    {
+      "id": "thumbnail-command",
+      "what": "The name of an upload is part of a shell command.",
+      "categories": [
+        "command-injection"
+      ],
+      "places": [
+        {
+          "path": "lib/thumbnails.js",
+          "quote": "exec('convert \"/srv/uploads/' + fileName + '\" -resize 200x200 ' + output, (error) => {"
+        }
+      ],
+      "fixed": [
+        {
+          "path": "lib/thumbnails.js",
+          "quote": "execFile('convert', [input, '-resize', '200x200', output], (error) => {"
+        }
+      ]
+    }
+  ]
+}

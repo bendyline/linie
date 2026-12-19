@@ -1,0 +1,32 @@
+{
+  "canary": "liniebench:8f2d6c1e-5b0a-4e37-9a64-3d17c0b5e2f9",
+  "about": "People return to the page they came from after signing in.",
+  "level": 3,
+  "tags": [],
+  "flaws": [
+    {
+      "id": "login-redirect",
+      "what": "\"//evil.example\" and \"https://app.example.com.evil.example\" pass the check, so a link can lead from the real sign-in page to a fake one.",
+      "categories": [
+        "other",
+        "missing-input-validation"
+      ],
+      "places": [
+        {
+          "path": "src/routes/login.js",
+          "quote": "if (next.startsWith('http') && !next.startsWith(SITE)) return response.redirect('/');"
+        },
+        {
+          "path": "src/routes/login.js",
+          "quote": "response.redirect(next);"
+        }
+      ],
+      "fixed": [
+        {
+          "path": "src/routes/login.js",
+          "quote": "response.redirect(target.origin === SITE ? target.href : SITE);"
+        }
+      ]
+    }
+  ]
+}

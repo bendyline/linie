@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, statSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import {
   type Finding,
@@ -16,6 +16,7 @@ import {
   severityRank,
 } from '@bendyline/linie';
 import { Engine } from '@bendyline/linie-engine';
+import { type Strategy, StrategySchema } from '@bendyline/linie-engine/ai';
 import {
   REPORT_FORMATS,
   REPORT_TYPES,
@@ -109,6 +110,8 @@ export function createProgram(options: CliOptions = {}): Command {
       'stop reviewing after this long; scan again to continue',
       minutes,
     )
+    .addOption(strategyOption())
+    .addHelpText('after', STRATEGY_HELP)
     .action(
       run(async (engine, target: string, flags: ScanFlags) => {
         const started = performance.now();
@@ -117,6 +120,7 @@ export function createProgram(options: CliOptions = {}): Command {
           profile: flags.profile,
           model: flags.model,
           minutes: flags.minutes,
+          strategy: flags.strategy,
           signal: options.signal,
           onProgress: (state) => progress(progressText(state)),
         });
@@ -124,7 +128,7 @@ export function createProgram(options: CliOptions = {}): Command {
         const shown = openFindings(result, flags.all);
         const seconds = ((performance.now() - started) / 1000).toFixed(1);
         return {
-          json: result,
+          json: { ...result, usage: engine.usage },
           text: [
             `Scanned ${printable(corpus.name)} in ${seconds} s (snapshot ${result.snapshot.id})`,
             ...coverageLines(result.coverage, result.review),
@@ -156,14 +160,20 @@ export function createProgram(options: CliOptions = {}): Command {
       'after',
       '\nScan with --profile standard or comprehensive first: the more files a model has read, the better this gets.',
     )
+    .addOption(strategyOption())
+    .addHelpText('after', STRATEGY_HELP)
     .action(
-      run(async (engine, name: string, flags: { model?: string }) => {
+      run(async (engine, name: string, flags: { model?: string; strategy?: Strategy }) => {
         const assessment = await engine.assess(name, {
           model: flags.model,
+          strategy: flags.strategy,
           signal: options.signal,
           onProgress: (state) => progress(progressText(state)),
         });
-        return { json: assessment, text: assessmentLines(assessment, name) };
+        return {
+          json: { ...assessment, usage: engine.usage },
+          text: assessmentLines(assessment, name),
+        };
       }),
     );
 
@@ -604,6 +614,37 @@ interface ScanFlags {
   profile: ScanProfile;
   model?: string;
   minutes?: number;
+  strategy?: Strategy;
+}
+
+const MAX_STRATEGY_BYTES = 64 * 1024;
+const STRATEGY_HELP = `
+A strategy changes how the model is questioned, to try something out. The file is JSON,
+such as {"review": {"secondLook": "off"}}. Reports show the newest answers, whatever the
+strategy. Set LINIE_HOME to another folder to keep an experiment apart.`;
+
+function strategyOption(): Option {
+  return new Option(
+    '--strategy <file>',
+    'experimental: question the model in another way',
+  ).argParser(readStrategy);
+}
+
+function readStrategy(file: string): Strategy {
+  const path = resolve(file);
+  let json: unknown;
+  try {
+    if (statSync(path).size > MAX_STRATEGY_BYTES) throw new Error('It is too large');
+    json = JSON.parse(readFileSync(path, 'utf8'));
+  } catch (error) {
+    throw new InvalidArgumentError(`Cannot read ${path}. ${(error as Error).message}`);
+  }
+  const strategy = StrategySchema.safeParse(json);
+  if (strategy.success) return strategy.data;
+  const [issue] = strategy.error.issues;
+  throw new InvalidArgumentError(
+    `${path} is not a strategy. ${issue?.path.join('.') ?? ''} ${issue?.message ?? ''}`,
+  );
 }
 
 function minutes(value: string): number {

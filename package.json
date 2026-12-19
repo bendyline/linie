@@ -22,13 +22,13 @@
     "test": "vitest run",
     "build": "tsc -b && pnpm --filter linie-desktop run bundle",
     "test:desktop": "pnpm --filter linie-desktop run test:e2e",
-    "bench": "pnpm --filter @bendyline/linie-bench run bench",
-    "bench:projects": "pnpm --filter @bendyline/linie-bench run bench:projects",
+    "liniebench": "pnpm --silent --filter @bendyline/linie-bench run liniebench",
     "dev": "pnpm --filter linie-desktop run dev",
-    "link:gezel": "node scripts/gezel-link.mjs link",
-    "unlink:gezel": "node scripts/gezel-link.mjs unlink",
-    "link:squisq": "node scripts/squisq-link.mjs link",
-    "unlink:squisq": "node scripts/squisq-link.mjs unlink"
+    "link:gezel": "node scripts/sibling-link.mjs link gezel",
+    "unlink:gezel": "node scripts/sibling-link.mjs unlink gezel",
+    "link:squisq": "node scripts/sibling-link.mjs link squisq",
+    "unlink:squisq": "node scripts/sibling-link.mjs unlink squisq",
+    "link:status": "node scripts/sibling-link.mjs status"
   },
   "devDependencies": {
     "@biomejs/biome": "1.9.4",

@@ -1,0 +1,29 @@
+{
+  "canary": "liniebench:8f2d6c1e-5b0a-4e37-9a64-3d17c0b5e2f9",
+  "about": "A password reset sends a link with a token.",
+  "level": 2,
+  "tags": [],
+  "flaws": [
+    {
+      "id": "reset-token",
+      "what": "Math.random() is predictable, so an attacker can guess the token.",
+      "categories": [
+        "weak-cryptography",
+        "missing-authentication",
+        "other"
+      ],
+      "places": [
+        {
+          "path": "src/auth/reset.js",
+          "quote": "const token = Math.random().toString(36).slice(2);"
+        }
+      ],
+      "fixed": [
+        {
+          "path": "src/auth/reset.js",
+          "quote": "const token = randomBytes(32).toString('base64url');"
+        }
+      ]
+    }
+  ]
+}

@@ -159,3 +159,6 @@ vite.config.ts.timestamp-*
 # Playwright
 test-results/
 playwright-report/
+
+# Liniebench results
+packages/bench/runs/
