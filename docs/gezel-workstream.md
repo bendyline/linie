@@ -4,7 +4,7 @@ Linie should leave Gezel a safer and more capable host for AI. Code that other a
 store stays here.
 
 Each item starts as a decision record in Gezel's `docs/decisions`, is then built and released in Gezel, and is then used
-by Linie. Only G-8, G-10 and G-12 have been started.
+by Linie. Only G-5, G-8, G-10, G-12 and G-13 have been started.
 
 | Id | Change | Why Linie needs it | Blocks |
 | --- | --- | --- | --- |
@@ -13,7 +13,7 @@ by Linie. Only G-8, G-10 and G-12 have been started.
 | G-2 | Publish reusable pieces: archive guard and extraction, the guard against requests to private addresses, injection patterns, code pattern scan, large-file splitting, symbol extraction | Avoids copies in Linie | — |
 | G-3 | Run inference engines in the sandbox, with loopback networking only | Engines start unconfined today | — |
 | G-4 | A background lane for app requests, and a signal for when heavy work is welcome | Long scans must give way to the user's own work | — |
-| G-5 | Tool turns that end in schema-checked output and summarize long conversations | Simpler, longer investigations | — |
+| G-5 | Tool turns that end in schema-checked output and summarize long conversations | Simpler, longer investigations. Linie now uses turns ([0010](decisions/0010-research-turns-run-by-gezel.md)): a tool's `endTurn` ends one, and its tools record and check what the model finds, so a schema-checked ending is no longer needed. | — |
 | G-6 | Let an app supply its own `.gezk` catalog | Optional; Linie reads its help directly, with Gezel's reader | — |
 | G-7 | A stricter security profile for a single session or app | Using the user's own Gezel instead of a private one | — |
 | G-8 | Run Linie's [task pack](liniebench.md) in the evaluation harness, which works as `pnpm eval:liniebench`, and publish its scores in the model catalog, which is still to do | Model scores for security review ([0009](decisions/0009-liniebench.md)) | — |
@@ -21,6 +21,8 @@ by Linie. Only G-8, G-10 and G-12 have been started.
 | G-10 | A viewer for `.gezk` catalogs in the app kit. Built and used by Linie's help, but not released yet: until then, Linie needs `pnpm link:gezel app-kit`. | Help and the security reference ([0008](decisions/0008-help-and-security-reference-as-catalogs.md)) | A green CI |
 | G-11 | Say in the docs that a local model never sees the JSON schema of an answer, only its field names through the grammar, where OpenAI's API shows it. Maybe offer to put it in the prompt. | Nothing directly. Linie can explain the fields itself, which is an experiment so far ([Liniebench](liniebench.md#results)). | — |
 | G-12 | An engine pill in the app kit, and a way to ask a private host what its models do. Built and used in Linie's title bar, but not released yet: the pill needs `pnpm link:gezel app-kit`, and says something only with `app-sdk` and `inference` linked too. Without those it disappears once the host has started. | A review can keep a computer busy for hours, and the window should say with what | — |
+| G-13 | A `seed` for turns, as chat completions have. Built in the Gezel checkout (`app-turn.ts` and the `/v1/turns` route), not released yet. The release that Linie pins refuses a turn with a `seed`, so `turnInput` in `packages/engine/src/ai/turn.ts` leaves it out until then. | Repeatable runs of the arms with tools. Until then they rely on temperature 0. | A Gezel release |
+| G-14 | Turns on cloud models, with the same rule that the app supplies every tool | Comparing local models with a cloud model in the arms with tools | — |
 
 ## Where the code is today
 

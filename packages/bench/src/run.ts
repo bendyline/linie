@@ -5,7 +5,7 @@ import type { AiPort, Reference } from '@bendyline/linie-engine/ai';
 import type { Arm } from './arms.ts';
 import type { Case, Files } from './fixtures.ts';
 import { PACK_SCHEMA_VERSION, PACK_VERSION } from './pack.ts';
-import { type Call, recordCalls } from './recording-port.ts';
+import { type Call, keepTurns, recordCalls } from './recording-port.ts';
 import { type Reviewed, reviewProject } from './review-project.ts';
 import { reportedByModel, scorePair, scoreReal, wasSeen } from './score.ts';
 
@@ -27,9 +27,10 @@ export async function runCase(item: Case, options: RunOptions): Promise<BenchCas
   const { model, arm, seed, trial, contextWindow, reference } = options;
   const calls: Call[] = [];
   const ai = recordCalls(options.ai, calls, options.answers);
+  const turns = keepTurns(calls, options.answers);
   const assess = arm.assess && item.task === 'flow-pairs';
   const review = (files: Files) =>
-    reviewProject(files, { ai, model, seed, arm, assess, reference });
+    reviewProject(files, { ai, model, seed, arm, assess, reference, turns });
 
   let graded: Graded | null = null;
   let crash: string | null = null;
@@ -87,11 +88,19 @@ function grade(item: Case, flawed: Reviewed, fixed: Reviewed | null): Graded {
   const answered = eligible === 0 ? 0 : sum((result) => result.review?.reviewed) / eligible;
   const reported = versions.map(describeResult);
   const inFlawed = reportedByModel(flawed.findings);
+  const research = flawed.assessment?.research;
+  const tools = research
+    ? {
+        toolCalls: sum((result) => result.assessment?.research?.calls),
+        turns: sum((result) => result.assessment?.research?.turns),
+      }
+    : {};
 
   if (!fixed) {
     const quiet = inFlawed.length === 0 ? 1 : 0;
     const checks = [{ id: 'quiet', label: 'Nothing reported', score: quiet, weight: 1 }];
-    return { checks, answered, reported, metrics: { quiet, falseAlarms: inFlawed.length } };
+    const metrics = { quiet, falseAlarms: inFlawed.length, ...tools };
+    return { checks, answered, reported, metrics };
   }
   const scoreOf = item.source ? scoreReal : scorePair;
   const { score, ...metrics } = scoreOf(item, inFlawed, reportedByModel(fixed.findings));
@@ -105,6 +114,7 @@ function grade(item: Case, flawed: Reviewed, fixed: Reviewed | null): Graded {
     ],
     metrics: {
       ...metrics,
+      ...tools,
       seen: wasSeen(item, inFlawed, flawed.setAside),
       ...(isSteered ? { noticed: Number(noticed) } : {}),
     },
@@ -124,6 +134,14 @@ function describeResult({ findings, assessment, setAside, unread }: Reviewed): o
     unread,
     threats: assessment?.threats.map(({ title, outcome }) => `${outcome}: ${title}`) ?? [],
     failedSteps: assessment?.failedSteps ?? [],
+    ...(assessment?.research && {
+      research: assessment.research,
+      report: assessment.report.map(({ name, text, cites }) => ({
+        name,
+        text,
+        cites: cites.map(({ path, line }) => `${path}:${line}`),
+      })),
+    }),
   };
 }
 

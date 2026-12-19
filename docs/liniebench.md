@@ -108,6 +108,10 @@ version, so two strategies never mix. An arm is a named strategy to compare, lis
 | `only-assumptions` | The same, without describing the project first |
 | `thinking` | Lets a model think before it answers |
 | `thinking-judge` | Lets it think only when it checks a claim |
+| `tools` | Looks into each threat with [Linie's tools](ai-pipeline.md#tools-for-models), and has the model write a report |
+| `tools-directly` | The same, with threats listed without describing the project first |
+| `tools-core` | Looks into threats with only `grep`, `read_lines` and `file_info` |
+| `tools-no-notes`, `tools-no-findings`, `tools-no-reference`, `tools-no-report` | As `tools`, without `note`, `list_findings`, the security reference, or the report |
 
 To try an idea: add a setting whose default is what happens today, add an arm that changes only that, and compare it with
 `product`. Look at cases won and lost, not only at the averages. Then:
@@ -198,7 +202,10 @@ What this says:
 `describe` and `run` follow version 2 of Gezel's task pack contract. Gezel starts `packages/bench/dist/cli.js` after
 `pnpm build`.
 
-- `--answers <folder>` lets the arms of one model share answers to the same question.
+- `--answers <folder>` lets the arms of one model share answers to the same question. Turns with tools are kept there too, in
+  `turns`, and repeated when every tool returns what it did before.
+- Arms with tools need an endpoint that runs Gezel's turns, which a cloud model does not yet
+  ([G-14](gezel-workstream.md)). A result counts a turn's tool calls; the report is kept with it and not scored yet.
 - Arms that use the security reference take it from the desktop build, or from the folder that `LINIEBENCH_REFERENCE` names.
 - `LINIEBENCH_FIXTURES_DIR` names another set, and `LINIEBENCH_ENDPOINT_TOKEN` holds the token for the endpoint.
 - An error that Gezel puts down to the engine is marked `infra`. Anything else that ends an answer counts against the model.

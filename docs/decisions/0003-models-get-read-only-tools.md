@@ -1,6 +1,7 @@
 # 0003 — Models get only Linie's read-only tools
 
-Status: Accepted (2026-12)
+Status: Accepted (2026-12). Amended by [0010](0010-research-turns-run-by-gezel.md), which lets several tools record results
+and has Gezel run the model's loop.
 
 ## Context
 

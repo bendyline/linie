@@ -2,6 +2,7 @@ import {
   type Assessment,
   AssessmentSchema,
   type Corpus,
+  type Finding,
   LinieError,
   type ScanProgress,
   type Snapshot,
@@ -13,11 +14,13 @@ import { importsOf } from './ai/imports.ts';
 import type { ProjectFile, ProjectMaterial } from './ai/material.ts';
 import type { AiPort } from './ai/port.ts';
 import type { Reference } from './ai/reference.ts';
+import type { KeptTurns } from './ai/research/turns.ts';
 import { DEFAULT_STRATEGY, type Strategy } from './ai/strategy.ts';
 import { type FileAnalysis, decode } from './analyzers/analyze-content.ts';
 import { fileKind, placeOf } from './analyzers/file-kind.ts';
 import { contentOf, contentRequest } from './content.ts';
 import { builtInKey, newestReview } from './findings.ts';
+import { keptTurnsIn, openResearch } from './research.ts';
 import { planReviews } from './review.ts';
 
 const STEP = 'ai-assessment-step';
@@ -37,6 +40,10 @@ export interface AssessCorpusOptions {
   strategy?: Strategy | undefined;
   reference?: Reference | null | undefined;
   seed?: number | undefined;
+  /** Open findings of the snapshot, for a strategy that investigates with tools. */
+  findings?: readonly Finding[] | undefined;
+  /** Where finished turns are kept. Defaults to the store. */
+  turns?: KeptTurns | undefined;
 }
 
 /** Have a model assess the latest snapshot as a whole, and store the result. */
@@ -56,6 +63,17 @@ export async function assessCorpus(
   if (material.files.length === 0) {
     throw new LinieError(`"${corpus.name}" has no code to assess. Scan it first.`);
   }
+  const research =
+    strategy.project.investigate === 'tools'
+      ? {
+          project: openResearch(store, corpus, snapshot, {
+            order: material.files.map((file) => file.path),
+            findings: options.findings ?? [],
+            reference,
+          }),
+          keep: options.turns ?? keptTurnsIn(store, snapshot),
+        }
+      : undefined;
   const steps = await assessProject(material, {
     ai,
     model,
@@ -63,6 +81,7 @@ export async function assessCorpus(
     strategy,
     reference,
     seed,
+    research,
     onStep: (done, total) => options.onProgress?.({ stage: 'assessing', done, total }),
     remember: rememberIn(store, snapshot, { analyzer: STEP, version }),
   });

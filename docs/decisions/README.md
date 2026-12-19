@@ -15,3 +15,4 @@ one as superseded.
 | [0007](0007-one-editor-through-squisq.md) | One editor, hosted by squisq, and inline styles for it |
 | [0008](0008-help-and-security-reference-as-catalogs.md) | Help and security reference are catalogs, and the app can hold a newer one |
 | [0009](0009-liniebench.md) | Liniebench: Linie owns the tasks, Gezel runs them |
+| [0010](0010-research-turns-run-by-gezel.md) | Models look into a project in turns that Gezel runs, with Linie's tools. Proposed. |

@@ -31,8 +31,9 @@ import {
 } from '@bendyline/linie-store';
 
 import { createGezelPort } from './ai/gezel.ts';
-import type { AiPort, AiRequest, PrepareOptions } from './ai/port.ts';
+import type { AiPort, AiRequest, PrepareOptions, TurnRequest } from './ai/port.ts';
 import type { Reference } from './ai/reference.ts';
+import type { KeptTurns } from './ai/research/turns.ts';
 import { DEFAULT_STRATEGY, type Strategy } from './ai/strategy.ts';
 import { decode } from './analyzers/analyze-content.ts';
 import { assessCorpus } from './assessment.ts';
@@ -61,6 +62,8 @@ export interface EngineOptions {
   seed?: number | undefined;
   /** The security reference, for strategies that use it. */
   reference?: Reference | null | undefined;
+  /** Where finished turns with tools are kept. Defaults to the store; the benchmark keeps its own. */
+  turns?: KeptTurns | undefined;
 }
 
 export interface EngineScanOptions extends Pick<ScanOptions, 'signal' | 'onProgress'> {
@@ -76,6 +79,8 @@ export interface EngineScanOptions extends Pick<ScanOptions, 'signal' | 'onProgr
 /** What the questions to a model took, since this engine started. */
 export interface AiUsage {
   questions: number;
+  /** Turns in which a model used tools. Each also counts as a question. */
+  turns: number;
   promptTokens: number;
   answerTokens: number;
   /** Time spent on answers. Several at once each count. */
@@ -103,9 +108,16 @@ export class Engine {
   readonly store: ContentStore;
   readonly ai: AiPort;
   readonly downloader: Downloader;
-  readonly usage: AiUsage = { questions: 0, promptTokens: 0, answerTokens: 0, seconds: 0 };
+  readonly usage: AiUsage = {
+    questions: 0,
+    turns: 0,
+    promptTokens: 0,
+    answerTokens: 0,
+    seconds: 0,
+  };
   readonly #seed: number | undefined;
   readonly #reference: Reference | null;
+  readonly #turns: KeptTurns | undefined;
   /** The last result of each corpus, which takes a moment to put together. */
   readonly #results = new Map<string, { version: string; result: ScanResult }>();
 
@@ -116,6 +128,7 @@ export class Engine {
     this.downloader = new Downloader(this.home, options.fetch);
     this.#seed = options.seed;
     this.#reference = options.reference ?? null;
+    this.#turns = options.turns;
   }
 
   async close(): Promise<void> {
@@ -280,7 +293,13 @@ export class Engine {
     const snapshot = this.#snapshot(corpus);
     const review = await this.#reviewOptions('comprehensive', options);
     const { signal, onProgress } = options;
-    return assessCorpus(this.store, corpus, snapshot, { ...review, signal, onProgress });
+    return assessCorpus(this.store, corpus, snapshot, {
+      ...review,
+      signal,
+      onProgress,
+      findings: this.result(corpus.id).findings,
+      turns: this.#turns,
+    });
   }
 
   /** Make a model ready, downloading what is missing. Gezel connects, so Linie only notes it. */
@@ -329,8 +348,13 @@ export class Engine {
     }
     // After an update, Gezel may first need a newer engine for a model that is here.
     await this.prepareModel(model, { signal: options.signal });
+    const runTurn = this.ai.runTurn?.bind(this.ai);
     return {
-      ai: { ...this.ai, complete: (request) => this.#ask(request) },
+      ai: {
+        ...this.ai,
+        complete: (request) => this.#ask(request),
+        ...(runTurn ? { runTurn: (request: TurnRequest) => this.#turn(runTurn, request) } : {}),
+      },
       model,
       maxFiles: profile === 'standard' ? STANDARD_REVIEW_FILES : undefined,
       minutes: options.minutes,
@@ -345,6 +369,20 @@ export class Engine {
     this.usage.questions += 1;
     try {
       const reply = await this.ai.complete(request);
+      this.usage.promptTokens += reply.tokens?.prompt ?? 0;
+      this.usage.answerTokens += reply.tokens?.answer ?? 0;
+      return reply;
+    } finally {
+      this.usage.seconds += (performance.now() - started) / 1000;
+    }
+  }
+
+  async #turn(runTurn: NonNullable<AiPort['runTurn']>, request: TurnRequest) {
+    const started = performance.now();
+    this.usage.questions += 1;
+    this.usage.turns += 1;
+    try {
+      const reply = await runTurn(request);
       this.usage.promptTokens += reply.tokens?.prompt ?? 0;
       this.usage.answerTokens += reply.tokens?.answer ?? 0;
       return reply;

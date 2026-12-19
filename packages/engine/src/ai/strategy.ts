@@ -9,6 +9,24 @@ import { z } from 'zod';
 export const ASSESS_STEPS = ['overview', 'dataFlows', 'access'] as const;
 export type AssessStep = (typeof ASSESS_STEPS)[number];
 
+/**
+ * Tools that a strategy may leave out, to find out what each is worth. A model
+ * that looks into a threat can always log an issue and finish. With
+ * `write_report`, it also writes a report at the end.
+ */
+export const OPTIONAL_TOOLS = [
+  'list_files',
+  'grep',
+  'read_lines',
+  'file_info',
+  'list_findings',
+  'search_reference',
+  'read_reference',
+  'note',
+  'write_report',
+] as const;
+export type OptionalTool = (typeof OPTIONAL_TOOLS)[number];
+
 const ReviewSchema = z.strictObject({
   /** Characters of a file in one question. 20,000 are about 6,000 tokens, which fits every model. */
   partChars: z.int().min(2_000).max(400_000).default(20_000),
@@ -37,6 +55,15 @@ const ProjectSchema = z.strictObject({
   threats: z.boolean().default(true),
   /** Threats to look into, worst first. */
   maxThreats: z.int().min(1).max(50).default(8),
+  /**
+   * How a threat is looked into. `questions` shows its files in one question. `tools` lets the
+   * model look around the project with Linie's read-only tools, in a turn that Gezel runs.
+   */
+  investigate: z.enum(['questions', 'tools']).default('questions'),
+  /** With `tools`: what the model may use. */
+  tools: z.array(z.enum(OPTIONAL_TOOLS)).default([...OPTIONAL_TOOLS]),
+  /** With `tools`: calls one turn may make before the model has to answer. */
+  toolCalls: z.int().min(4).max(96).default(32),
   /** Tell which files import each other, and show the neighbors of a threat's files. */
   links: z.boolean().default(false),
   /** Check what files rely on against the code that calls them. Needs `contracts` notes. */

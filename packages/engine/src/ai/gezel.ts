@@ -4,6 +4,7 @@ import { chatRequest, readChatReply } from './chat.ts';
 import { againAfterCrash } from './crash.ts';
 import { createQueue } from './in-turn.ts';
 import type { AiPort } from './port.ts';
+import { readTurnResult, turnError, turnInput } from './turn.ts';
 
 type Embedding = typeof import('@bendyline/gezel-app-sdk/host');
 /**
@@ -21,9 +22,10 @@ type TellsActivity = { activity?(): Promise<AiActivity | null> };
 
 /**
  * Models through a private Gezel host that runs inside this process. The host
- * is inference-only: it offers no tools, projects or web access, and only
- * models on this computer. It keeps its files in Linie's data directory and
- * can read, but not change, models the user already has in Gezel.
+ * is inference-only: it offers no tools of its own, projects or web access, and
+ * only models on this computer. In a turn, it runs the model's loop and calls
+ * back the tools that Linie hands it. It keeps its files in Linie's data
+ * directory and can read, but not change, models the user already has in Gezel.
  */
 export function createGezelPort(linieHome: string): AiPort {
   let connection: Promise<Connection> | null = null;
@@ -87,6 +89,17 @@ export function createGezelPort(linieHome: string): AiPort {
       const options = request.signal ? { signal: request.signal } : {};
       const ask = () => app.chat(chatRequest(request), options);
       return readChatReply(await againAfterCrash(ask, request.signal));
+    },
+
+    // Not asked again after a crash here: the tools have run by then, and only the caller can start them afresh.
+    async runTurn(request) {
+      const { app } = await connect();
+      const options = request.signal ? { signal: request.signal } : {};
+      try {
+        return readTurnResult(await app.runTurn(turnInput(request), options));
+      } catch (error) {
+        throw turnError(error);
+      }
     },
 
     async activity() {

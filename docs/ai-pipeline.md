@@ -71,8 +71,10 @@ those projects took about a sixth longer. `{"recheck": "off"}` in a `--strategy`
 2. Data flow and trust boundaries
 3. Authentication and authorization review
 4. Threat model
-5. Investigation: read the files each threat is about, and look for proof
+5. Investigation: read the files each threat is about, and look for proof. With [tools](#tools-for-models), the model looks
+   around the project itself.
 6. Second look: try to disprove each finding, as in file review
+7. With tools only: a report in sections, whose cited lines Linie checks
 
 It works better after a scan with AI, because the steps start from what the model noted about each file.
 
@@ -100,9 +102,41 @@ a list of threats to think about.
 
 ## Tools for models
 
-Models have none today. An investigation gets the files of one threat in the question itself, and that is safer and easier to
-repeat than letting a model look around. Larger projects may need more. Then the tools will be Linie's own and read-only, as
-[0003](decisions/0003-models-get-read-only-tools.md) says.
+Models have none by default. An investigation gets the files of one threat in the question itself, and that is safer and
+easier to repeat than letting a model look around.
+
+A strategy with `{"project": {"investigate": "tools"}}` lets the model look into each threat itself, in a turn that Gezel
+runs ([0010](decisions/0010-research-turns-run-by-gezel.md)). Gezel runs the model's loop and calls back Linie's tools,
+which read only Linie's store:
+
+| Tool | Does |
+| --- | --- |
+| `list_files` | Lists files with their size, open findings and what a review noted. Filters by folder, a pattern such as `*.py`, tests or not, and what the code can do. |
+| `grep` | Finds lines, as plain text or a regular expression, with lines around them. Forty at a time. |
+| `read_lines` | Reads 150 numbered lines at a time |
+| `file_info` | What is known of a file without reading it: its review, what it can do, what it imports and what imports it, its findings |
+| `list_findings` | Open findings of the fixed checks and of reviews of single files, the most serious first |
+| `search_reference`, `read_reference` | The [security reference](security-reference.md), when Linie has one |
+| `note` | Keeps a note for the turns that follow |
+| `log_issue` | Logs a problem, quoting the line where it goes wrong and the line where data from outside enters |
+| `write_report` | Writes a section of the report, citing lines |
+| `finish` | Ends the turn |
+
+- **What a model logs counts only after a second look.** Linie finds both quotations in the files, takes at most five problems
+  a turn, and asks about each in a fresh question that shows the code around its lines and nothing of the turn.
+- **Each result fits the room Gezel leaves**, says how to get more, and counts the calls that are left. An error says what to
+  call instead. A path such as `routes.js` that fits one file is taken; one that fits several is not.
+- **Notes reach later turns**, and the report. The report turn sees the overview, each threat and what came of it, the
+  confirmed findings and the serious findings of the fixed checks. It writes a summary, the architecture, the trust
+  boundaries, the findings and next steps.
+- **A turn is kept**, with each call it made. It is repeated without the model when every tool returns what it did before,
+  so a change asks again only in the turns that read what changed.
+- `toolCalls` sets the calls a turn may make, 32 by default. `tools` lists the optional tools to offer; `log_issue` and `finish`
+  are always there. Without `write_report` there is no report.
+- A turn needs an engine that runs Gezel's tool loop, as llama.cpp, MLX and Apple's model do.
+- The app and the CLI do not give the engine the security reference yet, so only Liniebench offers its two tools.
+
+Liniebench has not yet shown whether tools help ([arms](liniebench.md#strategies-and-arms)).
 
 ## Evidence
 
@@ -112,7 +146,8 @@ Linie checks every quotation against the file before accepting a finding. See
 ## Not built yet
 
 - Search by meaning, with embeddings kept for each piece of text.
-- Security knowledge (CWE, OWASP) for models, from the [security reference](security-reference.md) that people already have.
+- Security knowledge (CWE, OWASP) for models in the app and the CLI, from the [security reference](security-reference.md) that
+  people already have. Only Liniebench gives it to models so far.
 
 ## Which models
 

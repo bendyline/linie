@@ -9,6 +9,19 @@ export interface Reference {
   about(path: string, claim: Pick<FileFinding, 'cwe' | 'title' | 'detail'>): string | null;
   /** Mistakes that are made with the functions a file uses, most fitting first. */
   typical(path: string, text: string): string[];
+  /** Whether this copy can search. */
+  canSearch: boolean;
+  /** Articles that fit a search, most fitting first. Empty when the copy cannot search. */
+  search(text: string): ReferenceHit[];
+  /** One article as Markdown, or null when there is none with that id. */
+  read(id: string): { title: string; markdown: string } | null;
+}
+
+export interface ReferenceHit {
+  id: string;
+  title: string;
+  /** Why it fits: its summary, or a passage. */
+  snippet: string | null;
 }
 
 const LANGUAGES: Record<string, RegExp> = {
@@ -52,6 +65,7 @@ const MIN_SEVERITY = 6;
 const MAX_ABOUT_CHARS = 1800;
 const MAX_TYPICAL = 4;
 const MAX_TYPICAL_CHARS = 420;
+const MAX_SEARCH_WORDS = 8;
 
 interface Article {
   title: string;
@@ -67,7 +81,7 @@ interface Article {
 
 /** Looks things up in an open copy of the security reference. Needs no model. */
 export function openReference(
-  catalog: Pick<Catalog, 'page' | 'article'>,
+  catalog: Pick<Catalog, 'page' | 'article'> & Partial<Pick<Catalog, 'search'>>,
   version: string,
 ): Reference {
   let byLanguage: Map<string, Article[]> | null = null;
@@ -79,6 +93,7 @@ export function openReference(
 
   return {
     version,
+    canSearch: catalog.search !== undefined,
 
     about(path, { cwe, title, detail }) {
       const claim = wordsOf(`${title} ${detail}`);
@@ -108,6 +123,27 @@ export function openReference(
         .filter(({ score }) => score > 0)
         .slice(0, MAX_TYPICAL)
         .map(({ article }) => cut(`${article.title}: ${article.advice}`, MAX_TYPICAL_CHARS));
+    },
+
+    search(text) {
+      // A model writes what it likes. Only plain words go on to the catalog, which makes its own query of them.
+      const words = (text.match(/[\p{L}\p{N}][\p{L}\p{N}_-]{0,39}/gu) ?? []).slice(
+        0,
+        MAX_SEARCH_WORDS,
+      );
+      if (!catalog.search || words.length === 0) return [];
+      try {
+        return catalog
+          .search(words.join(' '))
+          .map(({ id, title, snippet }) => ({ id, title, snippet }));
+      } catch {
+        return [];
+      }
+    },
+
+    read(id) {
+      const article = catalog.article(id);
+      return article && { title: article.title, markdown: article.markdown };
     },
   };
 }
