@@ -13,7 +13,10 @@ type Embedding = typeof import('@bendyline/gezel-app-sdk/host');
 const WINDOW_TOKENS = 32_768;
 
 type Connection = Awaited<ReturnType<Embedding['connectDesktopEmbedding']>>;
-/** Not in the SDK that Linie pins, but in the next one. See G-12 in the Gezel workstream. */
+/**
+ * Not in the SDK that Linie pins, but in the next one, which a linked Gezel
+ * checkout already has. See G-12 in the Gezel workstream.
+ */
 type TellsActivity = { activity?(): Promise<AiActivity | null> };
 
 /**
@@ -90,7 +93,11 @@ export function createGezelPort(linieHome: string): AiPort {
       // Only to look must not start the host, which is large.
       const open = await connection?.catch(() => null);
       if (!open) return { models: [], memory: null };
-      return (await (open.app as Connection['app'] & TellsActivity).activity?.()) ?? null;
+      const answer = await (open.app as Connection['app'] & TellsActivity).activity?.();
+      if (!answer) return null;
+      // The SDK leaves a missing name undefined. Linie leaves it out.
+      const models = answer.models.map(({ name, ...model }) => (name ? { ...model, name } : model));
+      return { ...answer, models };
     },
 
     async close() {
