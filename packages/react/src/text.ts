@@ -13,6 +13,7 @@ export function progressText({ stage, done, total }: ScanProgress): string {
     downloading: 'Getting packages',
     checking: 'Checking files',
     reviewing: 'Reviewing files with a model',
+    rechecking: 'Looking again with the files around',
     assessing: 'Assessing the project',
   }[stage];
   if (total === null) return `${verb}…`;

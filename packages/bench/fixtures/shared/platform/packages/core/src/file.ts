@@ -1,0 +1,52 @@
+import type { FileChange } from './corpus.ts';
+import type { Capability, Place } from './finding.ts';
+
+/**
+ * How the built-in checks dealt with a file. `pending` and `failed` mean that
+ * nothing is known, `binary` and `too-large` that the text checks do not apply.
+ */
+export type FileStatus = 'analyzed' | 'binary' | 'too-large' | 'failed' | 'pending' | 'link';
+
+/** One file in a snapshot, for lists. */
+export interface FileSummary {
+  path: string;
+  status: FileStatus;
+}
+
+/** What a model said when it read a file. Its words are untrusted text. */
+export type FileReviewDetails =
+  | {
+      status: 'reviewed';
+      model: string;
+      purpose: string;
+      /** Where data from outside enters, or "none". */
+      untrustedInput: string;
+      /** Concerns that did not hold up, and why. */
+      setAside: { title: string; line: number; why: string }[];
+    }
+  | { status: 'skipped' | 'failed'; reason: string };
+
+/** Everything Linie holds about one file, except its findings. */
+export interface FileDetails {
+  path: string;
+  hash: string;
+  status: FileStatus;
+  /** Why it could not be checked. */
+  problem: string | null;
+  /** What kind of file the checks took it for, such as `javascript`. */
+  kind: string;
+  place: Place;
+  bytes: number | null;
+  lines: number | null;
+  capabilities: Capability[];
+  /** When Linie first saw this exact content, in any corpus. */
+  firstSeenAt: number | null;
+  /** How it differs from the snapshot before, or null when it does not. */
+  change: Extract<FileChange['type'], 'added' | 'modified'> | null;
+  /** Null when no model has read it. */
+  review: FileReviewDetails | null;
+  /** Null when there is nothing to show. Untrusted, and not shortened or masked. */
+  text: string | null;
+  /** What the text lacks, or why there is none. */
+  textNote: 'binary' | 'changed' | 'shortened' | 'link' | null;
+}

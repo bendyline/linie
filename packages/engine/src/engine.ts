@@ -32,7 +32,8 @@ import {
 
 import { createGezelPort } from './ai/gezel.ts';
 import type { AiPort, AiRequest, PrepareOptions } from './ai/port.ts';
-import type { Strategy } from './ai/strategy.ts';
+import type { Reference } from './ai/reference.ts';
+import { DEFAULT_STRATEGY, type Strategy } from './ai/strategy.ts';
 import { decode } from './analyzers/analyze-content.ts';
 import { assessCorpus } from './assessment.ts';
 import { contentOf, contentRequest } from './content.ts';
@@ -58,6 +59,8 @@ export interface EngineOptions {
   fetch?: typeof fetch | undefined;
   /** Makes questions to a model repeatable. Only the benchmark sets it. */
   seed?: number | undefined;
+  /** The security reference, for strategies that use it. */
+  reference?: Reference | null | undefined;
 }
 
 export interface EngineScanOptions extends Pick<ScanOptions, 'signal' | 'onProgress'> {
@@ -102,6 +105,7 @@ export class Engine {
   readonly downloader: Downloader;
   readonly usage: AiUsage = { questions: 0, promptTokens: 0, answerTokens: 0, seconds: 0 };
   readonly #seed: number | undefined;
+  readonly #reference: Reference | null;
   /** The last result of each corpus, which takes a moment to put together. */
   readonly #results = new Map<string, { version: string; result: ScanResult }>();
 
@@ -111,6 +115,7 @@ export class Engine {
     this.ai = options.ai ?? createGezelPort(this.home);
     this.downloader = new Downloader(this.home, options.fetch);
     this.#seed = options.seed;
+    this.#reference = options.reference ?? null;
   }
 
   async close(): Promise<void> {
@@ -309,6 +314,10 @@ export class Engine {
   }
 
   async #reviewOptions(profile: ScanProfile, options: EngineScanOptions): Promise<ReviewOptions> {
+    const { strategy = DEFAULT_STRATEGY } = options;
+    if (strategy.reference !== 'none' && !this.#reference) {
+      throw new LinieError('This strategy needs the security reference, which is not here');
+    }
     const model = options.model ?? this.settings.model;
     if (!model) {
       throw new LinieError('Choose a model first. List them with: linie models');
@@ -325,7 +334,8 @@ export class Engine {
       model,
       maxFiles: profile === 'standard' ? STANDARD_REVIEW_FILES : undefined,
       minutes: options.minutes,
-      strategy: options.strategy,
+      strategy,
+      reference: this.#reference,
       seed: this.#seed,
     };
   }

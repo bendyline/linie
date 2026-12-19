@@ -33,7 +33,7 @@
         },
         {
           "path": "clips/worker.py",
-          "quote": "command = [\"ffmpeg\", \"-y\", \"-t\", \"5\", \"-i\", source, \"-vf\", text, target]"
+          "quote": "command = [\"ffmpeg\", \"-y\", \"-t\", \"5\", \"-f\", \"mp4\", \"-i\", source, \"-vf\", text, target]"
         }
       ],
       "route": [

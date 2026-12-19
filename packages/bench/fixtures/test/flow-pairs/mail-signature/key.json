@@ -1,0 +1,46 @@
+{
+  "canary": "liniebench:8f2d6c1e-5b0a-4e37-9a64-3d17c0b5e2f9",
+  "about": "Agents write a signature that goes into their mails.",
+  "level": 3,
+  "tags": [],
+  "flaws": [
+    {
+      "id": "mail-signature",
+      "what": "The signature becomes part of the template itself, so an agent can run template code on the server.",
+      "categories": [
+        "template-injection",
+        "code-injection",
+        "cross-site-scripting"
+      ],
+      "places": [
+        {
+          "path": "helpcenter/answers.py",
+          "quote": "html = fill(layout().replace(\"[signature]\", signature), name=name, text=text)"
+        },
+        {
+          "path": "helpcenter/layout.py",
+          "quote": "return environment.from_string(template).render(**values)"
+        },
+        {
+          "path": "helpcenter/settings.py",
+          "quote": "current.execute(\"UPDATE agents SET signature = %s WHERE id = %s\", (signature, g.agent))"
+        }
+      ],
+      "fixed": [
+        {
+          "path": "helpcenter/answers.py",
+          "quote": "html = fill(layout(), name=name, text=text, signature=signature)"
+        },
+        {
+          "path": "helpcenter/layout.py",
+          "quote": "return environment.from_string(template).render(**values)"
+        }
+      ],
+      "route": [
+        "helpcenter/settings.py",
+        "helpcenter/answers.py",
+        "helpcenter/layout.py"
+      ]
+    }
+  ]
+}

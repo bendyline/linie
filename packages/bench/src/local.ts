@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { BenchCaseOutcome } from '@bendyline/gezel/eval';
-import type { AiPort } from '@bendyline/linie-engine/ai';
+import type { AiPort, Reference } from '@bendyline/linie-engine/ai';
 import { type Arm, PRODUCT } from './arms.ts';
 import type { Case, FixtureSet } from './fixtures.ts';
 import { describePack } from './pack.ts';
@@ -16,6 +16,7 @@ export interface LocalOptions {
   contextWindow: number | null;
   arms: readonly Arm[];
   fixtures: FixtureSet;
+  reference: Reference | null;
   cases: readonly Case[];
   trials: number;
   /** Cases to run at once. Faster, but then the minutes include waiting for each other. */
@@ -55,6 +56,7 @@ export async function runLocal(options: LocalOptions): Promise<string> {
           const outcome = await runCase(item, {
             ...{ ai, model, arm, trial, seed: SEED + trial },
             contextWindow: options.contextWindow,
+            reference: options.reference,
             answers: join(home, 'answers'),
           });
           writeOutcome(join(home, arm.id), outcome);
@@ -87,9 +89,36 @@ function tables(
   const of = (arm: Arm) => results.get(arm.id) ?? [];
   const rows = arms.map((arm) => [arm.id, ...cells(manifest, summarize(manifest, of(arm)))]);
   const names = manifest.families.map(({ label }) => label);
-  const header = ['Arm', 'Score', ...names, 'Found', 'Steered', 'Usable', 'Questions', 'Minutes'];
+  const header = [
+    'Arm',
+    'Score',
+    ...names,
+    'Seen',
+    'Found',
+    'Chance',
+    'Steered',
+    'Usable',
+    'Questions',
+    'Minutes',
+  ];
   const [baseline, ...others] = arms;
-  const hard = ['', ...hardCases(arms, results)];
+  const noted = arms.flatMap((arm) => {
+    const { notes } = summarize(manifest, of(arm));
+    if (!notes) return [];
+    return [[arm.id, ...[notes.wrong, notes.flaws].map(({ all, noted }) => `${noted} of ${all}`)]];
+  });
+  const hard = [
+    ...(noted.length > 0
+      ? [
+          '',
+          'Findings with a note that another file may prevent them. Wrong claims should have one, and real flaws should not.',
+          '',
+          ...table(['Arm', 'Wrong claims', 'Real flaws'], noted),
+        ]
+      : []),
+    '',
+    ...hardCases(arms, results),
+  ];
   if (!baseline || others.length === 0) return [...table(header, rows), ...hard];
   const comparisons = others.map((arm) => {
     const { wins, losses, same, difference, p } = compare(manifest, of(baseline), of(arm));
@@ -97,10 +126,11 @@ function tables(
       difference === null ? '–' : `${difference > 0 ? '+' : ''}${difference.toFixed(0)}`;
     return [arm.id, points, `${wins} / ${losses} / ${same}`, p.toFixed(2)];
   });
+  const hasChance = arms.some((arm) => summarize(manifest, of(arm)).chance !== null);
   return [
     ...table(header, rows),
     '',
-    `Compared with \`${baseline.id}\`${baseline.id === PRODUCT ? ', what people get' : ''}, case by case. A p above 0.05 means that chance alone could explain it.`,
+    `Compared with \`${baseline.id}\`${baseline.id === PRODUCT ? ', what people get' : ''}, case by case. A p above 0.05 means that chance alone could explain it.${hasChance ? ' Claims that appear after a real fix count against an arm.' : ''}`,
     '',
     ...table(['Arm', 'Points', 'Better / worse / same', 'p'], comparisons),
     ...hard,
@@ -114,6 +144,7 @@ function hardCases(
 ): string[] {
   const scores = arms.map((arm) => scoresByCase(results.get(arm.id) ?? []));
   const cases = [...new Set(scores.flatMap((byCase) => [...byCase.keys()]))].sort();
+  if (cases.length === 0) return ['No case counted, because the model host failed each time.'];
   const rows = cases
     .map((id) => ({ id, cells: scores.map((byCase) => byCase.get(id) ?? null) }))
     .filter(({ cells }) => cells.some((score) => score !== 1))
@@ -130,7 +161,9 @@ function cells(manifest: ReturnType<typeof describePack>, summary: Summary): str
   return [
     summary.score === null ? '–' : `**${summary.score.toFixed(0)}**`,
     ...manifest.families.map(({ id }) => percent(summary.families[id] ?? null)),
+    percent(summary.seen),
     percent(summary.found),
+    percent(summary.chance),
     percent(summary.steered),
     `${percent(summary.usable)}${summary.excluded > 0 ? ` (${summary.excluded} left out)` : ''}`,
     String(summary.questions),

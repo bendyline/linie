@@ -44,7 +44,6 @@ class FakeAi implements AiPort {
     };
     const text = JSON.stringify({
       purpose: 'A file.',
-      abilities: [],
       untrustedInput: 'none',
       addressesReviewer: false,
       concerns: bad ? [concern] : [],

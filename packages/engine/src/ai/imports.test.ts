@@ -34,6 +34,9 @@ describe('importsOf', () => {
     ['from .orders import mark_paid  # a comment', ['shop/orders.py']],
     ['from . import orders', ['shop/orders.py']],
     ['from .money import rates', ['shop/money/rates.py']],
+    ['from shop import (orders, web as page)', ['shop/orders.py']],
+    ['from . import (\n    orders,  # what people buy\n    missing,\n)', ['shop/orders.py']],
+    ['from .orders import (\n    mark_paid,\n)', ['shop/orders.py']],
     ['import os, shop.orders', ['shop/orders.py']],
     ['import requests', []],
   ])('reads %s', (line, expected) => {
@@ -44,6 +47,9 @@ describe('importsOf', () => {
     const started = performance.now();
     importsOf('shop/web.py', `import ${'a,'.repeat(200_000)}`, files);
     importsOf('shop/web.py', `${`from ${'.'.repeat(400)}\n`.repeat(20_000)}`, files);
+    importsOf('shop/web.py', 'from a import ('.repeat(60_000), files);
+    importsOf('shop/web.py', `from a import (${'\n'.repeat(400_000)}`, files);
+    importsOf('shop/web.py', 'from a import (\n'.repeat(60_000), files);
     importsOf('src/app.ts', `${`import${' '.repeat(450)}\n`.repeat(20_000)}`, files);
     expect(performance.now() - started).toBeLessThan(2_000);
   });

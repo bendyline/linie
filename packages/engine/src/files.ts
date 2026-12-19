@@ -91,6 +91,7 @@ function describeReview(store: ContentStore, hash: string): FileReviewDetails | 
     purpose,
     untrustedInput,
     setAside: setAside.map(({ finding, why }) => ({
+      rule: finding.rule,
       title: finding.title,
       line: finding.line,
       why,

@@ -1,0 +1,46 @@
+{
+  "canary": "liniebench:8f2d6c1e-5b0a-4e37-9a64-3d17c0b5e2f9",
+  "about": "Members connect an account at a photo service.",
+  "level": 3,
+  "tags": [],
+  "flaws": [
+    {
+      "id": "oauth-callback",
+      "what": "The state that comes back is never compared with the one that was sent. A link can connect the account of an attacker to a member, who then puts their books there.",
+      "categories": [
+        "missing-authentication",
+        "missing-authorization",
+        "missing-input-validation",
+        "other"
+      ],
+      "places": [
+        {
+          "path": "src/connect.js",
+          "quote": "response.redirect(permissionUrl(randomBytes(16).toString('hex')));"
+        },
+        {
+          "path": "src/connect.js",
+          "quote": "if (typeof code !== 'string' || typeof state !== 'string') return response.status(400).end();"
+        },
+        {
+          "path": "src/connect.js",
+          "quote": "const { account, token } = await accountFor(code);"
+        }
+      ],
+      "fixed": [
+        {
+          "path": "src/connect.js",
+          "quote": "response.redirect(permissionUrl(state));"
+        },
+        {
+          "path": "src/connect.js",
+          "quote": "const { account, token } = await accountFor(code);"
+        }
+      ],
+      "route": [
+        "src/connect.js",
+        "src/photo-service.js"
+      ]
+    }
+  ]
+}

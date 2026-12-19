@@ -131,7 +131,7 @@ export function createProgram(options: CliOptions = {}): Command {
           json: { ...result, usage: engine.usage },
           text: [
             `Scanned ${printable(corpus.name)} in ${seconds} s (snapshot ${result.snapshot.id})`,
-            ...coverageLines(result.coverage, result.review),
+            ...coverageLines(result),
             ...omissions(result.snapshot),
             '',
             findingSummary(shown),
@@ -247,7 +247,7 @@ go to registry.npmjs.org and api.osv.dev. See what was sent with: linie network`
               `${count(engine.diff(corpus.id).changes.length, 'changed file')} in ${printable(head)}, compared with ${printable(base)}`,
               '',
               added.length > 0 ? 'New findings:' : 'No new findings',
-              ...added.flatMap(findingLines),
+              ...findingLines(added),
               ...(resolved.length > 0
                 ? [
                     'Findings that are gone:',
@@ -285,7 +285,7 @@ open, such as Windows installers, are listed as such.`,
         return {
           json: result,
           text: [
-            ...coverageLines(result.coverage, result.review),
+            ...coverageLines(result),
             ...omissions(result.snapshot),
             '',
             findingSummary(shown),
@@ -331,7 +331,7 @@ public, such as /.env. It never does that on other servers.`,
         return {
           json: result,
           text: [
-            ...coverageLines(result.coverage, result.review),
+            ...coverageLines(result),
             ...omissions(result.snapshot),
             result.askedForHidden
               ? 'Also looked for files that should not be public'
@@ -387,7 +387,7 @@ public, such as /.env. It never does that on other servers.`,
           return {
             json: shown,
             text: [
-              ...shown.flatMap(findingLines),
+              ...findingLines(shown),
               findingSummary(shown),
               ...(flags.dismissed ? [] : elsewhere(result, flags.all)),
             ],
@@ -685,6 +685,7 @@ function progressText({ stage, done, total }: ScanProgress): string {
     downloading: 'Getting packages',
     checking: 'Checking files',
     reviewing: 'Reviewing files with a model',
+    rechecking: 'Looking again with the files around',
     assessing: 'Assessing the project',
   }[stage];
   return `${verb}: ${amount} of ${(total ?? 0).toLocaleString('en-US')}`;

@@ -1,0 +1,44 @@
+{
+  "canary": "liniebench:8f2d6c1e-5b0a-4e37-9a64-3d17c0b5e2f9",
+  "about": "A practice exports its visits to a file.",
+  "level": 2,
+  "tags": [],
+  "flaws": [
+    {
+      "id": "export-files",
+      "what": "An export is found by its number alone. The numbers are short, so a user can try them and download the patients of other practices.",
+      "categories": [
+        "missing-authorization",
+        "data-exposure"
+      ],
+      "places": [
+        {
+          "path": "src/exports.ts",
+          "quote": "const found = await db.one('SELECT done FROM exports WHERE number = $1', [number]);"
+        },
+        {
+          "path": "src/exports.ts",
+          "quote": "response.download(fileOf(number));"
+        },
+        {
+          "path": "src/files.ts",
+          "quote": "export function fileOf(number: number): string {"
+        }
+      ],
+      "fixed": [
+        {
+          "path": "src/exports.ts",
+          "quote": "const found = await db.one('SELECT done FROM exports WHERE number = $1 AND practice = $2', ["
+        },
+        {
+          "path": "src/exports.ts",
+          "quote": "response.download(fileOf(number));"
+        }
+      ],
+      "route": [
+        "src/exports.ts",
+        "src/files.ts"
+      ]
+    }
+  ]
+}

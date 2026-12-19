@@ -49,6 +49,7 @@ export function handOff(result: ScanResult): MarkdownDocument {
 
 function task(finding: Finding, index: number): MarkdownBlockNode[] {
   const byModel = isFromModel(finding);
+  const by = finding.perhapsPreventedBy;
   return [
     heading(
       2,
@@ -65,6 +66,17 @@ function task(finding: Finding, index: number): MarkdownBlockNode[] {
       ],
     ]),
     ...(finding.evidence ? [paragraph(strong('Code:'), ' ', quoted(finding.evidence))] : []),
+    ...(by
+      ? [
+          paragraph(
+            strong('Check this first:'),
+            ' perhaps ',
+            quoted(`${by.path}:${by.line}`),
+            ' prevents it already: ',
+            quoted(by.code),
+          ),
+        ]
+      : []),
     paragraph(strong('Why it matters:'), ' ', byModel ? quoted(finding.detail) : finding.detail),
     paragraph(
       strong('Done when:'),

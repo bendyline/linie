@@ -1,6 +1,8 @@
 import { hash, randomUUID } from 'node:crypto';
 import type { z } from 'zod';
+import { explainFields } from './explain.ts';
 import type { AiPort } from './port.ts';
+import type { Reference } from './reference.ts';
 import type { Strategy } from './strategy.ts';
 
 /** The rules that hold for every question, whatever it is about. */
@@ -13,6 +15,8 @@ export interface Asker {
   ai: AiPort;
   model: string;
   strategy: Strategy;
+  /** Needed by strategies that use it. */
+  reference?: Reference | null | undefined;
   seed?: number | undefined;
   signal?: AbortSignal | undefined;
 }
@@ -21,6 +25,8 @@ export interface Question<Schema extends z.ZodType> {
   schema: Schema;
   jsonSchema: object;
   maxTokens: number;
+  /** It judges a claim. Strategies can let a model think about these alone. */
+  isSecondLook?: boolean;
   /** Put in this order. Questions that start with the same parts are answered faster. */
   parts: readonly string[];
 }
@@ -28,21 +34,36 @@ export interface Question<Schema extends z.ZodType> {
 /** Thinking counts as part of the answer, so it needs room of its own. */
 const THINKING_TOKENS = 6000;
 
+/** Models sometimes repeat themselves until the room is gone. Put another way, they rarely do it again. */
+const SHORTER = 'Keep the answer short. Say each thing once.';
+
 /** Ask a model for an answer in a fixed shape. Returns the answer, or why there is none. */
 export async function ask<Schema extends z.ZodType>(
-  { ai, model, strategy: { thinking }, seed, signal }: Asker,
+  { ai, model, strategy: { thinking, fields }, seed, signal }: Asker,
   question: Question<Schema>,
 ): Promise<z.infer<Schema> | string> {
-  const reply = await ai.complete({
-    model,
-    system: SYSTEM,
-    prompt: question.parts.join('\n\n'),
-    schema: question.jsonSchema,
-    maxTokens: question.maxTokens + (thinking === 'off' ? 0 : THINKING_TOKENS),
-    thinking: thinking !== 'off',
-    seed,
-    signal,
-  });
+  const mayThink =
+    thinking === 'model-default' || (thinking === 'second-look' && question.isSecondLook === true);
+  const complete = (parts: readonly string[], thinks: boolean) =>
+    ai.complete({
+      model,
+      system: SYSTEM,
+      prompt: parts.join('\n\n'),
+      schema: question.jsonSchema,
+      maxTokens: question.maxTokens + (thinks ? THINKING_TOKENS : 0),
+      thinking: thinks,
+      seed,
+      signal,
+    });
+  const parts = [
+    ...question.parts,
+    ...(fields === 'explained' || (fields === 'first-look' && !question.isSecondLook)
+      ? [explainFields(question.jsonSchema)]
+      : []),
+  ];
+  let reply = await complete(parts, mayThink);
+  // Whoever thought until the room was gone would do it again.
+  if (reply.truncated) reply = await complete([...parts, SHORTER], false);
   if (reply.truncated) return 'The answer was too long';
   let json: unknown;
   try {

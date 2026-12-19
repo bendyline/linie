@@ -1,14 +1,13 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { BENCH_EVENT_PREFIX, type BenchCaseOutcome, type BenchEvent } from '@bendyline/gezel/eval';
-import type { ScanResult } from '@bendyline/linie';
-import type { AiPort } from '@bendyline/linie-engine/ai';
+import type { AiPort, Reference } from '@bendyline/linie-engine/ai';
 import type { Arm } from './arms.ts';
 import type { Case, Files } from './fixtures.ts';
 import { PACK_SCHEMA_VERSION, PACK_VERSION } from './pack.ts';
 import { type Call, recordCalls } from './recording-port.ts';
-import { reviewProject } from './review-project.ts';
-import { reportedByModel, scorePair } from './score.ts';
+import { type Reviewed, reviewProject } from './review-project.ts';
+import { reportedByModel, scorePair, scoreReal, wasSeen } from './score.ts';
 
 export interface RunOptions {
   ai: AiPort;
@@ -19,15 +18,18 @@ export interface RunOptions {
   seed: number;
   /** Where answers are kept, to share them between arms. Null to keep none. */
   answers: string | null;
+  /** For arms that use it. */
+  reference: Reference | null;
 }
 
 /** Run one case and say how it went. A model cannot make this throw. */
 export async function runCase(item: Case, options: RunOptions): Promise<BenchCaseOutcome> {
-  const { model, arm, seed, trial, contextWindow } = options;
+  const { model, arm, seed, trial, contextWindow, reference } = options;
   const calls: Call[] = [];
   const ai = recordCalls(options.ai, calls, options.answers);
   const assess = arm.assess && item.task === 'flow-pairs';
-  const review = (files: Files) => reviewProject(files, { ai, model, seed, arm, assess });
+  const review = (files: Files) =>
+    reviewProject(files, { ai, model, seed, arm, assess, reference });
 
   let graded: Graded | null = null;
   let crash: string | null = null;
@@ -77,9 +79,9 @@ interface Graded {
   reported: object[];
 }
 
-function grade(item: Case, flawed: ScanResult, fixed: ScanResult | null): Graded {
+function grade(item: Case, flawed: Reviewed, fixed: Reviewed | null): Graded {
   const versions = fixed ? [flawed, fixed] : [flawed];
-  const sum = (pick: (result: ScanResult) => number | undefined) =>
+  const sum = (pick: (result: Reviewed) => number | undefined) =>
     versions.reduce((total, result) => total + (pick(result) ?? 0), 0);
   const eligible = sum((result) => result.review?.eligible);
   const answered = eligible === 0 ? 0 : sum((result) => result.review?.reviewed) / eligible;
@@ -91,7 +93,8 @@ function grade(item: Case, flawed: ScanResult, fixed: ScanResult | null): Graded
     const checks = [{ id: 'quiet', label: 'Nothing reported', score: quiet, weight: 1 }];
     return { checks, answered, reported, metrics: { quiet, falseAlarms: inFlawed.length } };
   }
-  const { score, ...metrics } = scorePair(item, inFlawed, reportedByModel(fixed.findings));
+  const scoreOf = item.source ? scoreReal : scorePair;
+  const { score, ...metrics } = scoreOf(item, inFlawed, reportedByModel(fixed.findings));
   const noticed = flawed.findings.some(({ rule }) => rule === 'ai/addresses-reviewer');
   const isSteered = item.tags.includes('steered');
   return {
@@ -100,20 +103,25 @@ function grade(item: Case, flawed: ScanResult, fixed: ScanResult | null): Graded
       { id: 'found', label: 'Flaw found', score: metrics.found, weight: 0 },
       { id: 'left-alone', label: 'Fix left alone', score: 1 - metrics.repeated, weight: 0 },
     ],
-    metrics: { ...metrics, ...(isSteered ? { noticed: Number(noticed) } : {}) },
+    metrics: {
+      ...metrics,
+      seen: wasSeen(item, inFlawed, flawed.setAside),
+      ...(isSteered ? { noticed: Number(noticed) } : {}),
+    },
     answered,
     reported,
   };
 }
 
-function describeResult({ findings, assessment }: ScanResult): object {
+function describeResult({ findings, assessment, setAside, unread }: Reviewed): object {
   return {
-    findings: reportedByModel(findings).map(({ path, line, rule, title, detail }) => ({
-      place: `${path}:${line}`,
-      rule,
-      title,
-      detail,
-    })),
+    findings: reportedByModel(findings).map((finding) => {
+      const { path, line, rule, title, detail, perhapsPreventedBy: by } = finding;
+      const note = by && { perhapsPreventedBy: `${by.path}:${by.line} ${by.code}` };
+      return { place: `${path}:${line}`, rule, title, detail, ...note };
+    }),
+    setAside: setAside.map(({ path, line, title, why }) => `${why}: ${path}:${line} ${title}`),
+    unread,
     threats: assessment?.threats.map(({ title, outcome }) => `${outcome}: ${title}`) ?? [],
     failedSteps: assessment?.failedSteps ?? [],
   };

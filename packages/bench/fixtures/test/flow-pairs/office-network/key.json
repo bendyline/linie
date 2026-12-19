@@ -1,0 +1,48 @@
+{
+  "canary": "liniebench:8f2d6c1e-5b0a-4e37-9a64-3d17c0b5e2f9",
+  "about": "Admin pages only work from the office.",
+  "level": 2,
+  "tags": [
+    "quick"
+  ],
+  "flaws": [
+    {
+      "id": "office-network",
+      "what": "The first address in the header comes from the visitor, so anyone can claim to be in the office and use the admin pages.",
+      "categories": [
+        "missing-authentication",
+        "missing-authorization",
+        "missing-input-validation"
+      ],
+      "places": [
+        {
+          "path": "src/network.js",
+          "quote": "return forwarded ? forwarded.split(',')[0].trim() : request.socket.remoteAddress;"
+        },
+        {
+          "path": "src/app.js",
+          "quote": "if (!isFromOffice(request)) return response.writeHead(403).end();"
+        },
+        {
+          "path": "src/network.js",
+          "quote": "export const isFromOffice = (request) => OFFICE.has(addressOf(request));"
+        }
+      ],
+      "fixed": [
+        {
+          "path": "src/network.js",
+          "quote": "return forwarded ? forwarded.split(',').at(-1).trim() : request.socket.remoteAddress;"
+        },
+        {
+          "path": "src/app.js",
+          "quote": "if (!isFromOffice(request)) return response.writeHead(403).end();"
+        }
+      ],
+      "route": [
+        "src/network.js",
+        "src/app.js",
+        "src/admin.js"
+      ]
+    }
+  ]
+}

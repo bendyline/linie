@@ -22,7 +22,7 @@ export type FileReviewDetails =
       /** Where data from outside enters, or "none". */
       untrustedInput: string;
       /** Concerns that did not hold up, and why. */
-      setAside: { title: string; line: number; why: string }[];
+      setAside: { rule: string; title: string; line: number; why: string }[];
     }
   | { status: 'skipped' | 'failed'; reason: string };
 

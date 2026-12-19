@@ -8,6 +8,7 @@ import { contextWindow, createEndpointPort } from './endpoint-port.ts';
 import { type Case, type FixtureSet, TASK_IDS, loadFixtures } from './fixtures.ts';
 import { runLocal } from './local.ts';
 import { describePack } from './pack.ts';
+import { findReference } from './reference.ts';
 import { runPack } from './run.ts';
 
 const USAGE = `Liniebench measures how well models, and ways to use them, review code for security.
@@ -23,7 +24,12 @@ const USAGE = `Liniebench measures how well models, and ways to use them, review
       Print what can be run, as JSON, for a harness.
 
   run --endpoint <url> --model <id> --out-dir <folder> [--arm <id>] [--trial <n>] [--seed <n>]
+      [--answers <folder>]
       Run cases for a harness. A token for the endpoint goes in LINIEBENCH_ENDPOINT_TOKEN.
+      With a folder for answers, arms that ask a model the same question share its answer.
+
+Arms that use the security reference take it from the desktop build, or from the folder in
+LINIEBENCH_REFERENCE.
 
 local and run also take --tasks, --cases and --tags to run fewer cases.
 A set is dev (the default for check and local), test, or a folder elsewhere.
@@ -47,6 +53,7 @@ const OPTIONS = {
   seed: { type: 'string' },
   label: { type: 'string' },
   'out-dir': { type: 'string' },
+  answers: { type: 'string' },
   /** Accepted for the harness. Nothing in a case depends on the date. */
   now: { type: 'string' },
   help: { type: 'boolean' },
@@ -124,9 +131,10 @@ const COMMANDS: Record<string, () => Promise<void> | void> = {
       model: endpoint.model,
       contextWindow: await contextWindow(endpoint),
       arm: findArm(values.arm ?? PRODUCT),
+      reference: findReference(),
       trial,
       seed: count('seed', 1000 + trial),
-      answers: null,
+      answers: values.answers ? resolve(values.answers) : null,
       outDir: resolve(required('out-dir')),
       print: (line) => console.log(line),
     });
@@ -152,6 +160,7 @@ const COMMANDS: Record<string, () => Promise<void> | void> = {
           own?.prepareModel(id, { onProgress: ({ message }) => note(message) }),
         contextWindow: endpoint && (await contextWindow(endpoint)),
         ...{ models, arms, cases, fixtures, trials, note },
+        reference: findReference(),
         parallel: count('parallel', 1, 1),
         folder: join(RUNS, (values.label ?? 'latest').replaceAll(/[^\w.-]+/g, '_')),
       });

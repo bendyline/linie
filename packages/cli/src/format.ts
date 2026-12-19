@@ -1,13 +1,12 @@
 import {
   type AiModel,
   type Assessment,
-  type Coverage,
   type FileChange,
   type Finding,
   type Omission,
   type PackageHealth,
-  type ReviewCoverage,
   SEVERITIES,
+  type ScanResult,
   type Snapshot,
   bytes,
   isFromModel,
@@ -60,7 +59,12 @@ export function changeLine(change: FileChange): string {
 }
 
 /** What was and was not checked. Gaps get their own line, so they are not missed. */
-export function coverageLines(coverage: Coverage, review: ReviewCoverage | null): string[] {
+export function coverageLines({
+  coverage,
+  review,
+  findings,
+}: Pick<ScanResult, 'coverage' | 'review' | 'findings'>): string[] {
+  const noted = findings.filter((finding) => finding.perhapsPreventedBy !== null).length;
   const gaps: [number, string][] = [
     [coverage.pending, 'not checked yet'],
     [coverage.failed, 'could not be checked (tried again next time)'],
@@ -76,6 +80,9 @@ export function coverageLines(coverage: Coverage, review: ReviewCoverage | null)
           ...(review.failed > 0 ? [`${count(review.failed, 'file')} got no usable answer`] : []),
           ...(review.setAside > 0
             ? [`${count(review.setAside, 'concern')} set aside because the code did not show them`]
+            : []),
+          ...(noted > 0
+            ? [`${count(noted, 'finding')} perhaps prevented by another file, as noted on each`]
             : []),
         ]
       : []),
@@ -95,19 +102,44 @@ export function findingSummary(findings: readonly Finding[]): string {
   return `${count(findings.length, 'finding')}: ${parts.join(', ')}`;
 }
 
-export function findingLines(finding: Finding): string[] {
+/** Every finding. The same text is often in many files, and is then shown once, with all its places. */
+export function findingLines(findings: readonly Finding[]): string[] {
+  const alike = Map.groupBy(findings, (finding) => {
+    const { rule, severity, title, detail, evidence, perhapsPreventedBy, triage } = finding;
+    const text = evidence.toLowerCase();
+    return JSON.stringify([rule, severity, title, detail, text, perhapsPreventedBy, triage]);
+  });
+  return [...alike.values()].flatMap(([first, ...others]) =>
+    first ? [...oneFinding(first), ...otherPlaces(others), ''] : [],
+  );
+}
+
+function otherPlaces(findings: readonly Finding[]): string[] {
+  if (findings.length === 0) return [];
+  return [
+    `  The same in ${count(findings.length, 'other place')}:`,
+    ...findings.map(
+      ({ path, line, fingerprint }) => `    ${printable(path)}:${line}  id ${fingerprint}`,
+    ),
+  ];
+}
+
+function oneFinding(finding: Finding): string[] {
   const { severity, title, path, line, evidence, fingerprint, rule, triage } = finding;
+  const by = finding.perhapsPreventedBy;
   return [
     // A model's words are untrusted text too.
     `${severity.toUpperCase()}  ${printable(title)}`,
     `  ${printable(path)}:${line}`,
     `  ${printable(evidence)}`,
     ...(isFromModel(finding) ? [`  A model says: ${printable(finding.detail)}`] : []),
+    ...(by
+      ? [`  Perhaps prevented by ${printable(by.path)}:${by.line}`, `    ${printable(by.code)}`]
+      : []),
     `  ${rule}  id ${fingerprint}`,
     ...(triage
       ? [`  dismissed as ${triage.state}${triage.note ? `: ${printable(triage.note)}` : ''}`]
       : []),
-    '',
   ];
 }
 

@@ -6,6 +6,8 @@ import type { AiReply, AiRequest } from './port.ts';
  * and the benchmark share this, so the benchmark measures what people get.
  */
 export function chatRequest(request: AiRequest) {
+  // It only says which standard the schema follows, and some hosts refuse it.
+  const { $schema: _, ...schema } = request.schema as { $schema?: string };
   return {
     model: request.model,
     messages: [
@@ -19,7 +21,7 @@ export function chatRequest(request: AiRequest) {
     ...(request.seed === undefined ? {} : { seed: request.seed }),
     response_format: {
       type: 'json_schema' as const,
-      json_schema: { name: 'answer', schema: request.schema, strict: true },
+      json_schema: { name: 'answer', schema, strict: true },
     },
   };
 }

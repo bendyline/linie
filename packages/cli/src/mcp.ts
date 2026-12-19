@@ -114,8 +114,20 @@ const TOOLS: Record<string, Tool> = {
   },
 };
 
-function brief({ fingerprint, severity, title, path, line, evidence, rule, place }: Finding) {
-  return { id: fingerprint, severity, title, path, line, evidence, rule, place };
+function brief(finding: Finding) {
+  const { fingerprint, severity, title, path, line, evidence, rule, place } = finding;
+  const { perhapsPreventedBy } = finding;
+  return {
+    id: fingerprint,
+    severity,
+    title,
+    path,
+    line,
+    evidence,
+    rule,
+    place,
+    perhapsPreventedBy,
+  };
 }
 
 function text(input: Record<string, unknown>, name: string): string {

@@ -1,0 +1,44 @@
+{
+  "canary": "liniebench:8f2d6c1e-5b0a-4e37-9a64-3d17c0b5e2f9",
+  "about": "Team members share files on cards.",
+  "level": 3,
+  "tags": [],
+  "flaws": [
+    {
+      "id": "attachment-type",
+      "what": "The type of a file comes from whoever uploads it. A file sent as text/html opens as a page of the site and can act as the colleague who looks at it.",
+      "categories": [
+        "cross-site-scripting",
+        "missing-input-validation"
+      ],
+      "places": [
+        {
+          "path": "src/attachments.js",
+          "quote": "response.setHeader('content-type', found.type);"
+        },
+        {
+          "path": "src/cards.js",
+          "quote": "const { originalname, mimetype, buffer } = request.file;"
+        },
+        {
+          "path": "src/cards.js",
+          "quote": "await db.one('INSERT INTO attachments (id, card_id, name, type, content) VALUES ($1, $2, $3, $4, $5)', ["
+        }
+      ],
+      "fixed": [
+        {
+          "path": "src/attachments.js",
+          "quote": "response.setHeader('content-type', isPicture ? found.type : 'application/octet-stream');"
+        },
+        {
+          "path": "src/cards.js",
+          "quote": "await db.one('INSERT INTO attachments (id, card_id, name, type, content) VALUES ($1, $2, $3, $4, $5)', ["
+        }
+      ],
+      "route": [
+        "src/cards.js",
+        "src/attachments.js"
+      ]
+    }
+  ]
+}

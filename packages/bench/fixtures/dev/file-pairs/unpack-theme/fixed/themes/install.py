@@ -3,6 +3,8 @@ import os
 import zipfile
 
 THEMES = "/srv/blog/themes"
+MAX_FILES = 1000
+MAX_BYTES = 50_000_000
 
 
 def install_theme(name, upload):
@@ -11,7 +13,11 @@ def install_theme(name, upload):
     os.makedirs(target, exist_ok=True)
     root = os.path.realpath(target)
     with zipfile.ZipFile(io.BytesIO(upload)) as archive:
-        for entry in archive.infolist():
+        entries = archive.infolist()
+        # Reading stops at the size that an entry claims to have.
+        if len(entries) > MAX_FILES or sum(entry.file_size for entry in entries) > MAX_BYTES:
+            raise ValueError("The theme is too large")
+        for entry in entries:
             if entry.is_dir():
                 continue
             path = os.path.realpath(os.path.join(target, entry.filename))

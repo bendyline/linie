@@ -111,8 +111,9 @@ const WEAKNESSES: readonly CodeRule[] = [
     title: 'Builds a database query from variable text',
     detail: 'Input can change the meaning of the query. Use query parameters.',
     cwe: 'CWE-89',
+    // A constant in capitals, or question marks for parameters, cannot carry input.
     pattern:
-      /\b(?:query|execute|raw|prepare)\s*\(\s*(?:`|f['"]{1,3})\s*(?:SELECT|INSERT|UPDATE|DELETE|REPLACE)\b[^`;]{0,400}?\{/gi,
+      /\b(?:[Qq]uery|[Ee]xecute|[Rr]aw|[Pp]repare)\s*\(\s*(?:`|f['"]{1,3})\s*(?:SELECT|INSERT|UPDATE|DELETE|REPLACE|[Ss]elect|[Ii]nsert|[Uu]pdate|[Dd]elete|[Rr]eplace)\b[^`;]{0,400}?\{(?!\s{0,4}(?:[A-Z][A-Z0-9_]{1,60}|placeholders|[\w.]{1,80}\.map\(\(\) => ['"]\?['"]\)\.join\(['"], ?['"]\))\s{0,4}\})/g,
   },
   {
     id: 'weakness/request-in-path',

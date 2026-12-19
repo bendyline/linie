@@ -186,6 +186,8 @@ describe('weak code', () => {
     ['a.py', 'os.system("ping " + host)', 'weakness/shell-command'],
     ['a.js', 'eval(input)', 'weakness/dynamic-code'],
     ['a.js', 'db.query(`SELECT * FROM users WHERE id = ${id}`)', 'weakness/sql-text'],
+    ['a.js', 'db.query(`select * from a limit ${MAX_ROWS} offset ${offset}`)', 'weakness/sql-text'],
+    ['a.py', 'cursor.execute(f"SELECT * FROM {table} WHERE id = ?", (id,))', 'weakness/sql-text'],
     ['a.js', 'res.sendFile(req.query.file)', 'weakness/request-in-path'],
     ['a.py', 'yaml.load(text)', 'weakness/unsafe-loading'],
     ['a.js', 'https.request({ rejectUnauthorized: false })', 'weakness/unchecked-certificate'],
@@ -200,6 +202,9 @@ describe('weak code', () => {
     ['a.js', 'class Page { eval(code) { return run(code); } }'],
     ['a.js', '/**\n * Uses `eval(code)`.\n */'],
     ['a.js', "db.query('SELECT * FROM users WHERE id = ?', [id])"],
+    ['a.js', 'db.prepare(`SELECT * FROM jobs WHERE tries < ${MAX_TRIES}`)'],
+    ['a.js', 'db.prepare(`SELECT * FROM a WHERE b IN (${placeholders})`)'],
+    ['a.js', "db.prepare(`SELECT * FROM a WHERE b IN (${ids.map(() => '?').join(', ')})`)"],
     ['a.py', 'yaml.load(text, Loader=yaml.SafeLoader)'],
     ['a.js', 'const delay = Math.random() * 100;'],
   ])('accepts %s: %s', (path, text) => {

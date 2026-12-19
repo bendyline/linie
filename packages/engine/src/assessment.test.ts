@@ -211,7 +211,6 @@ describe('a strategy that follows what files rely on', () => {
   });
   const review = {
     purpose: 'A file.',
-    abilities: [],
     untrustedInput: 'none',
     assumes: 'none',
     passesOn: 'None.',
@@ -272,5 +271,55 @@ describe('a strategy that follows what files rely on', () => {
     const prompts = ai.prompts.join();
     expect(prompts).not.toContain('imports src/export.js');
     expect(prompts).not.toContain('relies on');
+  });
+});
+
+describe('a strategy that reads related files together', () => {
+  const together = (bundleChars: number) =>
+    StrategySchema.parse({ project: { steps: [], threats: false, bundleChars } });
+  let asked: string[];
+
+  beforeEach(() => {
+    const answer = ai.complete;
+    asked = [];
+    ai.complete = async (request) => {
+      if (!request.prompt.includes('Task: these files work together')) return answer(request);
+      asked.push(request.prompt);
+      const concerns = request.prompt.includes(ROUTE) ? [concern] : [];
+      return { text: JSON.stringify({ flows: [], concerns }), truncated: false };
+    };
+  });
+  const filesIn = (prompt = '') =>
+    [...prompt.matchAll(/This is the file "([^"]+)"/g)].map(([, path]) => path);
+  const run = (bundleChars: number) =>
+    engine.assess('shop', { model: MODEL.id, strategy: together(bundleChars) });
+
+  it('asks one question about files that import each other, and checks the answer', async () => {
+    write('src/unrelated.js', 'export const day = 24;\n');
+    await engine.scan('shop');
+    const assessment = await run(40_000);
+    expect(asked.map(filesIn).map((paths) => paths.toSorted())).toEqual([
+      ['src/export.js', 'src/routes.js'],
+      ['src/unrelated.js'],
+    ]);
+    expect(assessment).toMatchObject({ threats: [], failedSteps: [] });
+    expect(ai.asked).toEqual(['secondLook']);
+    expect(fromModel()).toMatchObject([{ path: 'src/routes.js', line: 2 }]);
+  });
+
+  it('makes smaller groups when there is less room, and leaves no file out', async () => {
+    write('src/export.js', `export const exportAll = 1;\n${'// More.\n'.repeat(600)}`);
+    await engine.scan('shop');
+    await run(6_000);
+    expect(asked.flatMap(filesIn).toSorted()).toEqual(['src/export.js', 'src/routes.js']);
+    expect(asked).toHaveLength(2);
+  });
+
+  it('shows all of a long file when the others are short', async () => {
+    write('src/export.js', `export const exportAll = 1;\n${'// More.\n'.repeat(600)}`);
+    await engine.scan('shop');
+    await run(12_000);
+    expect(asked).toHaveLength(1);
+    expect(asked[0]).not.toContain('It shows the first');
   });
 });

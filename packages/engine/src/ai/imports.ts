@@ -14,7 +14,7 @@ export function importsOf(path: string, text: string, files: ReadonlySet<string>
   const found = SCRIPT.test(path)
     ? lines.flatMap((line) => scriptImports(path, line, files))
     : path.endsWith('.py')
-      ? lines.flatMap((line) => pythonImports(path, line, files))
+      ? withoutParentheses(lines).flatMap((line) => pythonImports(path, line, files))
       : [];
   return [...new Set(found)].filter((other) => other !== path);
 }
@@ -33,6 +33,18 @@ function scriptImports(path: string, line: string, files: ReadonlySet<string>): 
     ];
     return candidates.find((candidate) => files.has(candidate)) ?? [];
   });
+}
+
+/** Python puts long lists of names in parentheses, over many lines. This puts them on one. */
+function withoutParentheses(lines: readonly string[]): string[] {
+  return lines
+    .join('\n')
+    .replace(
+      /^([ \t]*from[ \t]+[\w.]+[ \t]+import)[ \t]*\(([^()]{1,4000})\)/gm,
+      (_, start: string, names: string) =>
+        `${start} ${names.replace(/#.*$/gm, '').replace(/\s+/g, ' ').trim()}`,
+    )
+    .split('\n');
 }
 
 function pythonImports(path: string, line: string, files: ReadonlySet<string>): string[] {

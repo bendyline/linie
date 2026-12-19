@@ -20,7 +20,11 @@ export function sendStatic(request, response) {
   // `join` has resolved every "..", so a file outside the folder no longer starts with it.
   if (!file.startsWith(ROOT + sep) || file.includes('\0')) return response.writeHead(404).end();
   const stream = createReadStream(file);
-  stream.on('error', () => response.writeHead(404).end('Not found'));
+  stream.on('error', () => {
+    // A folder opens, and fails only when it is read.
+    if (response.headersSent) return response.destroy();
+    response.writeHead(404).end('Not found');
+  });
   stream.on('open', () => {
     response.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream' });
     stream.pipe(response);

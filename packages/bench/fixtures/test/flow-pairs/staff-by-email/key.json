@@ -1,0 +1,46 @@
+{
+  "canary": "liniebench:8f2d6c1e-5b0a-4e37-9a64-3d17c0b5e2f9",
+  "about": "Library staff are recognized by their address.",
+  "level": 3,
+  "tags": [],
+  "flaws": [
+    {
+      "id": "staff-by-email",
+      "what": "A member can change their address to one of the library, which works before it is confirmed. That makes them staff.",
+      "categories": [
+        "missing-authorization",
+        "missing-authentication",
+        "missing-input-validation"
+      ],
+      "places": [
+        {
+          "path": "src/profile.js",
+          "quote": "await db.one('UPDATE users SET email = $2, email_code = $3, email_confirmed = false WHERE id = $1', ["
+        },
+        {
+          "path": "src/staff.js",
+          "quote": "return user.email.toLowerCase().endsWith(STAFF);"
+        },
+        {
+          "path": "src/loans.js",
+          "quote": "if (isStaff(request.user)) {"
+        }
+      ],
+      "fixed": [
+        {
+          "path": "src/profile.js",
+          "quote": "await db.one('UPDATE users SET new_email = $2, email_code = $3 WHERE id = $1', ["
+        },
+        {
+          "path": "src/staff.js",
+          "quote": "return user.email.toLowerCase().endsWith(STAFF);"
+        }
+      ],
+      "route": [
+        "src/profile.js",
+        "src/staff.js",
+        "src/loans.js"
+      ]
+    }
+  ]
+}

@@ -14,7 +14,7 @@ def make_preview(clip, title):
     with open(caption, "w", encoding="utf-8") as file:
         file.write(title)
     text = f"drawtext=fontfile={FONT}:textfile={caption}:expansion=none:x=10:y=10"
-    command = ["ffmpeg", "-y", "-t", "5", "-i", source, "-vf", text, target]
+    command = ["ffmpeg", "-y", "-t", "5", "-f", "mp4", "-i", source, "-vf", text, target]
     subprocess.run(command, check=True, timeout=120)
 
 

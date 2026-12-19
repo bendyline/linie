@@ -1,6 +1,8 @@
 import { join } from 'node:path';
 import { LinieError } from '@bendyline/linie';
 import { chatRequest, readChatReply } from './chat.ts';
+import { againAfterCrash } from './crash.ts';
+import { createQueue } from './in-turn.ts';
 import type { AiPort } from './port.ts';
 
 type Embedding = typeof import('@bendyline/gezel-app-sdk/host');
@@ -20,6 +22,8 @@ type Connection = Awaited<ReturnType<Embedding['connectDesktopEmbedding']>>;
  */
 export function createGezelPort(linieHome: string): AiPort {
   let connection: Promise<Connection> | null = null;
+  /** Gezel refuses to prepare a model while it is busy with another, or the same one. */
+  const inTurn = createQueue();
 
   const connect = () => {
     connection ??= start(join(linieHome, 'gezel')).catch((error) => {
@@ -56,24 +60,28 @@ export function createGezelPort(linieHome: string): AiPort {
 
     async prepareModel(id, options = {}) {
       const { models } = await connect();
-      await models.prepare(id, {
-        allowDownload: true,
-        ...(options.signal && { signal: options.signal }),
-        onProgress: ({ percent, bytesWritten, totalBytes, message }) => {
-          const done = bytesWritten ?? 0;
-          options.onProgress?.({
-            message,
-            percent: (totalBytes ? (100 * done) / totalBytes : percent) ?? null,
-            bytes: totalBytes ? { done, total: totalBytes } : null,
-          });
-        },
+      await inTurn(() => {
+        options.signal?.throwIfAborted();
+        return models.prepare(id, {
+          allowDownload: true,
+          ...(options.signal && { signal: options.signal }),
+          onProgress: ({ percent, bytesWritten, totalBytes, message }) => {
+            const done = bytesWritten ?? 0;
+            options.onProgress?.({
+              message,
+              percent: (totalBytes ? (100 * done) / totalBytes : percent) ?? null,
+              bytes: totalBytes ? { done, total: totalBytes } : null,
+            });
+          },
+        });
       });
     },
 
     async complete(request) {
       const { app } = await connect();
       const options = request.signal ? { signal: request.signal } : {};
-      return readChatReply(await app.chat(chatRequest(request), options));
+      const ask = () => app.chat(chatRequest(request), options);
+      return readChatReply(await againAfterCrash(ask, request.signal));
     },
 
     async close() {

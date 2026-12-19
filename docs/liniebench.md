@@ -28,9 +28,18 @@ waiting, so compare them only within one run.
 The rest of the weight waits for two families that do not exist yet: describing an architecture (20%) and writing reports
 (10%). Until then the score is the mean of the families that ran.
 
-**A pair** scores 1 when the flaw is reported within three lines of a place in the key, and nothing like it is reported in the
-fixed version. Each false alarm elsewhere costs a quarter. A reviewer that reports nothing scores 0, and so does one
-that reports every line. Tests check both for every case.
+**A pair** scores 1 when the flaw is reported within three lines of a place in the key, and the same claim is not made
+about the fixed version. Each false alarm elsewhere costs a quarter, and one that is in both versions counts once. A
+reviewer that reports nothing scores 0, and so does one that reports every line. Tests check both for every case.
+
+**A flaw from a real project** is judged differently, because the fixed version of real code can hold other flaws. A case
+scores 1 when a claim about the changed code, with a fitting name, is made before the fix and not after it. *Chance* is the
+share of cases where it is the other way round. A score means something only as far as it is above that, so when two arms are
+compared, a case that went the wrong way counts against its arm. Otherwise an arm that just claims more would win. Read claims
+about fixed versions with care: some are real flaws that nobody has reported, and belong with the project, not in a public
+place.
+
+*Seen* counts flaws that a first look raised, also when the second look set them aside. *Found* counts those that were kept.
 
 **Quiet on safe files** stands beside the score. Inside it, a model that says nothing would gain.
 
@@ -48,11 +57,18 @@ Each case is a folder in `packages/bench/fixtures/<set>/<task>/<name>`:
 Models see only the files. Make the fixed version as close to the flawed one as it can be, and still right. If a careful
 person would report something in it, the case is wrong. Run `pnpm liniebench check` when done.
 
+Then have a frontier model review the case, and read what it reports in the fixed version. When this was done for the first
+time, all of its "false alarms" were flaws that nobody had meant to put there.
+
+A folder with only `same.json` is another case in the middle of more code, from `fixtures/shared`. It shows whether a strategy
+still works when most of a project has nothing to do with the flaw.
+
 | Set | For |
 | --- | --- |
-| `dev` | Trying prompts and strategies: 24 files, 8 projects and 8 decoys. Never for official scores, because the prompts were tuned on it. |
-| `test` | Official scores: 12 files, 4 projects and 6 decoys so far. Do not tune on it. |
-| Private sets | In `linie-internal`, for published scores. Not written yet. Use them with `--set <folder>`. |
+| `dev` | Trying prompts and strategies: 24 files, 16 projects and 8 decoys. Never for official scores, because the prompts were tuned on it. |
+| `test` | Official scores: 12 files, 8 projects and 6 decoys so far. Do not tune on it. |
+| `holdout` | Published scores: 8 files, 4 projects and 3 decoys, private, in `linie-internal/liniebench`. Use it with `--set <folder>`. |
+| `real-dev`, `real` | Published flaws of open-source packages, before and after the fix. Private too, 28 each. Tune on the first, and confirm on the second. |
 
 **The fixtures contain working flaws.** Never run them or install their packages.
 
@@ -67,54 +83,123 @@ version, so two strategies never mix. An arm is a named strategy to compare, lis
 | `threats-directly` | Lists threats without describing the project first |
 | `overview-only` | Leaves out data flows and access control |
 | `first-look` | Believes a concern without a second look |
+| `library` | Explains that the arguments of a library's functions can come from an attacker |
+| `depends` | Keeps a weakness that only a careless caller makes harmful, with low confidence |
+| `library-depends` | Both |
+| `name-last` | Asks for the category of a problem after its description, not before |
+| `candidate` | All three of these |
+| `withdraw` | Asks at the end of each concern whether it still holds, so that a model can take it back |
+| `withdraw-only` | The same, and no second look |
+| `library-withdraw` | `library` and `withdraw` |
 | `short-second-look` | Gives the second look a third of the room to answer |
+| `passes` | Asks one question for each family of flaws, instead of one about everything |
+| `reference` | Shows the second look what the [security reference](security-reference.md) says about the kind of flaw |
+| `reference-first` | Shows the first look short advice on the functions that a file uses |
+| `reference-both` | Both |
+| `bundles` | Reviews files together with those they import, and lists no threats |
+| `bundles-and-threats` | Does both, without describing the project first |
+| `recheck` | Reviews files, then looks at each finding again with the files around it |
+| `recheck-and-assess` | The same, and then looks at the project as a whole |
+| `explained` | Says in each question what the fields of the answer are for. Engines do not show a local model the schema of an answer |
+| `explained-first` | The same, but not where a claim is judged |
 | `larger-parts` | Shows twice as much code in one question |
 | `links` | Says which files import each other, and shows the neighbors of a threat's files |
 | `contracts` | Notes what each file relies on others to have checked, and what it passes on unchecked |
 | `assumptions` | Both, and checks what each file relies on against the files that call it |
 | `only-assumptions` | The same, without describing the project first |
 | `thinking` | Lets a model think before it answers |
+| `thinking-judge` | Lets it think only when it checks a claim |
 
 To try an idea: add a setting whose default is what happens today, add an arm that changes only that, and compare it with
-`product`. Look at cases won and lost, not only at the averages. With 32 pairs, only large differences mean anything: one arm
-has to win at least six cases and lose none before chance is an unlikely explanation.
+`product`. Look at cases won and lost, not only at the averages. Then:
+
+- **Expect noise.** When `product` ran twice on `dev` with only the random marks in its questions changed, 9 of 24 files had
+  another result, 4 better and 5 worse. The averages were 89 and 85. Use `--trials 3` before believing a small difference.
+- **One arm has to win at least six cases and lose none** before chance is an unlikely explanation.
+- **Confirm on cases that the idea was not made with.** Three ideas looked good in their first run and not in the second.
 
 `linie scan` and `linie assess` take `--strategy <file>` to try a strategy on a real project.
 
 ### Results
 
-Qwen 3.8 27B (4-bit), 18 pairs and 6 decoys from `dev`, one trial, 18 December 2026:
+One trial each unless it says more, on 18 and 19 December 2026, so differences of a few cases mean nothing. Qwen 4 35B (4-bit) is the model
+for daily comparisons. Claude Opus 5.5 shows what is possible, and is no choice in the product.
 
-| Arm | Score | Flaws found | Claimed in the fixed version too | Quiet on safe files | Minutes |
+**Files of our own**, `dev`. Quiet is the share of safe files left alone.
+
+| Arm | Qwen 4 35B | Quiet | Better / worse | p |
+| --- | --- | --- | --- | --- |
+| `product` | 89 | 100% | | |
+| `library` | 88 | 88% | 4 / 3 | 1.00 |
+| `candidate` | 82 | 63% | 1 / 4 | 0.38 |
+| `explained-first` | 82 | 100% | 1 / 2 | 1.00 |
+| `library-depends` | 77 | 88% | 2 / 6 | 0.29 |
+| `explained` | 77 | 63% | 1 / 5 | 0.22 |
+| `withdraw` | 75 | 88% | 4 / 6 | 0.75 |
+| `name-last` | 73 | 100% | 2 / 5 | 0.45 |
+| `first-look` | 64 | 75% | 1 / 12 | 0.00 |
+
+Opus gets 95 with `product`. Qwen 3.8 27B gets 94, and 72 without the second look, on the 18 pairs and 6 decoys there were
+then. `passes`, `reference` and `reference-first` were no better than `product` on 19 cases, and were stopped.
+
+**Flaws of real projects.** Chance is in brackets.
+
+| Arm | Qwen 4, `real-dev` | Qwen 4, `real` | Opus, `real-dev` | Opus, `real` |
+| --- | --- | --- | --- | --- |
+| `product` | 11 (4) | 25 (7) | 39 (4) | 29 (14) |
+| `library` | 11 (0) | | 61 (7) | |
+| `library-depends` | 25 (4) | 32 (25) | | |
+| `candidate` | 32 (14) | 32 (25) | | |
+| `explained` | 29 (7) | 21 (4) | | |
+| `explained-first` | 29 (7) | 21 (7) | | |
+
+**Flaws that span files**, with Qwen 4. Better and worse are against `product`.
+
+| Arm | `dev`, 16 | `test`, 8 | Better / worse, both | p | Questions, `dev` |
 | --- | --- | --- | --- | --- | --- |
-| `product` | 94 | 17 of 18 | 0 | 6 of 6 | 9.0 |
-| `first-look` | 72 | 17 of 18 | 4 | 6 of 6 | 6.2 |
+| `product` | 56 | 44 | | | 914 |
+| `files-only` | 67 | 50 | 5 / 1 | 0.22 | 573 |
+| `bundles` | 56 | | 4 / 3 | 1.00 | 816 |
+| `recheck` | 84 | 47 | 9 / 1 | 0.02 | 620 |
 
-The second look removes false claims and loses no flaw, for half as much time again. It won 4 cases and lost none, which
-chance could still explain (p = 0.13). Earlier measurements with a 4B model point the same way.
+On all of `test`, which nothing was tuned on, `product` gets 58 (files 73, flows 44), `files-only` 61 and `recheck` 60. All
+three leave every safe file alone.
 
-One project, `share-link`, with the same model. A single case proves nothing, but it shows where to look:
+What this says:
 
-- **Checking what files rely on found the flaw** (`only-assumptions`). File reviews alone and a plain list of threats did not.
-  It asked 48 questions, where they asked 14 and 29.
-- **The second look runs out of room in questions about several files.** Three of its answers were cut off at 400 tokens, and
-  a cut-off answer confirms nothing. With 1,200 tokens none were, three threats that "could not be checked" were settled, and
-  a second, more serious finding was confirmed. The fixed version stayed clean. In a scan of real code, one of nine concerns
-  that were set aside had no usable answer either. So 1,200 is now the default.
-- The notes about what a file relies on are uneven. Some only repeat the question.
+- **Qwen 4 finds flaws that span files while it reads one file at a time**: all 16 in `dev`. It loses points because it makes
+  the same claim when another file prevents the attack.
+- **`recheck` removes such claims, and is not proven.** It did well on `dev` and changed nothing on `test`. Of 17 findings that
+  it set aside, 16 were rightly gone. The other one was a real flaw. So it stays off.
+- **The ladder does not help to find flaws.** File reviews alone were at least as good, for two thirds of the questions.
+- **`bundles` helps Opus and not Qwen 4**: 98 against 56 with `files-only` on 12 projects.
+- **The second look works.** It is the one difference that chance cannot explain. Without it, a model reports the same flaw in
+  the fixed version too.
+- **Asking differently about libraries is not proven.** On the flaws it was tuned on, `candidate` looked much better. On
+  others, all of the gain was in claims that also appear after the fix. Over both halves it finds 18 flaws and is wrong 11
+  times, where `product` finds 10 and is wrong 3 times: the same 7 in the end.
+- **Explaining the fields of an answer changes little.** `explained-first` did better on `test` (91 against 78, three trials),
+  worse on `dev` (81 against 87, two trials) and about the same on real flaws. In all 92 cases it is better in 14 and worse
+  in 11 (p = 0.69). Explained where a claim is judged too, it makes the model stop answering that the code already
+  prevents the attack.
+- **Opus may gain from `library`**: 5 better, none worse, p = 0.06. Try it again with a larger local model.
+- **Real flaws are much harder than ours.** Qwen 4 raises about 40% of them in the first look, and its second look drops more
+  than half of those. Judging is where it loses most.
 
 ## For the harness
 
 `describe` and `run` follow version 2 of Gezel's task pack contract. Gezel starts `packages/bench/dist/cli.js` after
 `pnpm build`.
 
+- `--answers <folder>` lets the arms of one model share answers to the same question.
+- Arms that use the security reference take it from the desktop build, or from the folder that `LINIEBENCH_REFERENCE` names.
 - `LINIEBENCH_FIXTURES_DIR` names another set, and `LINIEBENCH_ENDPOINT_TOKEN` holds the token for the endpoint.
 - An error that Gezel puts down to the engine is marked `infra`. Anything else that ends an answer counts against the model.
 
 ## Next
 
-1. Run `assumptions` and `only-assumptions` on all projects in `dev`, with a small and a large model.
-2. More arms: bundles of related files, and the security reference at the second look.
-3. Grow `test`, and write the private sets.
+1. Show what may prevent a finding next to it, in place of setting the finding aside, and measure that.
+2. Run the arms that did best with a larger local model and with a small one.
+3. More cases in `test` and more real flaws. With today's numbers, only large differences can be told from chance.
 4. The Architecture and Reports families.
-5. The harness in Gezel ([G-8](gezel-workstream.md)), then scores for the models that Linie offers.
+5. Scores for the models that Linie offers, from the harness in Gezel ([G-8](gezel-workstream.md)).

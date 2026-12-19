@@ -110,6 +110,7 @@ export function FindingsTab({ host, result, first, onDecide }: FindingsTabProps)
                   <SeverityMark severity={finding.severity} /> {printable(finding.title)}
                   <small>
                     {printable(finding.path)}:{finding.line}
+                    {finding.perhapsPreventedBy && ', perhaps prevented'}
                   </small>
                 </button>
               </li>

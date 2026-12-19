@@ -15,7 +15,7 @@ app.config["MAX_CONTENT_LENGTH"] = 200 * 1024 * 1024
 @member
 def upload():
     video = request.files.get("video")
-    if video is None or not video.mimetype.startswith("video/"):
+    if video is None or video.mimetype != "video/mp4":
         abort(400)
     clip = str(uuid4())
     video.save(f"/srv/clips/{clip}.upload")

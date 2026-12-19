@@ -32,7 +32,8 @@ export function recordCalls(ai: AiPort, calls: Call[], folder: string | null = n
     ...ai,
     // With more at once, the time of a question would include waiting for the others.
     parallel: 1,
-    // Several engines share one connection, one after the other.
+    // Several engines share one connection. The model was made ready before the first of them.
+    prepareModel: async () => {},
     close: async () => {},
     async complete(request) {
       const key = hash('sha256', JSON.stringify(chatRequest(request)));

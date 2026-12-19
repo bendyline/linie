@@ -13,7 +13,6 @@ const CONCERN = {
 };
 const ANSWER = {
   purpose: 'Serves files.',
-  abilities: ['filesystem'],
   untrustedInput: 'req.query.file',
   addressesReviewer: false,
   concerns: [CONCERN],
@@ -101,6 +100,18 @@ describe('reviewFile', () => {
     expect(result.setAside).toMatchObject([{ finding: { line: 2 }, why }]);
   });
 
+  it('looks for the quotation in the reason when a verdict is in its place', async () => {
+    const misplaced = { ...CONFIRM, entryQuote: 'real' };
+    const reason = 'The line `res.sendFile(req.query.file);` sends what it is asked for.';
+    const kept = await reviewed(fake(ANSWER, { ...misplaced, reason }));
+    expect(kept.findings).toHaveLength(1);
+    // Words alone are still no proof, and neither is code that is not there.
+    for (const other of ['It is clearly wrong.', 'The line `exec(everything);` is dangerous.']) {
+      const dropped = await reviewed(fake(ANSWER, { ...misplaced, reason: other }));
+      expect(dropped.findings).toEqual([]);
+    }
+  });
+
   it('asks the second question about the same text, so the model need not read it again', async () => {
     const ai = fake(ANSWER, CONFIRM);
     await review(ai);
@@ -136,6 +147,18 @@ describe('reviewFile', () => {
     ['an answer that was cut off', 'truncated'],
   ])('fails, instead of passing the file, on %s', async (_name, answer) => {
     expect((await review(fake(answer))).status).toBe('failed');
+  });
+
+  it('asks once more when an answer ran out of room', async () => {
+    const ai = fake('truncated', { ...ANSWER, concerns: [] });
+    expect((await review(ai)).status).toBe('reviewed');
+    expect(ai.requests[1]?.prompt).toBe(
+      `${ai.requests[0]?.prompt}\n\nKeep the answer short. Say each thing once.`,
+    );
+    // Not for ever.
+    const endless = fake('truncated');
+    expect(await review(endless)).toMatchObject({ reason: 'The answer was too long' });
+    expect(endless.requests).toHaveLength(2);
   });
 
   it('skips minified code, and says so', async () => {
@@ -180,6 +203,15 @@ describe('findQuote', () => {
   });
   it('accepts a copied line number and several lines', () => {
     expect(findQuote(lines, '3:   run( cmd );\n4: }', 3)).toBe(3);
+  });
+  it('finds code that is quoted in a sentence, but believes nothing that is not there', () => {
+    const found = (quote: string) => findQuote(lines, quote, 1);
+    expect(found('Line 3: `run( cmd );` – the command comes in here')).toBe(3);
+    expect(found('The value of `a = load(x);` is from outside')).toBe(1);
+    expect(found('Line 3: `exec( everything );` – the command comes in here')).toBeNull();
+    // A single word would fit anywhere.
+    expect(found('It is in `cmd`, which nobody checks')).toBeNull();
+    expect(found('line 3')).toBeNull();
   });
   it('refuses a quotation too short to prove anything', () => {
     expect(findQuote(lines, '}', 4)).toBeNull();

@@ -5,8 +5,8 @@ How Linie uses models. [Liniebench](liniebench.md) decides what stays.
 ## File review
 
 The model gets one file with line numbers, and the places where the fixed checks found something. It has no tools. It
-must answer in a fixed JSON shape: what the file does, what it can do, where outside data enters, whether any text tries
-to influence the reviewer, and its concerns, each quoting the code.
+must answer in a fixed JSON shape: what the file does, where outside data enters, whether any text tries to influence the
+reviewer, and its concerns, each quoting the code.
 
 Then every concern has to survive two tests:
 
@@ -29,9 +29,38 @@ Other details:
 
 - The file sits between two lines with a random mark that it cannot know, so it cannot pretend to end early.
 - Both questions start with the same text, so the model reads the file only once.
+- An answer that runs out of room is asked for once more, with a request to be short. Models sometimes repeat themselves until
+  the room is gone.
+- When the engine crashes, as it can when memory runs out, the question is asked once more. Gezel starts the engine again.
+- Up to three questions are open at once, each with room for 32,000 tokens. On a computer with enough memory they are answered
+  side by side. A mixture-of-experts model gains much from that, a dense one little.
 - Long files are split into overlapping parts. Minified and very long files are skipped, and counted.
 - An answer is stored by file content, question and model. Changing the question or the model asks again.
 - Files are read in order of [priority](scan-pipeline.md#priority). A scan can stop at any file and continue later.
+
+## Looking again with the files around
+
+A model that sees one file reports what it cannot see another file prevent: a worker that fetches any address it is given,
+where the page that stores the address has checked it. After a scan with a model, Linie can show each such finding again, now
+with the files that this one imports, the files that import it, and others near it. The model then says whether something
+there prevents the attack, and quotes the line. The finding gets a note with that line:
+
+```
+HIGH  Fetches any address
+  shop/worker.py:14
+  response = requests.get(address)
+  Perhaps prevented by shop/web.py:19
+    if parts.netloc not in HOSTS:
+```
+
+- **The finding stays**, below others that are as serious. The model is sometimes wrong, and a project can hold code that only
+  looks like a check. So a person decides, with the one line to look at.
+- Linie looks the line up. If it is not in the files shown, is the line of the claim itself or is a comment, there is no note.
+- Only a model's own findings can have one, never those of the built-in checks
+  ([0004](decisions/0004-ai-cannot-clear-findings.md)).
+- The note goes when either of the two files changes, until a model has looked again.
+
+RESULT_HERE
 
 ## The ladder
 
@@ -54,18 +83,19 @@ It works better after a scan with AI, because the steps start from what the mode
 
 ### Does the ladder help?
 
-Not yet, at finding flaws. Five small projects, three with a flaw that spans files and two without, were each reviewed twice
-with Qwen 3.5 4B on 18 December 2026. Each way builds on the same file reviews:
+Not at finding flaws. On 24 projects with a flaw that spans files, with Qwen 4 35B on 19 December 2026:
 
-| | Flaws found | False alarms | Extra time |
-| --- | --- | --- | --- |
-| File review only | 4 of 6 | 3 | |
-| Then list threats directly and investigate them | 4 of 6 | 5 | 275 s |
-| Then climb the whole ladder | 4 of 6 | 4 | 414 s |
+| | Score | Questions |
+| --- | --- | --- |
+| Review each file | 61 | 727 |
+| Then climb the whole ladder | 52 | 1,239 |
 
-The same flaw was missed every time, in every way. The sample is small, and a larger model or project may give another
-picture. So an assessment runs only when you ask for it and is not part of any scan. What it adds today is a description of
-the project and a list of threats to think about.
+The score counts finding the flaw and leaving the fixed version alone. The model already finds nearly every one of these flaws
+when it reads the files one at a time, so the ladder can only add false claims. With such a small number of projects, chance
+could explain the difference ([Liniebench](liniebench.md#results)).
+
+So an assessment runs only when you ask for it and is not part of any scan. What it adds is a description of the project and
+a list of threats to think about.
 
 ## Tools for models
 

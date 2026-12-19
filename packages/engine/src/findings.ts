@@ -9,10 +9,12 @@ import {
   PACKAGE_VERDICTS,
   PLACES,
   type PackageHealth,
+  type Preventer,
   type ReviewCoverage,
   type ScanResult,
   type Snapshot,
   type Triage,
+  isFromModel,
   severityRank,
 } from '@bendyline/linie';
 import type { ContentStore, SnapshotFile } from '@bendyline/linie-store';
@@ -24,6 +26,7 @@ import { BUILT_IN_VERSION } from './analyzers/version.ts';
 import { latestAssessment } from './assessment.ts';
 import { notesOf } from './notes.ts';
 import { readRecord } from './npm/record.ts';
+import { latestRecheck } from './recheck.ts';
 import { OTHER_SERVERS } from './site/crawl.ts';
 
 const BUILT_IN = 'built-in';
@@ -50,7 +53,7 @@ export function collectFindings(
   'findings' | 'coverage' | 'review' | 'packages' | 'assessment' | 'askedForHidden'
 > {
   const triage = store.listTriage(snapshot.corpusId);
-  const findings: Finding[] = [];
+  let findings: Finding[] = [];
   const coverage: Coverage = {
     files: 0,
     analyzed: 0,
@@ -87,6 +90,7 @@ export function collectFindings(
     if (!review.models.includes(answer.model)) review.models.push(answer.model);
     findings.push(...placeFindings(file, FILE_REVIEW, answer, triage));
   }
+  findings = withPreventers(store, snapshot, findings);
   const assessment = latestAssessment(store, snapshot);
   if (assessment)
     findings.push(...assessmentFindings(store, assessment, snapshot, findings, triage));
@@ -199,8 +203,34 @@ function placeFindings(
       path,
       file,
       place: placeOf(path),
+      perhapsPreventedBy: null,
       triage: triage.get(fingerprint) ?? null,
     };
+  });
+}
+
+/**
+ * Notes on a model's own findings which line may prevent them, as long as both files are the same
+ * as when it looked. Nothing leaves the list, and what the built-in checks found gets no such note.
+ */
+function withPreventers(store: ContentStore, snapshot: Snapshot, findings: Finding[]): Finding[] {
+  const noted = latestRecheck(store, snapshot);
+  if (noted.length === 0) return findings;
+  const files = new Map([...store.listFiles(snapshot.root)].map(({ path, hash }) => [path, hash]));
+  const keyOf = ({ path, line, rule, title }: Pick<Finding, 'path' | 'line' | 'rule' | 'title'>) =>
+    JSON.stringify([path, line, rule, title]);
+  const current = noted.filter((note) =>
+    [note, note.by].every(({ path, file }) => files.get(path) === file),
+  );
+  const preventers = new Map(
+    current.map((note): [string, Preventer] => {
+      const { file: _, ...by } = note.by;
+      return [keyOf(note), by];
+    }),
+  );
+  return findings.map((finding) => {
+    const by = isFromModel(finding) && preventers.get(keyOf(finding));
+    return by ? { ...finding, perhapsPreventedBy: by } : finding;
   });
 }
 
@@ -363,6 +393,7 @@ function worstFirst(a: Finding, b: Finding): number {
   return (
     PLACES.indexOf(a.place) - PLACES.indexOf(b.place) ||
     severityRank(b.severity) - severityRank(a.severity) ||
+    Number(a.perhapsPreventedBy !== null) - Number(b.perhapsPreventedBy !== null) ||
     CONFIDENCE_RANK[b.confidence] - CONFIDENCE_RANK[a.confidence] ||
     (a.path < b.path ? -1 : a.path > b.path ? 1 : a.line - b.line)
   );

@@ -12,7 +12,7 @@ import type {
  * into links, images, markup or Squisq templates.
  */
 
-type Inline = string | MarkdownInlineNode;
+export type Inline = string | MarkdownInlineNode;
 
 /** Linie's own words. Never pass text from a scanned file. */
 const inline = (parts: readonly Inline[]): MarkdownInlineNode[] =>

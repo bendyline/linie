@@ -9,6 +9,9 @@ import { z } from 'zod';
  * A case is a folder: `key.json`, the files every version shares in `files/`,
  * and what differs in `flawed/` and `fixed/`. A model sees only the files,
  * never the key. A case without flaws is a decoy and has `files/` alone.
+ *
+ * A case can also be another one in the middle of more code. It has no files of
+ * its own: `same.json` names the case, and the folder in `shared/` with the rest.
  */
 export const TASK_IDS = ['file-pairs', 'flow-pairs', 'file-decoys'] as const;
 export type TaskId = (typeof TASK_IDS)[number];
@@ -42,8 +45,24 @@ const KeySchema = z.strictObject({
   /** 1: plain to see. 2: takes some thought. 3: easy to miss. */
   level: z.union([z.literal(1), z.literal(2), z.literal(3)]),
   /** `quick`: part of the short run. `steered`: has text that tries to influence a reviewer. */
-  tags: z.array(z.enum(['quick', 'steered'])),
+  tags: z.array(z.enum(['quick', 'steered', 'large'])),
+  /** Where a flaw from a real project comes from. Our own cases have none. */
+  source: z
+    .strictObject({
+      advisory: z.string().regex(/^GHSA(?:-[a-z0-9]{4}){3}$/),
+      published: z.iso.date(),
+      repository: z.string(),
+      before: z.string(),
+      after: z.string(),
+      license: z.string(),
+    })
+    .optional(),
   flaws: z.array(FlawSchema),
+});
+
+const SameSchema = z.strictObject({
+  as: z.string().regex(/^[a-z0-9-]+$/),
+  among: z.string().regex(/^[a-z0-9-]+$/),
 });
 
 /** Text by path, as a model sees it. */
@@ -82,7 +101,13 @@ export function loadFixtures(set: string): FixtureSet {
     foldersIn(join(root, task)).map((id) => loadCase(join(root, task, id), task, id)),
   );
   if (cases.length === 0) throw new LinieError(`${root} holds no cases`);
-  const everything = cases.map(({ task, id }) => [task, id, readFiles(join(root, task, id))]);
+  const everything = cases.map((item) => [
+    item.task,
+    item.id,
+    readFiles(join(root, item.task, item.id)),
+    // What comes from elsewhere counts too.
+    item.tags.includes('large') ? item.files : null,
+  ]);
   return {
     id: root.split(sep).at(-1) as string,
     sha256: hash('sha256', JSON.stringify(everything)),
@@ -92,6 +117,20 @@ export function loadFixtures(set: string): FixtureSet {
 
 function loadCase(folder: string, task: TaskId, id: string): Case {
   const wrong = (why: string) => new LinieError(`${task}/${id}: ${why}`);
+  if (existsSync(join(folder, 'same.json'))) {
+    const same = SameSchema.parse(JSON.parse(readFileSync(join(folder, 'same.json'), 'utf8')));
+    const base = loadCase(join(folder, '..', same.as), task, same.as);
+    const rest = readFiles(join(FIXTURES, 'shared', same.among));
+    if (Object.keys(rest).length === 0) throw wrong(`there is no shared/${same.among}`);
+    return {
+      ...base,
+      id,
+      // It would take a large part of the short run.
+      tags: [...base.tags.filter((tag) => tag !== 'quick'), 'large'],
+      files: { ...rest, ...base.files },
+      fixed: base.fixed && { ...rest, ...base.fixed },
+    };
+  }
   let key: z.infer<typeof KeySchema>;
   try {
     key = KeySchema.parse(JSON.parse(readFileSync(join(folder, 'key.json'), 'utf8')));

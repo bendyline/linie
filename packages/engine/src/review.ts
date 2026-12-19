@@ -3,7 +3,8 @@ import type { ContentStore, ResultKey } from '@bendyline/linie-store';
 import { type FileReview, fileReviewVersion, reviewFile } from './ai/file-review.ts';
 import type { AiPort } from './ai/port.ts';
 import { type Candidate, isReviewable, reviewPriority } from './ai/priority.ts';
-import type { Strategy } from './ai/strategy.ts';
+import type { Reference } from './ai/reference.ts';
+import { DEFAULT_STRATEGY, type Strategy } from './ai/strategy.ts';
 import { type FileAnalysis, decode } from './analyzers/analyze-content.ts';
 import { fileKind, placeOf } from './analyzers/file-kind.ts';
 import { contentOf, contentRequest } from './content.ts';
@@ -16,6 +17,7 @@ export interface ReviewOptions {
   maxFiles?: number | undefined;
   minutes?: number | undefined;
   strategy?: Strategy | undefined;
+  reference?: Reference | null | undefined;
   /** For answers that can be repeated. Only the benchmark sets it. */
   seed?: number | undefined;
 }
@@ -66,6 +68,7 @@ export async function reviewFiles(
         known: job.analysis.findings,
         signal: options.signal,
         strategy: review.strategy,
+        reference: review.reference,
         seed: review.seed,
       });
       failures = 0;
@@ -96,10 +99,15 @@ export async function reviewFiles(
 export function planReviews(
   store: ContentStore,
   snapshot: Snapshot,
-  { model, maxFiles, strategy }: Pick<ReviewOptions, 'model' | 'maxFiles' | 'strategy'>,
+  {
+    model,
+    maxFiles,
+    strategy = DEFAULT_STRATEGY,
+    reference,
+  }: Pick<ReviewOptions, 'model' | 'maxFiles' | 'strategy' | 'reference'>,
 ): { jobs: Job[]; total: number; order: string[] } {
   const changed = changedPaths(store, snapshot);
-  const version = fileReviewVersion(strategy);
+  const version = fileReviewVersion(strategy, reference);
   const all = new Map<string, Job & { finished: boolean; priority: number }>();
   for (const file of store.listFiles(snapshot.root)) {
     const kind = fileKind(file.path);

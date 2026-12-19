@@ -15,6 +15,7 @@ import { builtInKey } from './findings.ts';
 import { snapshotGitRange } from './git/compare.ts';
 import { type Downloader, inLanes } from './net/downloader.ts';
 import { type Collected, collectPackages, comparePackages } from './npm/collect.ts';
+import { recheckCorpus } from './recheck.ts';
 import { type ReviewOptions, reviewFiles } from './review.ts';
 import { snapshotWebsite } from './site/website.ts';
 
@@ -63,7 +64,15 @@ export async function runScan(
     await runBuiltInChecks(store, corpus, roots, scan, options);
     comparePackages(store, comparisons);
     if (options.review && scan.profile !== 'light') {
-      await reviewFiles(store, corpus, snapshot, scan, options.review, options);
+      const { review } = options;
+      const started = Date.now();
+      await reviewFiles(store, corpus, snapshot, scan, review, options);
+      const isOutOfTime =
+        Date.now() - started >= (review.minutes ?? Number.POSITIVE_INFINITY) * 60_000;
+      if (review.strategy?.recheck === 'on' && !isOutOfTime) {
+        const { signal, onProgress } = options;
+        await recheckCorpus(store, corpus, snapshot, { ...review, signal, onProgress });
+      }
     }
     store.updateScan(scan.id, { state: 'done' });
   } catch (error) {

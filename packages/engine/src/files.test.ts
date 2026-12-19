@@ -94,7 +94,7 @@ describe('files', () => {
       model: 'test:model',
       purpose: 'Serves pages.',
       untrustedInput: 'input',
-      setAside: [{ title: 'Maybe', line: 2, why: 'speculative' }],
+      setAside: [{ rule: 'ai/injection', title: 'Maybe', line: 2, why: 'speculative' }],
     });
   });
 

@@ -23,6 +23,7 @@ export function FindingDetail({ finding, onDecide }: FindingDetailProps) {
   const [note, setNote] = useState('');
   const noteId = useId();
   const openReference = useContext(OpenReference);
+  const by = finding.perhapsPreventedBy;
   const decide = (state: Decision['state']) => onDecide(finding.fingerprint, { state, note });
 
   return (
@@ -42,6 +43,18 @@ export function FindingDetail({ finding, onDecide }: FindingDetailProps) {
       </p>
       {/* Hostile text. React escapes it, and `printable` shows what hides. */}
       <pre>{finding.evidence.split('\n').map(printable).join('\n')}</pre>
+      {by && (
+        <section aria-label="Perhaps prevented">
+          <p>
+            Perhaps prevented by{' '}
+            <code>
+              {printable(by.path)}:{by.line}
+            </code>
+            , the model thinks. Check that this line really stops it:
+          </p>
+          <pre>{printable(by.code)}</pre>
+        </section>
+      )}
       <dl>
         <dt>Severity</dt>
         <dd>{finding.severity}</dd>

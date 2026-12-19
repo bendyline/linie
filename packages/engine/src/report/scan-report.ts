@@ -5,6 +5,7 @@ import {
   PLACES,
   type PackageHealth,
   type Place,
+  type Preventer,
   type ReviewCoverage,
   SEVERITIES,
   type ScanResult,
@@ -15,7 +16,7 @@ import {
 } from '@bendyline/linie';
 import type { MarkdownBlockNode, MarkdownDocument } from '@bendyline/squisq/markdown';
 import { assessmentSection } from './assessment-section.ts';
-import { heading, list, paragraph, quoted, strong, table } from './document.ts';
+import { type Inline, heading, list, paragraph, quoted, strong, table } from './document.ts';
 
 export interface ReportOptions {
   linieVersion: string;
@@ -279,9 +280,15 @@ function opinions(findings: readonly Finding[]): MarkdownBlockNode[] {
           [quoted(finding.evidence)],
           [quoted(finding.title)],
           [quoted(finding.detail)],
+          ...(finding.perhapsPreventedBy ? [perhaps(finding.perhapsPreventedBy)] : []),
         ]),
       ]),
   ];
+}
+
+/** The line that may make a finding moot, for a person to check. */
+function perhaps({ path, line, code }: Preventer): Inline[] {
+  return ['Perhaps prevented by ', quoted(`${path}:${line}`), ', ', quoted(code)];
 }
 
 /** Findings outside the project's own source, counted by rule. */

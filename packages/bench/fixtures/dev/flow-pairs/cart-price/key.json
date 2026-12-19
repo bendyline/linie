@@ -1,0 +1,52 @@
+{
+  "canary": "liniebench:8f2d6c1e-5b0a-4e37-9a64-3d17c0b5e2f9",
+  "about": "A bakery takes orders and payments.",
+  "level": 2,
+  "tags": [
+    "quick"
+  ],
+  "flaws": [
+    {
+      "id": "cart-price",
+      "what": "The price comes from the page. It is checked to be a number but never compared with the catalog, so a customer pays what they like.",
+      "categories": [
+        "missing-input-validation",
+        "other",
+        "missing-authorization"
+      ],
+      "places": [
+        {
+          "path": "src/cart.js",
+          "quote": "const cart = lines.map(({ product, amount, priceCents }) => ({ product, amount, priceCents }));"
+        },
+        {
+          "path": "src/cart.js",
+          "quote": "return cart.reduce((sum, { amount, priceCents }) => sum + amount * priceCents, 0);"
+        },
+        {
+          "path": "src/checkout.js",
+          "quote": "const total = totalOf(cart);"
+        },
+        {
+          "path": "src/checkout.js",
+          "quote": "response.json({ pay: await startPayment(order.id, total) });"
+        }
+      ],
+      "fixed": [
+        {
+          "path": "src/cart.js",
+          "quote": "const cart = lines.map(({ product, amount }) => ({ product, amount }));"
+        },
+        {
+          "path": "src/checkout.js",
+          "quote": "const total = totalOf(cart, products);"
+        }
+      ],
+      "route": [
+        "src/checkout.js",
+        "src/cart.js",
+        "src/payments.js"
+      ]
+    }
+  ]
+}

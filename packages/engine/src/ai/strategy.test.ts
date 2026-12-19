@@ -30,7 +30,6 @@ function fake(): AiPort & { requests: AiRequest[] } {
         ? { entryQuote: 'none', protectionQuote: 'none', reason: '', verdict: 'speculative' }
         : {
             purpose: '',
-            abilities: [],
             untrustedInput: '',
             addressesReviewer: false,
             concerns: [CONCERN],
@@ -85,6 +84,100 @@ describe('a strategy', () => {
     expect(quick.requests).toHaveLength(1);
   });
 
+  it('can look for one family of flaws at a time, and finds each flaw once', async () => {
+    const ai = fake();
+    const answer = ai.complete;
+    ai.complete = async (request) => {
+      const reply = await answer(request);
+      if (JSON.stringify(request.schema).includes(CONCERN.category)) return reply;
+      return { ...reply, text: JSON.stringify({ concerns: [{ ...CONCERN, category: 'other' }] }) };
+    };
+    const review = await reviewFile(ai, {
+      ...FILE,
+      strategy: strategy({ review: { passes: 'by-kind', secondLook: 'off' } }),
+    });
+    expect(ai.requests.map(({ prompt }) => /This time, look only for/.test(prompt))).toEqual([
+      true,
+      true,
+      true,
+    ]);
+    const [first, second] = ai.requests.map(({ schema }) => JSON.stringify(schema));
+    expect(first).toContain('command-injection');
+    expect(first).toContain('purpose');
+    expect(second).toContain('missing-authorization');
+    expect(second).not.toContain('command-injection');
+    // Both later passes say the same, so it is listed once.
+    expect(review).toMatchObject({
+      findings: [{ rule: 'ai/command-injection' }, { rule: 'ai/other' }],
+    });
+  });
+
+  it('can tell a model what outside means for a library, both times', async () => {
+    const prompts = async (changes: StrategyChanges) => {
+      const ai = fake();
+      await reviewFile(ai, { ...FILE, strategy: strategy(changes) });
+      return ai.requests.map(({ prompt }) => /belong to a library|code of a library/.test(prompt));
+    };
+    expect(await prompts({ outside: 'api' })).toEqual([true, true]);
+    expect(await prompts({})).toEqual([false, false]);
+    const version = fileReviewVersion(strategy({ outside: 'api' }));
+    expect(version).not.toBe(fileReviewVersion());
+  });
+
+  it.each([
+    ['real', { findings: [{ confidence: 'medium' }], setAside: [] }],
+    ['depends', { findings: [{ confidence: 'low' }], setAside: [] }],
+    ['handled', { findings: [], setAside: [{ why: 'already handled' }] }],
+    ['wrong', { findings: [], setAside: [{ why: 'not as claimed' }] }],
+  ])('can keep a weakness that others decide about: %s', async (verdict, expected) => {
+    const ai = fake();
+    const answer = ai.complete;
+    ai.complete = async (request) => {
+      const reply = await answer(request);
+      if (!request.prompt.includes('Task: check a claim')) return reply;
+      expect(request.prompt).toContain('"depends"');
+      const look = { entryQuote: LINE, protectionQuote: 'none', reason: '', verdict };
+      return { ...reply, text: JSON.stringify(look) };
+    };
+    const review = await reviewFile(ai, { ...FILE, strategy: strategy({ dependent: 'keep' }) });
+    expect(review).toMatchObject(expected);
+    if (review.status !== 'reviewed') return;
+    const isNoted = review.findings.some(({ detail }) => detail.includes('depends on the code'));
+    expect(isNoted).toBe(verdict === 'depends');
+  });
+
+  it('can ask for the name of a problem after its description', async () => {
+    const fieldsFor = async (changes: StrategyChanges) => {
+      const ai = fake();
+      await reviewFile(ai, { ...FILE, strategy: strategy(changes) });
+      const schema = ai.requests[0]?.schema as {
+        properties: { concerns: { items: { properties: object; required: string[] } } };
+      };
+      return Object.keys(schema.properties.concerns.items.properties);
+    };
+    expect(await fieldsFor({})).toEqual([
+      ...['line', 'quote', 'category', 'attack', 'severity', 'title'],
+    ]);
+    expect(await fieldsFor({ naming: 'last', withdraw: true })).toEqual([
+      ...['line', 'quote', 'title', 'attack', 'category', 'severity', 'holds'],
+    ]);
+  });
+
+  it('can let a model take a concern back, and counts that', async () => {
+    const ai = fake();
+    const answer = ai.complete;
+    ai.complete = async (request) => {
+      const reply = JSON.parse((await answer(request)).text);
+      expect(JSON.stringify(request.schema)).toContain('"holds"');
+      reply.concerns = [{ ...CONCERN, holds: false }];
+      return { text: JSON.stringify(reply), truncated: false };
+    };
+    const review = await reviewFile(ai, { ...FILE, strategy: strategy({ withdraw: true }) });
+    expect(review).toMatchObject({ findings: [], setAside: [{ why: 'withdrawn' }] });
+    // Nobody has to look twice at what is withdrawn.
+    expect(ai.requests).toHaveLength(1);
+  });
+
   it('can give the second look more room', async () => {
     const ai = fake();
     await reviewFile(ai, { ...FILE, strategy: strategy({ secondLookTokens: 3000 }) });
@@ -98,7 +191,45 @@ describe('a strategy', () => {
     const [before, after] = [plain.requests[0], thinking.requests[0]] as [AiRequest, AiRequest];
     expect(after.maxTokens).toBeGreaterThan(before.maxTokens);
     expect(chatRequest(before)).toMatchObject({ reasoning_effort: 'none' });
+    const { schema } = chatRequest(before).response_format.json_schema;
+    expect(schema).toHaveProperty('properties');
+    expect(schema).not.toHaveProperty('$schema');
     expect(chatRequest(after)).not.toHaveProperty('reasoning_effort');
+  });
+
+  it('can say in the question what each field of the answer is for', async () => {
+    const [plain, explained] = [fake(), fake()];
+    await reviewFile(plain, { ...FILE, seed: 1 });
+    await reviewFile(explained, { ...FILE, seed: 1, strategy: strategy({ fields: 'explained' }) });
+    for (const [index, { prompt }] of explained.requests.entries()) {
+      const before = plain.requests[index]?.prompt ?? '';
+      expect(prompt.startsWith(before)).toBe(true);
+      expect(prompt.slice(before.length)).toContain(index === 0 ? '- purpose:' : '- entryQuote:');
+    }
+  });
+
+  it('can leave that out where a claim is judged', async () => {
+    const ai = fake();
+    await reviewFile(ai, { ...FILE, strategy: strategy({ fields: 'first-look' }) });
+    const explains = ai.requests.map(({ prompt }) => prompt.includes('Fill in these fields'));
+    expect(explains).toEqual([true, false]);
+  });
+
+  it('can think only when it checks a claim', async () => {
+    const ai = fake();
+    await reviewFile(ai, { ...FILE, strategy: strategy({ thinking: 'second-look' }) });
+    expect(ai.requests.map((request) => request.thinking)).toEqual([false, true]);
+  });
+
+  it('answers without thinking after it thought until the room was gone', async () => {
+    const ai = fake();
+    const complete = ai.complete;
+    ai.complete = async (request) => ({
+      ...(await complete(request)),
+      truncated: request.thinking === true,
+    });
+    await reviewFile(ai, { ...FILE, strategy: strategy({ thinking: 'second-look' }) });
+    expect(ai.requests.map((request) => request.thinking)).toEqual([false, true, false]);
   });
 });
 

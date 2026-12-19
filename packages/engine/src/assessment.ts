@@ -6,15 +6,13 @@ import {
   type ScanProgress,
   type Snapshot,
 } from '@bendyline/linie';
-import type { ContentStore } from '@bendyline/linie-store';
-import {
-  type ProjectFile,
-  type ProjectMaterial,
-  assessProject,
-  assessmentVersion,
-} from './ai/assess.ts';
+import type { ContentStore, ResultKey } from '@bendyline/linie-store';
+import type { ZodType } from 'zod';
+import { type AssessOptions, assessProject, assessmentVersion } from './ai/assess.ts';
 import { importsOf } from './ai/imports.ts';
+import type { ProjectFile, ProjectMaterial } from './ai/material.ts';
 import type { AiPort } from './ai/port.ts';
+import type { Reference } from './ai/reference.ts';
 import { DEFAULT_STRATEGY, type Strategy } from './ai/strategy.ts';
 import { type FileAnalysis, decode } from './analyzers/analyze-content.ts';
 import { fileKind, placeOf } from './analyzers/file-kind.ts';
@@ -37,6 +35,7 @@ export interface AssessCorpusOptions {
   signal?: AbortSignal | undefined;
   onProgress?: ((progress: ScanProgress) => void) | undefined;
   strategy?: Strategy | undefined;
+  reference?: Reference | null | undefined;
   seed?: number | undefined;
 }
 
@@ -47,9 +46,13 @@ export async function assessCorpus(
   snapshot: Snapshot,
   options: AssessCorpusOptions,
 ): Promise<Assessment> {
-  const { ai, model, signal, seed, strategy = DEFAULT_STRATEGY } = options;
-  const version = assessmentVersion(strategy);
-  const { material, reviewed, eligible } = gather(store, corpus, snapshot, model, strategy);
+  const { ai, model, signal, seed, strategy = DEFAULT_STRATEGY, reference = null } = options;
+  const version = assessmentVersion(strategy, reference);
+  const { links, checkAssumptions, bundleChars } = strategy.project;
+  const { material, reviewed, eligible } = gather(store, corpus, snapshot, {
+    ...{ model, strategy, reference, maxFiles: MAX_FILES },
+    links: links || checkAssumptions || bundleChars > 0,
+  });
   if (material.files.length === 0) {
     throw new LinieError(`"${corpus.name}" has no code to assess. Scan it first.`);
   }
@@ -58,19 +61,10 @@ export async function assessCorpus(
     model,
     signal,
     strategy,
+    reference,
     seed,
     onStep: (done, total) => options.onProgress?.({ stage: 'assessing', done, total }),
-    remember: async (key, work, isUsable) => {
-      // Tied to the snapshot, but found by the question, which holds all it depends on.
-      const address = { analyzer: STEP, version, settings: key };
-      const earlier = store.findResult(address) as { answer: never } | undefined;
-      if (earlier) return earlier.answer;
-      const answer = await work();
-      if (isUsable(answer)) {
-        store.putResults([{ key: { ...address, subject: snapshot.root }, value: { answer } }]);
-      }
-      return answer;
-    },
+    remember: rememberIn(store, snapshot, { analyzer: STEP, version }),
   });
   const assessment = AssessmentSchema.parse({
     model,
@@ -89,11 +83,40 @@ export async function assessCorpus(
   return assessment;
 }
 
+/** Keeps the answer to each question, so that after a change only what it affects is asked again. */
+export function rememberIn(
+  store: ContentStore,
+  snapshot: Snapshot,
+  name: Pick<ResultKey, 'analyzer' | 'version'>,
+): AssessOptions['remember'] {
+  return async (key, work, isUsable) => {
+    // Tied to the snapshot, but found by the question, which holds all it depends on.
+    const address = { ...name, settings: key };
+    const earlier = store.findResult(address) as { answer: never } | undefined;
+    if (earlier) return earlier.answer;
+    const answer = await work();
+    if (isUsable(answer)) {
+      store.putResults([{ key: { ...address, subject: snapshot.root }, value: { answer } }]);
+    }
+    return answer;
+  };
+}
+
 /** The last assessment of a corpus, which may be about an earlier snapshot. */
 export function latestAssessment(store: ContentStore, snapshot: Snapshot): Assessment | null {
+  return newestResult(store, snapshot, RESULT, AssessmentSchema);
+}
+
+/** The newest result about a snapshot as a whole, or about one before it. */
+export function newestResult<Result>(
+  store: ContentStore,
+  snapshot: Snapshot,
+  analyzer: string,
+  schema: ZodType<Result>,
+): Result | null {
   let current: Snapshot | null = snapshot;
   for (let back = 0; current && back < MAX_SNAPSHOTS_BACK; back++) {
-    const { data } = AssessmentSchema.safeParse(store.getNewestResult(current.root, RESULT));
+    const { data } = schema.safeParse(store.getNewestResult(current.root, analyzer));
     if (data) return data;
     current = current.parentId === null ? null : store.getSnapshot(current.parentId);
   }
@@ -101,16 +124,28 @@ export function latestAssessment(store: ContentStore, snapshot: Snapshot): Asses
 }
 
 /** Collect what the questions need. Files come in order of importance. */
-function gather(
+export function gather(
   store: ContentStore,
   corpus: Corpus,
   snapshot: Snapshot,
-  model: string,
-  strategy: Strategy,
+  {
+    model,
+    strategy,
+    reference,
+    maxFiles,
+    links,
+  }: {
+    model: string;
+    strategy: Strategy;
+    reference: Reference | null;
+    maxFiles: number;
+    /** Whether to find out which files import each other. Reads every file. */
+    links: boolean;
+  },
 ) {
   const all = [...store.listFiles(snapshot.root)].filter((file) => file.kind === 'file');
   const hashes = new Map(all.map((file) => [file.path, file.hash]));
-  const { order } = planReviews(store, snapshot, { model, strategy });
+  const { order } = planReviews(store, snapshot, { model, strategy, reference });
   const inSource = order.filter((path) => placeOf(path) !== 'test');
 
   let reviewed = 0;
@@ -130,6 +165,7 @@ function gather(
       assumes: known?.assumes || null,
       passesOn: known?.passesOn || null,
       imports: [],
+      findings: (known?.findings ?? []).filter(({ rule }) => rule !== 'ai/addresses-reviewer'),
     };
   });
 
@@ -144,10 +180,9 @@ function gather(
     }
   };
   const paths = new Set(files.map((file) => file.path));
-  const { links, checkAssumptions } = strategy.project;
   const material: ProjectMaterial = {
-    files: files.slice(0, MAX_FILES).map((file) => {
-      const text = links || checkAssumptions ? read(file.path) : null;
+    files: files.slice(0, maxFiles).map((file) => {
+      const text = links ? read(file.path) : null;
       return text ? { ...file, imports: importsOf(file.path, text, paths) } : file;
     }),
     folders: countFolders(all.map((file) => file.path)),

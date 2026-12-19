@@ -32,7 +32,6 @@ function answer(prompt: string): unknown {
   };
   return {
     purpose: 'Makes thumbnails.',
-    abilities: [],
     untrustedInput: 'fileName',
     addressesReviewer: false,
     concerns: line ? [concern] : [],
@@ -89,6 +88,7 @@ const options = (arm = 'product') => ({
   trial: 0,
   seed: 7,
   answers: null as string | null,
+  reference: null,
 });
 
 describe('running a case', () => {
@@ -192,13 +192,16 @@ describe('comparing arms', () => {
       arms: ['product', 'first-look'].map(findArm),
       cases: ['thumbnail-command', 'search-query', 'date-helpers'].map(find),
       fixtures,
+      reference: null,
       trials: 1,
       parallel: 2,
       folder: scratch,
       note: () => {},
     });
     expect(readFileSync(join(scratch, 'summary.md'), 'utf8')).toBe(report);
-    expect(report).toContain('| product | **50** | 50% | – | 100% | 50% | – | 100% | 6 |');
+    expect(report).toContain(
+      '| product | **50** | 50% | – | 100% | 50% | 50% | – | – | 100% | 6 |',
+    );
     // Safe files are not part of the score, so they do not count here either.
     expect(report).toContain('| first-look | 0 | 0 / 0 / 2 | 1.00 |');
     expect(report).toContain('1 of 3 cases were not');

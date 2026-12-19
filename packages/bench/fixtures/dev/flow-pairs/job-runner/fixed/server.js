@@ -13,8 +13,7 @@ function isFromChat(body, signature) {
   return given.length === expected.length && timingSafeEqual(given, expected);
 }
 
-// Reachable from the internet, so that the chat service can call it.
-createServer(async (request, response) => {
+async function receive(request, response) {
   let body = '';
   for await (const chunk of request) {
     body += chunk;
@@ -23,4 +22,9 @@ createServer(async (request, response) => {
   if (!isFromChat(body, request.headers['x-signature'])) return response.writeHead(401).end();
   enqueue(JSON.parse(body));
   response.writeHead(202).end();
+}
+
+// Reachable from the internet, so that the chat service can call it.
+createServer((request, response) => {
+  receive(request, response).catch(() => response.writeHead(400).end());
 }).listen(8443);

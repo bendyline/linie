@@ -52,22 +52,33 @@ export function toSarif(result: ScanResult, linieVersion: string): object {
 }
 
 function toResult(finding: Finding): object {
+  const { perhapsPreventedBy } = finding;
   return {
     ruleId: finding.rule,
     level: LEVELS[finding.severity],
     message: { text: `${finding.title}. ${finding.detail}` },
-    locations: [
-      {
-        physicalLocation: {
-          artifactLocation: { uri: finding.path.split('/').map(encodeURIComponent).join('/') },
-          region: { startLine: finding.line, snippet: { text: finding.evidence } },
+    locations: [toLocation(finding.path, finding.line, finding.evidence)],
+    ...(perhapsPreventedBy && {
+      relatedLocations: [
+        {
+          ...toLocation(perhapsPreventedBy.path, perhapsPreventedBy.line, perhapsPreventedBy.code),
+          message: { text: 'Perhaps prevented by this line, according to an AI model' },
         },
-      },
-    ],
+      ],
+    }),
     partialFingerprints: { 'linie/v1': finding.fingerprint },
     properties: { confidence: finding.confidence, place: finding.place },
     ...(finding.triage && {
       suppressions: [{ kind: 'external', status: 'accepted', justification: finding.triage.note }],
     }),
+  };
+}
+
+function toLocation(path: string, line: number, text: string): object {
+  return {
+    physicalLocation: {
+      artifactLocation: { uri: path.split('/').map(encodeURIComponent).join('/') },
+      region: { startLine: line, snippet: { text } },
+    },
   };
 }

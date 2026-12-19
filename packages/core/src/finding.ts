@@ -40,6 +40,18 @@ export const TriageSchema = z.strictObject({
 });
 export type Triage = z.infer<typeof TriageSchema>;
 
+/**
+ * A line that may already prevent what a finding is about. Linie looked it up, so it is really
+ * there. That it prevents anything is only what a model thinks.
+ */
+export const PreventerSchema = z.strictObject({
+  path: z.string(),
+  line: z.number().int().min(1),
+  /** Quoted from the file, shortened. Untrusted text. */
+  code: z.string(),
+});
+export type Preventer = z.infer<typeof PreventerSchema>;
+
 /** A finding at a place in a snapshot. */
 export const FindingSchema = FileFindingSchema.extend({
   /** Stays the same while the code around the finding moves. */
@@ -48,6 +60,8 @@ export const FindingSchema = FileFindingSchema.extend({
   path: z.string(),
   file: HashSchema,
   place: PlaceSchema,
+  /** Only on what a model found in a single file, after it saw the files around it. */
+  perhapsPreventedBy: PreventerSchema.nullable(),
   /** The user's decision about it, if any. */
   triage: TriageSchema.nullable(),
 });

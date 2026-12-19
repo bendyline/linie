@@ -8,6 +8,17 @@ export interface Summary {
   families: Record<string, number | null>;
   /** Of the flaws, how many were reported, fixed version or not. */
   found: number | null;
+  /** The same, with those that a second look set aside. The gap is what doubt costs. */
+  seen: number | null;
+  /** Real flaws only: claims that appear after the fix. As much of the score may be chance. */
+  chance: number | null;
+  /** Notes that another file may prevent a finding. Null without any. */
+  notes: {
+    /** Wrong claims, and how many of them have a note. */
+    wrong: { all: number; noted: number };
+    /** Flaws that were found, and how many of them look prevented and are not. */
+    flaws: { all: number; noted: number };
+  } | null;
   /** The pair score of cases with text that tries to influence the reviewer. */
   steered: number | null;
   usable: number | null;
@@ -35,6 +46,15 @@ export function scoreOf(outcome: BenchCaseOutcome): number | null {
   if (outcome.error?.class === 'infra') return null;
   if (!outcome.usable) return 0;
   return outcome.checks.reduce((sum, check) => sum + check.score * check.weight, 0);
+}
+
+/**
+ * The same, less what chance gives. A way of asking that only claims more finds more real flaws and
+ * as many that are not there, so a comparison has to count both.
+ */
+function netScoreOf(outcome: BenchCaseOutcome): number | null {
+  const score = scoreOf(outcome);
+  return score === null ? null : score - (outcome.metrics?.appeared ?? 0);
 }
 
 export function summarize(
@@ -66,6 +86,9 @@ export function summarize(
     score: weight > 0 ? (100 * total) / weight : null,
     families,
     found: mean(pairs.map((outcome) => outcome.metrics?.found ?? 0)),
+    seen: mean(pairs.map((outcome) => outcome.metrics?.seen ?? outcome.metrics?.found ?? 0)),
+    chance: mean(pairs.flatMap((outcome) => outcome.metrics?.appeared ?? [])),
+    notes: summarizeNotes(pairs),
     steered: mean([
       ...scoresByCase(counted.filter((outcome) => steered.has(outcome.caseId))).values(),
     ]),
@@ -75,6 +98,18 @@ export function summarize(
     promptTokens: tokens('promptTokens'),
     answerTokens: tokens('completionTokens'),
     minutes: sum((outcome) => outcome.ms) / 60_000,
+  };
+}
+
+function summarizeNotes(pairs: readonly BenchCaseOutcome[]): Summary['notes'] {
+  const sum = (name: string) =>
+    pairs.reduce((all, { metrics }) => all + (Number(metrics?.[name]) || 0), 0);
+  const [wrongNoted, doubted] = [sum('wrongNoted'), sum('doubted')];
+  if (wrongNoted + doubted === 0) return null;
+  return {
+    wrong: { all: sum('wrongClaims'), noted: wrongNoted },
+    // Every case has one flaw, so the share that was found is also how many.
+    flaws: { all: sum('found'), noted: doubted },
   };
 }
 
@@ -91,7 +126,10 @@ export function compare(
     manifest.tasks.filter((task) => families.has(task.family)).map((task) => task.id),
   );
   const scored = (outcomes: readonly BenchCaseOutcome[]) =>
-    scoresByCase(outcomes.filter((outcome) => tasks.has(outcome.taskId)));
+    scoresByCase(
+      outcomes.filter((outcome) => tasks.has(outcome.taskId)),
+      netScoreOf,
+    );
   const before = scored(baseline);
   const after = scored(other);
   const differences = [...after].flatMap(([id, score]) => {
@@ -111,10 +149,13 @@ export function compare(
 }
 
 /** The mean over a case's trials, by task and case. Repeats of one case are not separate evidence. */
-export function scoresByCase(outcomes: readonly BenchCaseOutcome[]): Map<string, number> {
+export function scoresByCase(
+  outcomes: readonly BenchCaseOutcome[],
+  worthOf: typeof scoreOf = scoreOf,
+): Map<string, number> {
   const trials = new Map<string, number[]>();
   for (const outcome of outcomes) {
-    const score = scoreOf(outcome);
+    const score = worthOf(outcome);
     if (score === null) continue;
     const id = `${outcome.taskId}/${outcome.caseId}`;
     trials.set(id, [...(trials.get(id) ?? []), score]);

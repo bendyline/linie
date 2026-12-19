@@ -21,6 +21,7 @@ function finding(change: Partial<Finding> = {}): Finding {
     path: 'src/a.js',
     file: HASH,
     place: 'source',
+    perhapsPreventedBy: null,
     triage: null,
     ...change,
   };
@@ -116,7 +117,10 @@ describe('a report that quotes hostile text', () => {
     HOSTILE.flatMap((text, index) => [
       finding({ path: `src/${text}`, evidence: text, fingerprint: `id${index}`, line: index + 1 }),
       // A hijacked model can write anything in its own words.
-      finding({ rule: 'ai/other', title: text, detail: text, path: text, evidence: text }),
+      finding({
+        ...{ rule: 'ai/other', title: text, detail: text, path: text, evidence: text },
+        perhapsPreventedBy: { path: text, line: 1, code: text },
+      }),
       finding({ rule: 'ai/other', title: text, path: `test/${text}`, place: 'test' }),
     ]),
     {
@@ -267,6 +271,35 @@ describe('the tasks', () => {
   });
 });
 
+describe('a finding that another file may prevent', () => {
+  const by = { path: 'src/web.js', line: 19, code: 'if (!HOSTS.has(host)) return;' };
+  const noted = result([finding({ rule: 'ai/other', perhapsPreventedBy: by })]);
+
+  it('stays in the report, with the line to check', async () => {
+    const text = await markdown(noted);
+    expect(text).toContain('**1 finding');
+    expect(text).toContain('Perhaps prevented by `src/web.js:19`, `if (!HOSTS.has(host)) return;`');
+  });
+
+  it('tells whoever fixes it to check that line first', async () => {
+    const text = await exportReport(noted, 'md', { ...OPTIONS, type: 'tasks' });
+    expect(text).toContain('**Check this first:** perhaps `src/web.js:19` prevents it already');
+  });
+
+  it('is a related location in SARIF', async () => {
+    const { runs } = JSON.parse((await exportReport(noted, 'sarif', OPTIONS)) as string);
+    expect(runs[0].results[0].relatedLocations).toMatchObject([
+      {
+        message: { text: 'Perhaps prevented by this line, according to an AI model' },
+        physicalLocation: {
+          artifactLocation: { uri: 'src/web.js' },
+          region: { startLine: 19, snippet: { text: by.code } },
+        },
+      },
+    ]);
+  });
+});
+
 describe('SARIF', () => {
   it('describes findings the way other tools expect', async () => {
     const triage = { state: 'false-positive', note: 'a constant', decidedAt: 0 } as const;
@@ -291,6 +324,7 @@ describe('SARIF', () => {
       ],
       partialFingerprints: { 'linie/v1': 'f00d' },
     });
+    expect(runs[0].results[0]).not.toHaveProperty('relatedLocations');
     expect(runs[0].results[0]).not.toHaveProperty('suppressions');
     expect(runs[0].results[1].suppressions).toMatchObject([{ justification: 'a constant' }]);
   });

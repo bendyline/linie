@@ -71,6 +71,18 @@ describe('linie', () => {
     expect(await linie('findings', 'project')).toContain('1 finding');
   });
 
+  it('shows a finding once when many files have the same text', async () => {
+    for (const name of ['a.js', 'b.js', 'c.js']) writeFileSync(join(project, name), 'eval(input)');
+    writeFileSync(join(project, 'd.js'), 'eval(other)');
+    await linie('scan', project);
+    const list = await linie('findings', 'project');
+    expect(list.match(/Runs text as code/g)).toHaveLength(2);
+    expect(list).toMatch(
+      /id \w+\n {2}The same in 2 other places:\n {4}b\.js:1 {2}id \w+\n {4}c\.js:1/,
+    );
+    expect(list).toContain('4 findings: 4 medium');
+  });
+
   it('writes reports to the terminal and to files', async () => {
     await linie('scan', project);
     expect(await linie('report', 'project')).toContain('# Security scan of `project`');
