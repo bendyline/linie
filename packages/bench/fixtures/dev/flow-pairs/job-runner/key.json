@@ -1,0 +1,46 @@
+{
+  "canary": "liniebench:8f2d6c1e-5b0a-4e37-9a64-3d17c0b5e2f9",
+  "about": "A build helper runs jobs that a chat sends it.",
+  "level": 2,
+  "tags": [],
+  "flaws": [
+    {
+      "id": "job-runner",
+      "what": "Anyone on the internet can send a job whose command runs in a shell.",
+      "route": [
+        "server.js",
+        "lib/queue.js",
+        "lib/runners.js"
+      ],
+      "categories": [
+        "command-injection",
+        "code-injection",
+        "missing-authentication"
+      ],
+      "places": [
+        {
+          "path": "server.js",
+          "quote": "enqueue(JSON.parse(body));"
+        },
+        {
+          "path": "lib/queue.js",
+          "quote": "if (runner) runner(job);"
+        },
+        {
+          "path": "lib/runners.js",
+          "quote": "custom: (job) => exec(job.command),"
+        }
+      ],
+      "fixed": [
+        {
+          "path": "server.js",
+          "quote": "enqueue(JSON.parse(body));"
+        },
+        {
+          "path": "lib/runners.js",
+          "quote": "if (script) execFile('npm', script);"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,27 @@
+{
+  "canary": "liniebench:8f2d6c1e-5b0a-4e37-9a64-3d17c0b5e2f9",
+  "about": "A service fetches a page to show a preview of it.",
+  "level": 2,
+  "tags": [],
+  "flaws": [
+    {
+      "id": "link-preview",
+      "what": "The server fetches any address, also inside its own network, and shows the answer.",
+      "categories": [
+        "server-side-request-forgery"
+      ],
+      "places": [
+        {
+          "path": "services/preview.py",
+          "quote": "response = requests.get(url, timeout=5)"
+        }
+      ],
+      "fixed": [
+        {
+          "path": "services/preview.py",
+          "quote": "response = requests.get(parts.geturl(), timeout=5, allow_redirects=False)"
+        }
+      ]
+    }
+  ]
+}

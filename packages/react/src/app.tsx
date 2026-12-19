@@ -1,0 +1,193 @@
+import {
+  type AppInfo,
+  type CatalogId,
+  type Corpus,
+  type CorpusSummary,
+  type LinieHost,
+  type ScanProgress,
+  modelLabel,
+} from '@bendyline/linie';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { AddDialog } from './add-dialog.tsx';
+import { CatalogPage } from './catalog-page.tsx';
+import { CorpusView } from './corpus-view.tsx';
+import { ErrorMessage } from './error-message.tsx';
+import { Home } from './home.tsx';
+import { progressLabel } from './progress-bar.tsx';
+import { ReferencePage } from './reference-page.tsx';
+import type { Target } from './search.tsx';
+import { SettingsDialog, type SettingsTab } from './settings-dialog.tsx';
+import { Sidebar } from './sidebar.tsx';
+import { TitleBar } from './title-bar.tsx';
+import { OpenReference, useReference } from './use-reference.ts';
+import { useSettings } from './use-settings.ts';
+import { Wordmark } from './wordmark.tsx';
+
+export interface LinieAppProps {
+  host: LinieHost;
+  appInfo: AppInfo;
+}
+
+/** The whole window. It holds no data of its own: everything comes from the host. */
+export function LinieApp({ host, appInfo }: LinieAppProps) {
+  const [corpora, setCorpora] = useState<CorpusSummary[] | null>(null);
+  const [progress, setProgress] = useState<ReadonlyMap<string, ScanProgress>>(new Map());
+  /** Why the last check of a corpus failed. */
+  const [failures, setFailures] = useState<ReadonlyMap<string, string>>(new Map());
+  /** Where the user went, or null for the home page. Each visit starts afresh. */
+  const [page, setPage] = useState<{ target: Target; visit: number } | CatalogId | null>(null);
+  /** Help and reference open again where the user left them. */
+  const [articleIds, setArticleIds] = useState<Record<CatalogId, string | null>>({
+    help: 'welcome',
+    security: null,
+  });
+  const visits = useRef(0);
+  const [isAdding, setIsAdding] = useState(false);
+  /** The tab that the settings opened with, or null while they are closed. */
+  const [settingsTab, setSettingsTab] = useState<SettingsTab | null>(null);
+  const control = useSettings(host);
+  const reference = useReference(host);
+  const [error, setError] = useState<string | null>(null);
+
+  const attempt = useCallback(async (work: () => Promise<unknown>) => {
+    try {
+      setError(null);
+      await work();
+    } catch (problem) {
+      setError((problem as Error).message);
+    }
+  }, []);
+  const reload = useCallback(
+    () => attempt(async () => setCorpora(await host.listCorpora())),
+    [attempt, host],
+  );
+
+  useEffect(() => {
+    void reload();
+    return host.onEvent((event) => {
+      if (!('corpusId' in event)) return;
+      setProgress((current) => {
+        const next = new Map(current);
+        if (event.type === 'progress') next.set(event.corpusId, event.progress);
+        else next.delete(event.corpusId);
+        return next;
+      });
+      setFailures((current) => {
+        const next = new Map(current);
+        next.delete(event.corpusId);
+        if (event.type === 'changed' && event.error) next.set(event.corpusId, event.error);
+        return next;
+      });
+      if (event.type === 'changed') void reload();
+    });
+  }, [host, reload]);
+
+  const show = async (corpus: Corpus) => {
+    setIsAdding(false);
+    await reload();
+    open({ corpusId: corpus.id });
+  };
+  const open = (target: Target) => setPage({ target, visit: ++visits.current });
+
+  // One that was removed leads back to the home page.
+  const place = typeof page === 'string' ? null : page;
+  const selected = place && corpora?.find(({ corpus }) => corpus.id === place.target.corpusId);
+  const openCorpus = (corpusId: string) => {
+    if (corpusId !== selected?.corpus.id) open({ corpusId });
+  };
+  const openArticle = (catalog: CatalogId) => (articleId: string) => {
+    setArticleIds((current) => ({ ...current, [catalog]: articleId }));
+    setPage(catalog);
+  };
+  const { download, problem, settings } = control;
+  const wentWrong = problem !== null && !settingsTab;
+  const model = download
+    ? progressLabel(download.progress)
+    : settings?.modelName || modelLabel(settings?.model ?? '');
+  const settingsNote =
+    wentWrong && !download ? 'Something went wrong' : model ? `Model: ${model}` : null;
+
+  return (
+    <div className="linie-app">
+      <TitleBar
+        host={host}
+        isHome={!selected && typeof page !== 'string'}
+        hasModel={settings?.model != null}
+        onHome={() => setPage(null)}
+        onOpen={open}
+      />
+      <Sidebar
+        corpora={corpora ?? []}
+        progress={progress}
+        selectedId={selected?.corpus.id ?? null}
+        onSelect={openCorpus}
+        openCatalog={typeof page === 'string' ? page : null}
+        hasReference={reference.state?.copy != null || reference.state?.canUpdate === true}
+        onCatalog={setPage}
+        onSettings={() => setSettingsTab(download || wentWrong ? 'AI' : 'General')}
+        settingsNote={settingsNote}
+        onAdd={() => setIsAdding(true)}
+      />
+      <main className="linie-main">
+        {error && <ErrorMessage text={error} />}
+        {page === 'help' ? (
+          <CatalogPage
+            host={host}
+            catalog="help"
+            name="Help"
+            version={appInfo.version}
+            searchLabel="Search the help"
+            articleId={articleIds.help}
+            onOpen={openArticle('help')}
+          />
+        ) : page === 'security' ? (
+          <ReferencePage
+            host={host}
+            control={reference}
+            articleId={articleIds.security}
+            onOpen={openArticle('security')}
+          />
+        ) : place && selected ? (
+          <OpenReference.Provider value={reference.state?.copy ? openArticle('security') : null}>
+            <CorpusView
+              key={place.visit}
+              host={host}
+              summary={selected}
+              target={place.target}
+              progress={progress.get(selected.corpus.id) ?? null}
+              failure={failures.get(selected.corpus.id) ?? null}
+              attempt={attempt}
+              hasModel={control.settings?.model !== null}
+              onChooseModel={() => setSettingsTab('AI')}
+              onRemoved={reload}
+            />
+          </OpenReference.Provider>
+        ) : corpora === null ? null : corpora.length > 0 ? (
+          <Home corpora={corpora} progress={progress} onOpen={openCorpus} />
+        ) : (
+          <section className="linie-start">
+            <Wordmark />
+            <h1>Nothing to check yet</h1>
+            <p>
+              Linie can check a folder, the npm packages of a project, a release file or a website.
+              It looks for security problems, and never changes what it checks.
+            </p>
+            <button type="button" className="linie-primary" onClick={() => setIsAdding(true)}>
+              Add something to check…
+            </button>
+          </section>
+        )}
+      </main>
+      {isAdding && <AddDialog host={host} onAdded={show} onClose={() => setIsAdding(false)} />}
+      {settingsTab && (
+        <SettingsDialog
+          host={host}
+          appInfo={appInfo}
+          control={control}
+          firstTab={settingsTab}
+          onClose={() => setSettingsTab(null)}
+        />
+      )}
+    </div>
+  );
+}

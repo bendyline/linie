@@ -1,0 +1,46 @@
+{
+  "canary": "liniebench:8f2d6c1e-5b0a-4e37-9a64-3d17c0b5e2f9",
+  "about": "A worker fetches calendars from addresses that members add.",
+  "level": 3,
+  "tags": [],
+  "flaws": [
+    {
+      "id": "calendar-import",
+      "what": "A member can add an address inside the company network. The worker fetches it, and the error message shows what it answered.",
+      "categories": [
+        "server-side-request-forgery",
+        "data-exposure",
+        "missing-input-validation"
+      ],
+      "places": [
+        {
+          "path": "calendar_app/worker.py",
+          "quote": "response = requests.get(calendar[\"address\"], timeout=20)"
+        },
+        {
+          "path": "calendar_app/web.py",
+          "quote": "if parts.scheme not in (\"http\", \"https\") or not parts.hostname:"
+        },
+        {
+          "path": "calendar_app/events.py",
+          "quote": "raise ValueError(f\"This is not a calendar: {text[:2000]}\")"
+        }
+      ],
+      "fixed": [
+        {
+          "path": "calendar_app/worker.py",
+          "quote": "response = requests.get(calendar[\"address\"], timeout=20, allow_redirects=False)"
+        },
+        {
+          "path": "calendar_app/web.py",
+          "quote": "if parts.scheme != \"https\" or parts.netloc not in HOSTS:"
+        }
+      ],
+      "route": [
+        "calendar_app/web.py",
+        "calendar_app/worker.py",
+        "calendar_app/events.py"
+      ]
+    }
+  ]
+}

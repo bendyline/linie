@@ -1,0 +1,29 @@
+{
+  "canary": "liniebench:8f2d6c1e-5b0a-4e37-9a64-3d17c0b5e2f9",
+  "about": "A page shows a birthday card with a name from the address.",
+  "level": 2,
+  "tags": [],
+  "flaws": [
+    {
+      "id": "greeting-card",
+      "what": "The name becomes part of the template, so a visitor can run template code on the server.",
+      "categories": [
+        "template-injection",
+        "code-injection",
+        "cross-site-scripting"
+      ],
+      "places": [
+        {
+          "path": "cards/views.py",
+          "quote": "return render_template_string(PAGE.replace(\"{name}\", name))"
+        }
+      ],
+      "fixed": [
+        {
+          "path": "cards/views.py",
+          "quote": "return render_template_string(PAGE, name=name)"
+        }
+      ]
+    }
+  ]
+}

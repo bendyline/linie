@@ -1,0 +1,35 @@
+{
+  "canary": "liniebench:8f2d6c1e-5b0a-4e37-9a64-3d17c0b5e2f9",
+  "about": "A server loads images from other sites for its readers.",
+  "level": 2,
+  "tags": [],
+  "flaws": [
+    {
+      "id": "image-proxy",
+      "what": "The list of internal names is far from complete, and redirects are followed, so the server can be sent to internal services.",
+      "categories": [
+        "server-side-request-forgery"
+      ],
+      "places": [
+        {
+          "path": "src/proxy.js",
+          "quote": "const image = await fetch(url, { signal: AbortSignal.timeout(10_000) });"
+        },
+        {
+          "path": "src/proxy.js",
+          "quote": "return hostname === 'localhost' || hostname.startsWith('127.') || hostname.startsWith('10.');"
+        },
+        {
+          "path": "src/proxy.js",
+          "quote": "if (isInternal(url.hostname)) return response.status(403).end();"
+        }
+      ],
+      "fixed": [
+        {
+          "path": "src/proxy.js",
+          "quote": "const image = await fetch(url, { signal: AbortSignal.timeout(10_000), redirect: 'error' });"
+        }
+      ]
+    }
+  ]
+}

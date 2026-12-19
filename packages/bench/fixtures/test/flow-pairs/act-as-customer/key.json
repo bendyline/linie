@@ -1,0 +1,48 @@
+{
+  "canary": "liniebench:8f2d6c1e-5b0a-4e37-9a64-3d17c0b5e2f9",
+  "about": "Support staff can act as a customer.",
+  "level": 3,
+  "tags": [],
+  "flaws": [
+    {
+      "id": "act-as-customer",
+      "what": "Support staff can also act as an admin. The session then has the role of that admin, so they can give themselves any role.",
+      "categories": [
+        "missing-authorization"
+      ],
+      "places": [
+        {
+          "path": "src/act-as.ts",
+          "quote": "const user = await db.one('SELECT id FROM users WHERE id = $1', [Number(request.params.user) || 0]);"
+        },
+        {
+          "path": "src/act-as.ts",
+          "quote": "await db.one('UPDATE sessions SET acts_as = $2 WHERE id = $1', [session, user.id]);"
+        },
+        {
+          "path": "src/app.ts",
+          "quote": "app.use('/act-as', requireRole('support', 'admin'), actAs);"
+        },
+        {
+          "path": "src/session.ts",
+          "quote": "JOIN users u ON u.id = COALESCE(s.acts_as, s.user_id)"
+        }
+      ],
+      "fixed": [
+        {
+          "path": "src/act-as.ts",
+          "quote": "const user = await db.one(\"SELECT id FROM users WHERE id = $1 AND role = 'customer'\", ["
+        },
+        {
+          "path": "src/act-as.ts",
+          "quote": "await db.one('UPDATE sessions SET acts_as = $2 WHERE id = $1', [session, user.id]);"
+        }
+      ],
+      "route": [
+        "src/act-as.ts",
+        "src/session.ts",
+        "src/staff.ts"
+      ]
+    }
+  ]
+}

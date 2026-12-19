@@ -1,0 +1,1 @@
+{ "name": "sketch", "type": "module", "private": true, "main": "dist/main/index.js", "devDependencies": { "electron": "38.1.0" } }

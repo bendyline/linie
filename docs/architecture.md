@@ -1,0 +1,83 @@
+# Architecture
+
+## Packages
+
+| Directory | Package | Role | May depend on |
+| --- | --- | --- | --- |
+| `core` | `@bendyline/linie` | Schemas, types, host contract. Runs in browsers. | zod |
+| `store` | `@bendyline/linie-store` | [Content store](content-store.md) | core |
+| `engine` | `@bendyline/linie-engine` | Ingestion, [scanning](scan-pipeline.md), [AI](ai-pipeline.md), reports. Subpaths `/analyzers`, `/ai`, `/catalog`, `/report`. | core, store, Gezel, squisq |
+| `cli` | `@bendyline/linie-cli` | The `linie` command | core, engine |
+| `react` | `@bendyline/linie-react` | Screens and components | core, Gezel app kit, squisq viewer |
+| `desktop` | `linie-desktop` | Electron app, and the [help](decisions/0008-help-and-security-reference-as-catalogs.md) | everything except cli |
+| `bench` | `@bendyline/linie-bench` | Security review benchmark | core, engine |
+
+`scripts/check-boundaries.mjs` checks these rules in `pnpm lint`. Type settings back them up: `core` and `react`
+compile without Node types, so using a Node API there is an error.
+
+## Processes
+
+```text
+linie CLI ──────────────────────┐
+                                ├─► engine ─► store ─► ~/.linie
+Electron main ─► engine host ───┘      │
+      ▲          (utility process)     ├─► sandboxed scanners
+      │ typed IPC                      └─► private Gezel host ─► local models
+   renderer (sandboxed)
+```
+
+- **There is no daemon and no HTTP API.** The engine is a library. The CLI runs it in-process; the desktop app
+  runs it in a utility process, so a long scan never blocks a window.
+- **Both use the same store on disk.** SQLite's write-ahead log and a claim on each corpus keep them from colliding.
+- **Other programs have three ways in:** the engine's TypeScript API, the CLI with `--json`, and a read-only MCP
+  server over standard input and output.
+
+The sandboxed scanners wait for Gezel's sandbox. The rest exists.
+
+## Gezel
+
+- The engine talks to AI through one interface, `AiPort`: questions with an answer in a JSON schema, and the list of models. The Gezel adapter implements it. Tests use a fake.
+- Linie starts its own inference-only Gezel host, with its state in Linie's own data folder. That mode offers only
+  models on this computer. It can read, but not change, models the user already has in Gezel.
+- The host runs inside the engine's process, so the CLI and the desktop app use models the same way, and the inference
+  code stays out of Electron's main process.
+- The title bar shows what the models do and the memory they hold, with the app kit's engine pill. It asks every few
+  seconds, so asking starts neither the host nor an engine process that stopped.
+- The screen for choosing a model is Linie's own. Gezel's app kit expects to own the host in the main process; it is worth
+  another look when Linie needs more than a model picker.
+
+## Reports
+
+The engine builds a report as a squisq document tree, never by joining strings, so text from a scanned file can only
+end up as text or code. Squisq then exports Markdown, HTML without scripts, PDF and DOCX. Findings are also available
+as JSON and SARIF 2.1.0.
+
+Report types: a summary, which includes changes and the assessment, and a hand-off with one self-contained task for each
+finding.
+
+The viewer shows raw HTML as text and turns no link into something to click. Two squisq gaps still matter elsewhere; see
+[Related work](gezel-workstream.md#related-work).
+
+## Desktop window
+
+- The page loads from `app://linie`, in development as well as in releases. There is no development server.
+- The page draws the title bar. The window buttons on it are the system's own.
+- Its content policy allows Linie's own scripts, styles, images and fonts, and nothing else. Inline styles are allowed, because
+  the [file viewer](decisions/0007-one-editor-through-squisq.md) needs them. They cannot load anything.
+- The session blocks every request that is not local and denies every browser permission.
+- One object, `window.linieHost`, reaches the main process. Each call is checked for sender, origin and arguments.
+- `packages/desktop/e2e` tests all of this against a local server that must receive no requests.
+
+## Data on disk
+
+Everything is under `~/.linie`, or `$LINIE_HOME` if it is set:
+
+| Path | Holds |
+| --- | --- |
+| `store/store.db` | Snapshots, results, findings and your decisions about them |
+| `store/contents.db` | Content of packages, websites and release files, compressed |
+| `egress.log` | Every network request the app made |
+| `site-key` | Makes the [proof](websites.md#files-that-should-not-be-public) that a website is yours |
+| `catalogs/security/` | A [security reference](security-reference.md) that is newer than the one in the app |
+| `settings.json` | The chosen model, and when it may work |
+| `gezel/` | Gezel's private host: engines and downloaded models |

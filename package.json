@@ -1,0 +1,43 @@
+{
+  "name": "linie-monorepo",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Local-first security scanner that tracks code over time and reports what needs defending.",
+  "license": "MIT",
+  "author": "Bendyline",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/bendyline/linie.git"
+  },
+  "type": "module",
+  "packageManager": "pnpm@11.15.1",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "scripts": {
+    "all": "pnpm typecheck && pnpm lint && pnpm test && pnpm build && pnpm test:desktop",
+    "typecheck": "tsc -b",
+    "lint": "biome check . && node scripts/check-boundaries.mjs",
+    "format": "biome check --write .",
+    "test": "vitest run",
+    "build": "tsc -b && pnpm --filter linie-desktop run bundle",
+    "build:help": "node ../gezel/packages/cli/dist/bin/gezel.js knowledge build packages/desktop/help --out packages/desktop/help/help.gezk",
+    "test:desktop": "pnpm --filter linie-desktop run test:e2e",
+    "liniebench": "pnpm --silent --filter @bendyline/linie-bench run liniebench",
+    "app": "pnpm dev",
+    "dev": "pnpm --filter linie-desktop run dev",
+    "link:gezel": "node scripts/sibling-link.mjs link gezel",
+    "unlink:gezel": "node scripts/sibling-link.mjs unlink gezel",
+    "link:squisq": "node scripts/sibling-link.mjs link squisq",
+    "unlink:squisq": "node scripts/sibling-link.mjs unlink squisq",
+    "link:status": "node scripts/sibling-link.mjs status"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "1.9.4",
+    "@commitlint/cli": "19.8.1",
+    "@commitlint/config-conventional": "19.8.1",
+    "@types/node": "24.13.3",
+    "typescript": "6.0.3",
+    "vitest": "4.1.12"
+  }
+}

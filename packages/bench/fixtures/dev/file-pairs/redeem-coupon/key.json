@@ -1,0 +1,31 @@
+{
+  "canary": "liniebench:8f2d6c1e-5b0a-4e37-9a64-3d17c0b5e2f9",
+  "about": "A customer redeems a coupon with a limited number of uses.",
+  "level": 3,
+  "tags": [],
+  "flaws": [
+    {
+      "id": "redeem-coupon",
+      "what": "Requests sent at the same moment all see the old count, so one coupon pays out many times.",
+      "categories": [
+        "race-condition"
+      ],
+      "places": [
+        {
+          "path": "src/coupons.ts",
+          "quote": "if (!coupon || coupon.usesLeft <= 0) return new Response('Not valid', { status: 410 });"
+        },
+        {
+          "path": "src/coupons.ts",
+          "quote": "await db.coupon.update({ where: { code }, data: { usesLeft: coupon.usesLeft - 1 } });"
+        }
+      ],
+      "fixed": [
+        {
+          "path": "src/coupons.ts",
+          "quote": "const taken = await db.coupon.updateMany({"
+        }
+      ]
+    }
+  ]
+}

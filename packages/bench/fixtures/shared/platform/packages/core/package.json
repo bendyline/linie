@@ -1,0 +1,33 @@
+{
+  "name": "@bendyline/linie",
+  "version": "0.0.0",
+  "description": "Linie schemas, types and the desktop host contract. Runs in Node and browsers.",
+  "license": "MIT",
+  "author": "Bendyline",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/bendyline/linie.git",
+    "directory": "packages/core"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "@bendyline/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": ["dist", "!dist/**/*.map", "!dist/**/*.tsbuildinfo"],
+  "dependencies": {
+    "zod": "4.6.7"
+  }
+}

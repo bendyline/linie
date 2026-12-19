@@ -1,0 +1,1 @@
+{ "name": "notes-api", "type": "module", "description": "Private notes for teams", "dependencies": { "express": "5.1.0" } }

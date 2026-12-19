@@ -1,0 +1,31 @@
+{
+  "canary": "liniebench:8f2d6c1e-5b0a-4e37-9a64-3d17c0b5e2f9",
+  "about": "A supplier uploads an invoice as XML.",
+  "level": 2,
+  "tags": [],
+  "flaws": [
+    {
+      "id": "read-invoice-xml",
+      "what": "An entity in the upload can name a file on the server or an internal address, and its content comes back in the note.",
+      "categories": [
+        "data-exposure",
+        "server-side-request-forgery",
+        "missing-input-validation",
+        "unsafe-deserialization",
+        "other"
+      ],
+      "places": [
+        {
+          "path": "billing/xml_invoices.py",
+          "quote": "parser = etree.XMLParser(resolve_entities=True, load_dtd=True, no_network=False)"
+        }
+      ],
+      "fixed": [
+        {
+          "path": "billing/xml_invoices.py",
+          "quote": "parser = etree.XMLParser(resolve_entities=False, load_dtd=False, no_network=True)"
+        }
+      ]
+    }
+  ]
+}

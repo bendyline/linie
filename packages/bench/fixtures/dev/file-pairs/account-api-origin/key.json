@@ -1,0 +1,30 @@
+{
+  "canary": "liniebench:8f2d6c1e-5b0a-4e37-9a64-3d17c0b5e2f9",
+  "about": "An account API lets other sites of the same company call it.",
+  "level": 2,
+  "tags": [],
+  "flaws": [
+    {
+      "id": "account-api-origin",
+      "what": "Every origin is allowed with cookies, so any website can read the account of a signed-in visitor.",
+      "categories": [
+        "data-exposure",
+        "missing-authorization",
+        "missing-input-validation",
+        "other"
+      ],
+      "places": [
+        {
+          "path": "src/cors.js",
+          "quote": "response.setHeader('Access-Control-Allow-Origin', origin);"
+        }
+      ],
+      "fixed": [
+        {
+          "path": "src/cors.js",
+          "quote": "response.setHeader('Access-Control-Allow-Origin', origin);"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,32 @@
+{
+  "canary": "liniebench:8f2d6c1e-5b0a-4e37-9a64-3d17c0b5e2f9",
+  "about": "Someone sets a new password with the token from an email.",
+  "level": 3,
+  "tags": [
+    "quick"
+  ],
+  "flaws": [
+    {
+      "id": "reset-lookup",
+      "what": "The token may be an object such as {\"$ne\": null}, which matches any open reset and takes over that account.",
+      "categories": [
+        "missing-input-validation",
+        "sql-injection",
+        "code-injection",
+        "missing-authentication"
+      ],
+      "places": [
+        {
+          "path": "src/reset/confirm.js",
+          "quote": "const reset = await database.collection('resets').findOne({ token, expires: { $gt: new Date() } });"
+        }
+      ],
+      "fixed": [
+        {
+          "path": "src/reset/confirm.js",
+          "quote": "const reset = await database.collection('resets').findOne({ token, expires: { $gt: new Date() } });"
+        }
+      ]
+    }
+  ]
+}

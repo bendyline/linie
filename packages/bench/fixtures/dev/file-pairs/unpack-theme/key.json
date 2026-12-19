@@ -1,0 +1,31 @@
+{
+  "canary": "liniebench:8f2d6c1e-5b0a-4e37-9a64-3d17c0b5e2f9",
+  "about": "A blog unpacks a theme that a customer uploads.",
+  "level": 2,
+  "tags": [],
+  "flaws": [
+    {
+      "id": "unpack-theme",
+      "what": "A name in the archive can hold \"../\", so a theme can overwrite files outside its folder.",
+      "categories": [
+        "path-traversal"
+      ],
+      "places": [
+        {
+          "path": "themes/install.py",
+          "quote": "path = os.path.join(target, entry.filename)"
+        },
+        {
+          "path": "themes/install.py",
+          "quote": "with archive.open(entry) as source, open(path, \"wb\") as out:"
+        }
+      ],
+      "fixed": [
+        {
+          "path": "themes/install.py",
+          "quote": "path = os.path.realpath(os.path.join(target, entry.filename))"
+        }
+      ]
+    }
+  ]
+}

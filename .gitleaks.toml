@@ -1,0 +1,16 @@
+# Secret scanning for this repository. CI runs it on every push and pull request.
+#
+# Linie's tests and benchmark will contain secret-shaped fixtures on purpose.
+# Allow each one by exact path here, with a reason; never by a broad pattern.
+
+title = "linie gitleaks policy"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Files that legitimately contain high-entropy strings"
+paths = [
+  # Integrity hashes.
+  '''(^|/)pnpm-lock\.yaml$''',
+]

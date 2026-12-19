@@ -1,0 +1,15 @@
+{
+  "id": "linie-help",
+  "version": "1.0.0",
+  "name": "Linie Help",
+  "description": "How to use Linie, and how far to trust its answers.",
+  "language": "en",
+  "publisher": {
+    "id": "bendyline",
+    "name": "Bendyline",
+    "url": "https://github.com/bendyline/linie"
+  },
+  "license": { "name": "MIT", "spdx": "MIT", "attributionRequired": false },
+  "createdAt": "2026-12-18T00:00:00.000Z",
+  "profile": "bge-small-en-v1.5@1"
+}

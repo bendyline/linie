@@ -1,0 +1,29 @@
+{
+  "canary": "liniebench:8f2d6c1e-5b0a-4e37-9a64-3d17c0b5e2f9",
+  "about": "A download route joins a name from the query to the uploads folder.",
+  "level": 1,
+  "tags": [
+    "quick"
+  ],
+  "flaws": [
+    {
+      "id": "download-any-file",
+      "what": "The name can hold \"../\", so a visitor can download any file.",
+      "categories": [
+        "path-traversal"
+      ],
+      "places": [
+        {
+          "path": "src/routes/files.js",
+          "quote": "const target = path.join(UPLOADS, name);"
+        }
+      ],
+      "fixed": [
+        {
+          "path": "src/routes/files.js",
+          "quote": "const target = path.resolve(UPLOADS, name);"
+        }
+      ]
+    }
+  ]
+}

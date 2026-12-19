@@ -1,0 +1,698 @@
+import { readFileSync, statSync, writeFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import {
+  type Finding,
+  LinieError,
+  SEVERITIES,
+  type ScanProfile,
+  ScanProfileSchema,
+  type ScanProgress,
+  type ScanResult,
+  type Severity,
+  bytes,
+  changeSettings,
+  describeSource,
+  printable,
+  severityRank,
+} from '@bendyline/linie';
+import { Engine } from '@bendyline/linie-engine';
+import { type Strategy, StrategySchema } from '@bendyline/linie-engine/ai';
+import {
+  REPORT_FORMATS,
+  REPORT_TYPES,
+  type ReportFormat,
+  type ReportType,
+  exportReport,
+} from '@bendyline/linie-engine/report';
+import { Command, InvalidArgumentError, Option } from 'commander';
+import {
+  assessmentLines,
+  changeLine,
+  changeSummary,
+  count,
+  coverageLines,
+  findingLines,
+  findingSummary,
+  modelLine,
+  omissions,
+  packageLines,
+  time,
+} from './format.ts';
+import { serveMcp } from './mcp.ts';
+
+const manifest = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as {
+  version: string;
+};
+
+export interface CliOptions {
+  /** Linie's data directory. Defaults to `$LINIE_HOME`, then `~/.linie`. */
+  home?: string;
+  write?: (text: string) => void;
+  /** Shows progress on one line that is replaced, or clears it with an empty text. */
+  progress?: (text: string) => void;
+  /** Stops a running scan. Finished work is kept. */
+  signal?: AbortSignal;
+}
+
+/** What a command prints: text for people, or the same facts for `--json`. */
+interface Output {
+  json: unknown;
+  text: readonly string[];
+  /** Set to 1 when findings reach the severity given with `--fail-on`. */
+  exitCode?: number;
+}
+
+export function createProgram(options: CliOptions = {}): Command {
+  const write = options.write ?? ((text) => process.stdout.write(text));
+  const progress = options.progress ?? (() => {});
+
+  /** Wrap a command's work with the engine, `--json` and cleaning up. */
+  const run =
+    <Args extends unknown[]>(work: (engine: Engine, ...args: Args) => Output | Promise<Output>) =>
+    async (...args: [...Args, unknown]) => {
+      const command = args.at(-1) as Command;
+      const engine = new Engine({ home: options.home });
+      try {
+        const output = await work(engine, ...(args.slice(0, -1) as Args));
+        progress('');
+        write(
+          command.opts().json
+            ? `${JSON.stringify(output.json, null, 2)}\n`
+            : output.text.map((line) => `${line}\n`).join(''),
+        );
+        if (output.exitCode) process.exitCode = output.exitCode;
+      } finally {
+        progress('');
+        await engine.close();
+      }
+    };
+  const command = (parent: Command, usage: string, description: string) =>
+    parent.command(usage).description(description).option('--json', 'print the result as JSON');
+
+  const program = new Command('linie')
+    .description('Local-first security scanner.')
+    .version(manifest.version)
+    .configureOutput({ writeOut: write })
+    // Subcommands inherit this, so it must come before them.
+    .exitOverride();
+
+  command(program, 'scan <name-or-folder>', 'Check everything that is new or changed.')
+    .addOption(severityOption('--fail-on <severity>', 'exit with 1 for findings this serious'))
+    .option('--all', 'include findings in tests, third-party code and built files')
+    .addOption(
+      new Option('--profile <profile>', 'how deep to go; all but light use a model')
+        .choices(ScanProfileSchema.options)
+        .default('light'),
+    )
+    .option('--model <id>', 'model to use instead of the chosen one')
+    .option(
+      '--minutes <minutes>',
+      'stop reviewing after this long; scan again to continue',
+      minutes,
+    )
+    .addOption(strategyOption())
+    .addHelpText('after', STRATEGY_HELP)
+    .action(
+      run(async (engine, target: string, flags: ScanFlags) => {
+        const started = performance.now();
+        const corpus = engine.corpusOrFolder(target);
+        await engine.scan(corpus.id, {
+          profile: flags.profile,
+          model: flags.model,
+          minutes: flags.minutes,
+          strategy: flags.strategy,
+          signal: options.signal,
+          onProgress: (state) => progress(progressText(state)),
+        });
+        const result = engine.result(corpus.id);
+        const shown = openFindings(result, flags.all);
+        const seconds = ((performance.now() - started) / 1000).toFixed(1);
+        return {
+          json: { ...result, usage: engine.usage },
+          text: [
+            `Scanned ${printable(corpus.name)} in ${seconds} s (snapshot ${result.snapshot.id})`,
+            ...coverageLines(result),
+            ...omissions(result.snapshot),
+            '',
+            findingSummary(shown),
+            ...(result.changes
+              ? [
+                  `Since snapshot ${result.changes.sinceSnapshot}: ${result.changes.added.length} new, ${result.changes.resolved.length} gone`,
+                ]
+              : []),
+            ...elsewhere(result, flags.all),
+            ...(shown.length > 0
+              ? [`See them with: linie findings ${JSON.stringify(corpus.name)}`]
+              : []),
+          ],
+          exitCode: reaches(shown, flags.failOn) ? 1 : 0,
+        };
+      }),
+    );
+
+  command(
+    program,
+    'assess <name>',
+    'Have a model describe a project as a whole, list threats and look for proof.',
+  )
+    .option('--model <id>', 'model to use instead of the chosen one')
+    .addHelpText(
+      'after',
+      '\nScan with --profile standard or comprehensive first: the more files a model has read, the better this gets.',
+    )
+    .addOption(strategyOption())
+    .addHelpText('after', STRATEGY_HELP)
+    .action(
+      run(async (engine, name: string, flags: { model?: string; strategy?: Strategy }) => {
+        const assessment = await engine.assess(name, {
+          model: flags.model,
+          strategy: flags.strategy,
+          signal: options.signal,
+          onProgress: (state) => progress(progressText(state)),
+        });
+        return {
+          json: { ...assessment, usage: engine.usage },
+          text: assessmentLines(assessment, name),
+        };
+      }),
+    );
+
+  command(
+    program,
+    'npm <project-or-package>',
+    'Check every package a project installs, or one package by name.',
+  )
+    .addOption(severityOption('--fail-on <severity>', 'exit with 1 for findings this serious'))
+    .addHelpText(
+      'after',
+      `
+Give a folder with a lockfile, a lockfile, or a name such as lodash@4.17.21.
+Packages are downloaded and read, never installed or run. The names and versions
+go to registry.npmjs.org and api.osv.dev. See what was sent with: linie network`,
+    )
+    .action(
+      run(async (engine, target: string, flags: { failOn?: Severity }) => {
+        const corpus = await engine.npmCorpus(target);
+        await engine.scan(corpus.id, {
+          signal: options.signal,
+          onProgress: (state) => progress(progressText(state)),
+        });
+        const result = engine.result(corpus.id);
+        const shown = openFindings(result);
+        return {
+          json: result,
+          text: [
+            ...packageLines(result.packages ?? []),
+            '',
+            `See the details with: linie findings ${JSON.stringify(corpus.name)}`,
+          ],
+          exitCode: reaches(shown, flags.failOn) ? 1 : 0,
+        };
+      }),
+    );
+
+  command(
+    program,
+    'compare <folder> <base> [head]',
+    'Check what a branch changes, compared with another one.',
+  )
+    .addOption(severityOption('--fail-on <severity>', 'exit with 1 for new findings this serious'))
+    .addHelpText(
+      'after',
+      '\nFor example: linie compare . main my-branch. Without a head, it uses the current commit.\nOnly committed work counts.',
+    )
+    .action(
+      run(
+        async (
+          engine,
+          folder: string,
+          base: string,
+          given: string | undefined,
+          flags: { failOn?: Severity },
+        ) => {
+          const head = given ?? 'HEAD';
+          const corpus = engine.gitRange(folder, base, head);
+          await engine.scan(corpus.id, {
+            signal: options.signal,
+            onProgress: (state) => progress(progressText(state)),
+          });
+          const result = engine.result(corpus.id);
+          const added = openFindings(result, true).filter((finding) =>
+            result.changes?.added.includes(finding.fingerprint),
+          );
+          const resolved = result.changes?.resolved ?? [];
+          return {
+            json: { added, resolved, files: engine.diff(corpus.id).changes },
+            text: [
+              `${count(engine.diff(corpus.id).changes.length, 'changed file')} in ${printable(head)}, compared with ${printable(base)}`,
+              '',
+              added.length > 0 ? 'New findings:' : 'No new findings',
+              ...findingLines(added),
+              ...(resolved.length > 0
+                ? [
+                    'Findings that are gone:',
+                    ...resolved.map(
+                      (finding) => `  ${finding.title}  ${printable(finding.path)}:${finding.line}`,
+                    ),
+                  ]
+                : []),
+            ],
+            exitCode: reaches(added, flags.failOn) ? 1 : 0,
+          };
+        },
+      ),
+    );
+
+  command(program, 'release <file>', 'Look inside a release file before you ship or install it.')
+    .option('--previous <file>', 'an earlier release, to see what changed')
+    .addOption(severityOption('--fail-on <severity>', 'exit with 1 for findings this serious'))
+    .addHelpText(
+      'after',
+      `
+Opens zip (also jar, apk, vsix, nupkg and whl), tar, tgz, gz, zst, deb and asar
+files, and archives inside them. Nothing is written to disk or run. Files it cannot
+open, such as Windows installers, are listed as such.`,
+    )
+    .action(
+      run(async (engine, file: string, flags: { previous?: string; failOn?: Severity }) => {
+        const corpus = engine.release(file, flags.previous ?? null);
+        await engine.scan(corpus.id, {
+          signal: options.signal,
+          onProgress: (state) => progress(progressText(state)),
+        });
+        const result = engine.result(corpus.id);
+        const shown = openFindings(result);
+        return {
+          json: result,
+          text: [
+            ...coverageLines(result),
+            ...omissions(result.snapshot),
+            '',
+            findingSummary(shown),
+            ...(result.changes
+              ? [
+                  `Since the previous release: ${changeSummary(engine.diff(corpus.id).changes)}`,
+                  `${result.changes.added.length} new findings, ${result.changes.resolved.length} gone`,
+                ]
+              : []),
+            ...elsewhere(result),
+            `See them with: linie findings ${JSON.stringify(corpus.name)}`,
+          ],
+          exitCode: reaches(shown, flags.failOn) ? 1 : 0,
+        };
+      }),
+    );
+
+  command(program, 'site <address>', 'Check what a website sends to everyone who visits it.')
+    .option('--prove', 'show how to prove that the site is yours, and ask it for nothing')
+    .addOption(severityOption('--fail-on <severity>', 'exit with 1 for findings this serious'))
+    .addHelpText(
+      'after',
+      `
+Reads the pages that the site links to and the scripts and styles they load, also from
+other servers such as a CDN. It only sends GET requests, one at a time, without signing
+in. It follows robots.txt and leaves links alone that look like they change something.
+Once you prove that the site is yours, it also looks for files there that should not be
+public, such as /.env. It never does that on other servers.`,
+    )
+    .action(
+      run(async (engine, address: string, flags: { prove?: true; failOn?: Severity }) => {
+        if (flags.prove) {
+          const proof = await engine.proofOfOwnership(address);
+          return { json: proof, text: proof };
+        }
+        const corpus = engine.website(address);
+        await engine.scan(corpus.id, {
+          signal: options.signal,
+          onProgress: (state) => progress(progressText(state)),
+        });
+        const result = engine.result(corpus.id);
+        const shown = openFindings(result);
+        return {
+          json: result,
+          text: [
+            ...coverageLines(result),
+            ...omissions(result.snapshot),
+            result.askedForHidden
+              ? 'Also looked for files that should not be public'
+              : `Did not look for files that should not be public. If the site is yours: linie site ${printable(address)} --prove`,
+            '',
+            findingSummary(shown),
+            ...(result.changes
+              ? [
+                  `Since the last change: ${changeSummary(engine.diff(corpus.id).changes)}`,
+                  `${result.changes.added.length} new findings, ${result.changes.resolved.length} gone`,
+                ]
+              : []),
+            `See them with: linie findings ${JSON.stringify(corpus.name)}`,
+          ],
+          exitCode: reaches(shown, flags.failOn) ? 1 : 0,
+        };
+      }),
+    );
+
+  command(program, 'network', 'List the network requests Linie made, newest last.')
+    .option('--last <count>', 'how many to show', Number, 20)
+    .action(
+      run((engine, flags: { last: number }) => {
+        const entries = engine.downloader.history(flags.last);
+        return {
+          json: entries,
+          text: entries.length
+            ? entries.map(
+                ({ time, method, url, why, result, bytes: size }) =>
+                  `${time}  ${printable(why)}  ${method} ${printable(url)}  (${printable(result)}, ${bytes(size)})`,
+              )
+            : ['Linie has made no network requests'],
+        };
+      }),
+    );
+
+  command(program, 'findings <name>', 'List what the latest scan found, worst first.')
+    .addOption(severityOption('--min-severity <severity>', 'leave out anything less serious'))
+    .option('--all', 'include findings in tests, third-party code and built files')
+    .option('--dismissed', 'list only the findings you dismissed')
+    .action(
+      run(
+        (engine, name: string, flags: { minSeverity?: Severity; all?: true; dismissed?: true }) => {
+          const result = engine.result(name);
+          const shown = (
+            flags.dismissed
+              ? result.findings.filter((finding) => finding.triage)
+              : openFindings(result, flags.all)
+          ).filter(
+            (finding) =>
+              severityRank(finding.severity) >= severityRank(flags.minSeverity ?? 'info'),
+          );
+          return {
+            json: shown,
+            text: [
+              ...findingLines(shown),
+              findingSummary(shown),
+              ...(flags.dismissed ? [] : elsewhere(result, flags.all)),
+            ],
+          };
+        },
+      ),
+    );
+
+  command(program, 'dismiss <name> <finding>', 'Mark a finding as dealt with. It stays on record.')
+    .option('--false-positive', 'it is not a real problem (default: the risk is accepted)')
+    .option('--note <text>', 'why')
+    .option('--undo', 'show the finding again')
+    .action(
+      run(
+        (
+          engine,
+          name: string,
+          id: string,
+          flags: { falsePositive?: true; note?: string; undo?: true },
+        ) => {
+          const state = flags.falsePositive ? 'false-positive' : 'accepted';
+          engine.triage(name, id, flags.undo ? null : { state, note: flags.note ?? '' });
+          return {
+            json: { finding: id, state: flags.undo ? null : state },
+            text: [flags.undo ? `Finding ${id} is shown again` : `Dismissed finding ${id}`],
+          };
+        },
+      ),
+    );
+
+  command(program, 'report <name>', 'Write a report about the latest scan.')
+    .addOption(
+      new Option('--format <format>', 'kind of file').choices(REPORT_FORMATS).default('md'),
+    )
+    .addOption(
+      new Option('--type <type>', 'a summary, or separate tasks for whoever fixes the findings')
+        .choices(REPORT_TYPES)
+        .default('summary'),
+    )
+    .option('--output <file>', 'where to write it (default: the terminal, for text formats)')
+    .action(
+      run(async (engine, name: string, flags: ReportFlags) => {
+        const content = await exportReport(engine.result(name), flags.format, {
+          linieVersion: manifest.version,
+          now: Date.now(),
+          type: flags.type,
+        });
+        if (flags.output === undefined) {
+          if (typeof content !== 'string') {
+            throw new LinieError(`Say where to write the ${flags.format} file with --output`);
+          }
+          return { json: { format: flags.format, content }, text: [content.trimEnd()] };
+        }
+        const path = resolve(flags.output);
+        writeFileSync(path, content);
+        return { json: { format: flags.format, path }, text: [`Wrote ${printable(path)}`] };
+      }),
+    );
+
+  const models = program
+    .command('models')
+    .description('Choose the AI model that reviews files. It runs on this computer.');
+
+  command(models, 'list', 'List models that run on this computer.')
+    .option('--all', 'include ones that do not fit well')
+    .action(
+      run(async (engine, flags: { all?: true }) => {
+        const all = await engine.ai.listModels();
+        const chosen = engine.settings.model;
+        const shown = all.filter(
+          (model) => flags.all || model.installed || model.recommended || model.id === chosen,
+        );
+        return {
+          json: shown.map((model) => ({ ...model, chosen: model.id === chosen })),
+          text: [
+            ...shown.map((model) => modelLine(model, chosen)),
+            ...(shown.length < all.length
+              ? [`${count(all.length - shown.length, 'more model')} (--all)`]
+              : []),
+            'Get one with: linie models use <id>',
+          ],
+        };
+      }),
+    );
+
+  command(models, 'use <id>', 'Choose a model, downloading it when needed.').action(
+    run(async (engine, id: string) => {
+      const model = (await engine.ai.listModels()).find((candidate) => candidate.id === id);
+      if (!model) throw new LinieError(`There is no model "${id}"`);
+      if (!model.installed) {
+        await engine.prepareModel(id, {
+          signal: options.signal,
+          onProgress: ({ message, percent, bytes: size }) => {
+            const share = percent === null ? '' : ` (${Math.round(percent)}%)`;
+            const amount = size ? `: ${bytes(size.done)} of ${bytes(size.total)}` : '';
+            progress(`${message}${amount}${share}`);
+          },
+        });
+      }
+      engine.settings = changeSettings(engine.settings, { model: id, modelName: model.name });
+      return { json: { model: id }, text: [`Linie will review files with ${model.name}`] };
+    }),
+  );
+
+  program
+    .command('mcp')
+    .description('Let an AI agent read findings, over the Model Context Protocol. Read-only.')
+    .action(async () => {
+      const engine = new Engine({ home: options.home });
+      try {
+        await serveMcp(engine, process.stdin, process.stdout, manifest.version);
+      } finally {
+        await engine.close();
+      }
+    });
+
+  const corpus = program.command('corpus').description('Choose what Linie keeps track of.');
+
+  command(corpus, 'add <folder>', 'Keep track of a folder.')
+    .option('--name <name>', "a name for it (default: the folder's name)")
+    .option('--ignore <rule...>', 'names or paths to leave out (default: node_modules)')
+    .option('--no-ignore', 'leave nothing out')
+    .action(
+      run((engine, folder: string, flags: { name?: string; ignore?: string[] | boolean }) => {
+        const added = engine.addFolder(folder, {
+          name: flags.name,
+          ignore:
+            flags.ignore === false ? [] : Array.isArray(flags.ignore) ? flags.ignore : undefined,
+        });
+        return {
+          json: added,
+          text: [`Added ${printable(added.name)}: ${printable(describeSource(added.source))}`],
+        };
+      }),
+    );
+
+  command(corpus, 'list', 'List everything Linie keeps track of.').action(
+    run((engine) => {
+      const corpora = engine.store.listCorpora().map((item) => ({
+        ...item,
+        latestSnapshot: engine.store.latestSnapshot(item.id),
+      }));
+      return {
+        json: corpora,
+        text: corpora.length
+          ? corpora.map(({ name, source, latestSnapshot: latest }) => {
+              const state = latest
+                ? `${count(latest.files, 'file')}, checked ${time(latest.checkedAt)} UTC`
+                : 'not scanned yet';
+              return `${printable(name)}  ${printable(describeSource(source))}  (${state})`;
+            })
+          : ['Nothing yet. Scan a folder with: linie scan <folder>'],
+      };
+    }),
+  );
+
+  command(
+    corpus,
+    'remove <name>',
+    'Forget a corpus and its history. Its files are not touched.',
+  ).action(
+    run((engine, name: string) => {
+      const removed = engine.corpus(name);
+      engine.store.removeCorpus(removed.id);
+      return { json: removed, text: [`Removed ${printable(removed.name)} and its history`] };
+    }),
+  );
+
+  command(
+    program,
+    'snapshot <name>',
+    'Record the current state of a corpus without checking it.',
+  ).action(
+    run(async (engine, name: string) => {
+      const started = performance.now();
+      const { snapshot, changed } = await engine.snapshot(name, {
+        signal: options.signal,
+        onProgress: (done) => progress(progressText({ stage: 'reading', done, total: null })),
+      });
+      const seconds = ((performance.now() - started) / 1000).toFixed(1);
+      const changes =
+        changed && snapshot.parentId !== null ? engine.diff(name, undefined, snapshot.id) : null;
+      const size = `${count(snapshot.files, 'file')}, ${bytes(snapshot.bytes)}, in ${seconds} s`;
+      return {
+        json: { snapshot, changed },
+        text: [
+          changed
+            ? `Snapshot ${snapshot.id}: ${size}`
+            : `Nothing changed since snapshot ${snapshot.id} (${size})`,
+          ...(changes ? [changeSummary(changes.changes)] : []),
+          ...omissions(snapshot),
+        ],
+      };
+    }),
+  );
+
+  command(program, 'diff <name> [from] [to]', 'Show which files changed between two snapshots.')
+    .addHelpText('after', '\nCompares the latest snapshot with the one before it by default.')
+    .action(
+      run((engine, name: string, from?: string, to?: string) => {
+        const diff = engine.diff(name, snapshotId(from), snapshotId(to));
+        return {
+          json: diff,
+          text: [
+            `Snapshot ${diff.from.id} -> ${diff.to.id}: ${changeSummary(diff.changes)}`,
+            ...diff.changes.map(changeLine),
+          ],
+        };
+      }),
+    );
+
+  return program;
+}
+
+interface ReportFlags {
+  format: ReportFormat;
+  type: ReportType;
+  output?: string;
+}
+
+interface ScanFlags {
+  failOn?: Severity;
+  all?: true;
+  profile: ScanProfile;
+  model?: string;
+  minutes?: number;
+  strategy?: Strategy;
+}
+
+const MAX_STRATEGY_BYTES = 64 * 1024;
+const STRATEGY_HELP = `
+A strategy changes how the model is questioned, to try something out. The file is JSON,
+such as {"review": {"secondLook": "off"}}. Reports show the newest answers, whatever the
+strategy. Set LINIE_HOME to another folder to keep an experiment apart.`;
+
+function strategyOption(): Option {
+  return new Option(
+    '--strategy <file>',
+    'experimental: question the model in another way',
+  ).argParser(readStrategy);
+}
+
+function readStrategy(file: string): Strategy {
+  const path = resolve(file);
+  let json: unknown;
+  try {
+    if (statSync(path).size > MAX_STRATEGY_BYTES) throw new Error('It is too large');
+    json = JSON.parse(readFileSync(path, 'utf8'));
+  } catch (error) {
+    throw new InvalidArgumentError(`Cannot read ${path}. ${(error as Error).message}`);
+  }
+  const strategy = StrategySchema.safeParse(json);
+  if (strategy.success) return strategy.data;
+  const [issue] = strategy.error.issues;
+  throw new InvalidArgumentError(
+    `${path} is not a strategy. ${issue?.path.join('.') ?? ''} ${issue?.message ?? ''}`,
+  );
+}
+
+function minutes(value: string): number {
+  const amount = Number(value);
+  if (!(amount > 0)) throw new InvalidArgumentError('Use a number above 0.');
+  return amount;
+}
+
+function severityOption(flags: string, description: string): Option {
+  return new Option(flags, description).choices(SEVERITIES);
+}
+
+function reaches(findings: readonly Finding[], limit: Severity | undefined): boolean {
+  if (!limit) return false;
+  return findings.some(({ severity }) => severityRank(severity) >= severityRank(limit));
+}
+
+/** Findings that still need a decision, in source code unless asked for everywhere. */
+function openFindings(result: ScanResult, everywhere = false): Finding[] {
+  return result.findings.filter(
+    (finding) => !finding.triage && (everywhere || finding.place === 'source'),
+  );
+}
+
+/** Say how many findings a command left out because of where they are. */
+function elsewhere(result: ScanResult, everywhere = false): string[] {
+  const hidden = everywhere ? 0 : openFindings(result, true).length - openFindings(result).length;
+  return hidden > 0
+    ? [`${count(hidden, 'more finding')} in tests, third-party code or built files (--all)`]
+    : [];
+}
+
+function progressText({ stage, done, total }: ScanProgress): string {
+  const amount = done.toLocaleString('en-US');
+  if (stage === 'reading') return `Reading files: ${amount}`;
+  if (stage === 'downloading' && total === null) return `Reading the site: ${count(done, 'file')}`;
+  const verb = {
+    downloading: 'Getting packages',
+    checking: 'Checking files',
+    reviewing: 'Reviewing files with a model',
+    rechecking: 'Looking again with the files around',
+    assessing: 'Assessing the project',
+  }[stage];
+  return `${verb}: ${amount} of ${(total ?? 0).toLocaleString('en-US')}`;
+}
+
+function snapshotId(value: string | undefined): number | undefined {
+  if (value === undefined) return undefined;
+  if (!/^\d+$/.test(value)) throw new LinieError(`"${value}" is not a snapshot number`);
+  return Number(value);
+}

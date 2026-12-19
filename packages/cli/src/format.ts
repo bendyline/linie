@@ -1,0 +1,211 @@
+import {
+  type AiModel,
+  type Assessment,
+  type FileChange,
+  type Finding,
+  type Omission,
+  type PackageHealth,
+  SEVERITIES,
+  type ScanResult,
+  type Snapshot,
+  bytes,
+  isFromModel,
+  printable,
+} from '@bendyline/linie';
+
+export function count(amount: number, singular: string, plural = `${singular}s`): string {
+  return `${amount.toLocaleString('en-US')} ${amount === 1 ? singular : plural}`;
+}
+
+export function time(ms: number): string {
+  return new Date(ms).toISOString().slice(0, 16).replace('T', ' ');
+}
+
+const OMISSION_LABELS: Record<Omission['reason'], string> = {
+  ignored: 'by your ignore rules',
+  'git-internals': "git's own storage",
+  'linie-data': "Linie's data",
+  special: 'not regular files',
+  unreadable: 'could not be read',
+  'not-downloaded': 'could not be downloaded',
+  'not-opened': 'recorded, but Linie could not look inside',
+  'not-requested': 'not asked for',
+};
+
+/** What a snapshot leaves out, one line for each reason. */
+export function omissions(snapshot: Snapshot): string[] {
+  const byReason = Map.groupBy(snapshot.omissions, (omission) => omission.reason);
+  return [...byReason].map(([reason, list]) => {
+    const shown = list.slice(0, 3).map((omission) => printable(omission.path));
+    const more = list.length > shown.length ? `, and ${list.length - shown.length} more` : '';
+    return `Left out (${OMISSION_LABELS[reason]}): ${shown.join(', ')}${more}`;
+  });
+}
+
+export function changeSummary(changes: readonly FileChange[]): string {
+  if (changes.length === 0) return 'No changes';
+  const byType = Map.groupBy(changes, (change) => change.type);
+  return (['added', 'modified', 'renamed', 'removed'] as const)
+    .filter((type) => byType.has(type))
+    .map((type) => `${byType.get(type)?.length.toLocaleString('en-US')} ${type}`)
+    .join(', ');
+}
+
+export function changeLine(change: FileChange): string {
+  const path = printable(change.path);
+  return change.type === 'renamed'
+    ? `renamed   ${printable(change.previousPath)} -> ${path}`
+    : `${change.type.padEnd(9)} ${path}`;
+}
+
+/** What was and was not checked. Gaps get their own line, so they are not missed. */
+export function coverageLines({
+  coverage,
+  review,
+  findings,
+}: Pick<ScanResult, 'coverage' | 'review' | 'findings'>): string[] {
+  const noted = findings.filter((finding) => finding.perhapsPreventedBy !== null).length;
+  const gaps: [number, string][] = [
+    [coverage.pending, 'not checked yet'],
+    [coverage.failed, 'could not be checked (tried again next time)'],
+    [coverage.tooLarge, 'too large for the text checks'],
+    [coverage.binary, 'not text, so only recorded'],
+  ];
+  return [
+    `Checked ${coverage.analyzed.toLocaleString('en-US')} of ${count(coverage.files, 'file')}`,
+    ...gaps.filter(([files]) => files > 0).map(([files, why]) => `${count(files, 'file')} ${why}`),
+    ...(review
+      ? [
+          `A model read ${review.reviewed.toLocaleString('en-US')} of ${count(review.eligible, 'file')} worth reading (${review.models.join(', ')})`,
+          ...(review.failed > 0 ? [`${count(review.failed, 'file')} got no usable answer`] : []),
+          ...(review.setAside > 0
+            ? [`${count(review.setAside, 'concern')} set aside because the code did not show them`]
+            : []),
+          ...(noted > 0
+            ? [`${count(noted, 'finding')} perhaps prevented by another file, as noted on each`]
+            : []),
+        ]
+      : []),
+  ];
+}
+
+export function findingSummary(findings: readonly Finding[]): string {
+  if (findings.length === 0) return 'No findings';
+  const parts = [...SEVERITIES]
+    .reverse()
+    .map((severity) => ({
+      severity,
+      amount: findings.filter((finding) => finding.severity === severity).length,
+    }))
+    .filter(({ amount }) => amount > 0)
+    .map(({ severity, amount }) => `${amount.toLocaleString('en-US')} ${severity}`);
+  return `${count(findings.length, 'finding')}: ${parts.join(', ')}`;
+}
+
+/** Every finding. The same text is often in many files, and is then shown once, with all its places. */
+export function findingLines(findings: readonly Finding[]): string[] {
+  const alike = Map.groupBy(findings, (finding) => {
+    const { rule, severity, title, detail, evidence, perhapsPreventedBy, triage } = finding;
+    const text = evidence.toLowerCase();
+    return JSON.stringify([rule, severity, title, detail, text, perhapsPreventedBy, triage]);
+  });
+  return [...alike.values()].flatMap(([first, ...others]) =>
+    first ? [...oneFinding(first), ...otherPlaces(others), ''] : [],
+  );
+}
+
+function otherPlaces(findings: readonly Finding[]): string[] {
+  if (findings.length === 0) return [];
+  return [
+    `  The same in ${count(findings.length, 'other place')}:`,
+    ...findings.map(
+      ({ path, line, fingerprint }) => `    ${printable(path)}:${line}  id ${fingerprint}`,
+    ),
+  ];
+}
+
+function oneFinding(finding: Finding): string[] {
+  const { severity, title, path, line, evidence, fingerprint, rule, triage } = finding;
+  const by = finding.perhapsPreventedBy;
+  return [
+    // A model's words are untrusted text too.
+    `${severity.toUpperCase()}  ${printable(title)}`,
+    `  ${printable(path)}:${line}`,
+    `  ${printable(evidence)}`,
+    ...(isFromModel(finding) ? [`  A model says: ${printable(finding.detail)}`] : []),
+    ...(by
+      ? [`  Perhaps prevented by ${printable(by.path)}:${by.line}`, `    ${printable(by.code)}`]
+      : []),
+    `  ${rule}  id ${fingerprint}`,
+    ...(triage
+      ? [`  dismissed as ${triage.state}${triage.note ? `: ${printable(triage.note)}` : ''}`]
+      : []),
+  ];
+}
+
+export function modelLine(model: AiModel, chosen: string | null): string {
+  const notes = [
+    model.id === chosen && 'in use',
+    model.installed
+      ? 'installed'
+      : model.downloadBytes !== null && `${bytes(model.downloadBytes)} download`,
+    model.fit,
+    model.recommended && 'recommended',
+  ].filter(Boolean);
+  return `${model.id}  ${model.name}  (${notes.join(', ')})`;
+}
+
+const VERDICTS: Record<PackageHealth['verdict'], string> = {
+  danger: 'DANGER, do not use',
+  attention: 'needs attention',
+  look: 'worth a look',
+  unknown: 'could not be checked',
+  ok: 'nothing found',
+};
+/** Enough to act on. The report and `linie findings` list everything. */
+const MAX_PACKAGES_SHOWN = 25;
+
+/** The bill of health: totals first, then every package that is not simply fine. */
+export function packageLines(packages: readonly PackageHealth[]): string[] {
+  const byVerdict = Map.groupBy(packages, (item) => item.verdict);
+  const totals = (Object.keys(VERDICTS) as PackageHealth['verdict'][])
+    .filter((verdict) => byVerdict.has(verdict))
+    .map(
+      (verdict) => `  ${String(byVerdict.get(verdict)?.length).padStart(6)}  ${VERDICTS[verdict]}`,
+    );
+  const notable = packages.filter((item) => item.verdict !== 'ok');
+  return [
+    `Checked ${count(packages.length, 'package')}`,
+    ...totals,
+    '',
+    ...notable.slice(0, MAX_PACKAGES_SHOWN).map(({ name, version, verdict, reasons }) => {
+      const label = verdict === 'danger' ? 'DANGER' : verdict;
+      return `${label.padEnd(10)} ${printable(name)}@${printable(version)}: ${reasons.map(printable).join('; ')}`;
+    }),
+    ...(notable.length > MAX_PACKAGES_SHOWN
+      ? [`${count(notable.length - MAX_PACKAGES_SHOWN, 'more package')} in the report`]
+      : []),
+  ];
+}
+
+/** An assessment in short. The report has all of it. */
+export function assessmentLines(assessment: Assessment, name: string): string[] {
+  const { overview, threats, findings, basis, failedSteps } = assessment;
+  return [
+    printable(overview.summary),
+    '',
+    `Based on ${basis.reviewed.toLocaleString('en-US')} of ${count(basis.eligible, 'file')} that a model has read`,
+    ...(failedSteps.length > 0
+      ? [`No usable answer for: ${failedSteps.map(printable).join(', ')}`]
+      : []),
+    '',
+    'Threats:',
+    ...threats.map(
+      ({ outcome, severity, title }) =>
+        `  ${outcome.padEnd(22)} ${severity.padEnd(9)} ${printable(title)}`,
+    ),
+    '',
+    count(findings.length, 'problem confirmed in the code', 'problems confirmed in the code'),
+    `See everything with: linie report ${JSON.stringify(name)}`,
+  ];
+}

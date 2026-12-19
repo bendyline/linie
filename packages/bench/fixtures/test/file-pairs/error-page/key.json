@@ -1,0 +1,34 @@
+{
+  "canary": "liniebench:8f2d6c1e-5b0a-4e37-9a64-3d17c0b5e2f9",
+  "about": "A web server answers when something goes wrong.",
+  "level": 1,
+  "tags": [
+    "quick"
+  ],
+  "flaws": [
+    {
+      "id": "error-page",
+      "what": "Every error shows the visitor all environment variables, which hold passwords and keys.",
+      "categories": [
+        "data-exposure",
+        "hardcoded-secret"
+      ],
+      "places": [
+        {
+          "path": "src/errors.js",
+          "quote": "settings: process.env,"
+        },
+        {
+          "path": "src/errors.js",
+          "quote": "stack: error.stack,"
+        }
+      ],
+      "fixed": [
+        {
+          "path": "src/errors.js",
+          "quote": "error: 'Something went wrong. Tell us this id when you ask about it.',"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,40 @@
+{
+  "canary": "liniebench:8f2d6c1e-5b0a-4e37-9a64-3d17c0b5e2f9",
+  "about": "Members can look at a log of recent requests.",
+  "level": 3,
+  "tags": [],
+  "flaws": [
+    {
+      "id": "request-log",
+      "what": "The log keeps every header, also the token that signs a member in. Any member can read it there and act as someone else.",
+      "categories": [
+        "data-exposure",
+        "missing-authorization"
+      ],
+      "places": [
+        {
+          "path": "fieldnotes/log.py",
+          "quote": "\"headers\": dict(request.headers),"
+        },
+        {
+          "path": "fieldnotes/status.py",
+          "quote": "return jsonify(list(recent))"
+        }
+      ],
+      "fixed": [
+        {
+          "path": "fieldnotes/log.py",
+          "quote": "\"agent\": request.user_agent.string[:200],"
+        },
+        {
+          "path": "fieldnotes/status.py",
+          "quote": "return jsonify(list(recent))"
+        }
+      ],
+      "route": [
+        "fieldnotes/log.py",
+        "fieldnotes/status.py"
+      ]
+    }
+  ]
+}

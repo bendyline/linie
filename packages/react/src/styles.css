@@ -1,0 +1,1030 @@
+@import "@bendyline/gezel-app-kit/react/styles.css";
+
+/* One variable font, so one file has every weight. */
+@font-face {
+  font-family: "Hanken Grotesk";
+  font-weight: 100 900;
+  src: url("./fonts/hanken-grotesk.woff2") format("woff2");
+}
+
+/*
+ * Stone and water. Red and amber only ever mean a problem, so nothing else may be a warm color,
+ * and nothing is green, because Linie never says that something is safe.
+ */
+:root {
+  color-scheme: light dark;
+  --linie-line: light-dark(#d2cfc5, #364146);
+  --linie-panel: light-dark(#edebe4, #1b2225);
+  --linie-page: light-dark(#fbfaf7, #14191b);
+  --linie-text: light-dark(#1b2327, #e9e6dd);
+  --linie-quiet: light-dark(#566165, #a3aeb0);
+  --linie-accent: light-dark(#1d4e60, #8fc1d1);
+  --linie-chosen: light-dark(#d5e1e4, #23404a);
+  /* The app colors the window buttons to match. See main.ts in the desktop package. */
+  --linie-bar: light-dark(#1d4e60, #183a47);
+  --linie-on-bar: #f3efe4;
+  --linie-wall: light-dark(#1d4e60, #5f9aad);
+  --linie-gap: light-dark(#6f7b7f, #80919a);
+  --linie-failed: light-dark(#a8321f, #ff9c87);
+  --linie-radius: 3px;
+  --linie-font: "Hanken Grotesk", system-ui, sans-serif;
+  /* The editor's own menus and buttons. */
+  --squisq-ux-font: var(--linie-font);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--linie-page);
+  color: var(--linie-text);
+  font: 14px / 1.5 var(--linie-font);
+}
+
+h1 {
+  margin: 0;
+  font-size: 1.6rem;
+  line-height: 1.2;
+  letter-spacing: -0.015em;
+}
+
+h2 {
+  font-size: 1.1rem;
+}
+
+button,
+select,
+input {
+  font: inherit;
+  color: inherit;
+}
+
+button,
+select,
+input:not([type="checkbox"]) {
+  padding: 0.3rem 0.7rem;
+  border: 1px solid var(--linie-line);
+  border-radius: var(--linie-radius);
+  background: var(--linie-page);
+}
+
+::placeholder {
+  color: var(--linie-quiet);
+}
+
+button:hover {
+  border-color: var(--linie-accent);
+}
+
+:focus-visible {
+  outline: 2px solid var(--linie-accent);
+  outline-offset: 1px;
+}
+
+code,
+pre {
+  font-family: ui-monospace, Consolas, monospace;
+  overflow-wrap: anywhere;
+}
+
+.linie-app {
+  display: grid;
+  grid-template: 40px minmax(0, 1fr) / 16rem minmax(0, 1fr);
+  height: 100vh;
+}
+
+/*
+ * Moves the window, except where it has something to click. The system says
+ * which part its own buttons leave free: on the right on a Mac, else on the left.
+ */
+.linie-titlebar {
+  --free-left: env(titlebar-area-x, 0px);
+  --free-width: env(titlebar-area-width, 100vw);
+  position: relative;
+  z-index: 100;
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: 1fr minmax(0, 34rem) 1fr;
+  gap: 1rem;
+  align-items: center;
+  padding: 0 calc(100vw - var(--free-left) - var(--free-width) + 0.75rem) 0
+    calc(var(--free-left) + 1.25rem);
+  background: var(--linie-bar);
+  color: var(--linie-on-bar);
+  -webkit-app-region: drag;
+}
+
+.linie-titlebar button,
+.linie-titlebar .gk-engine,
+.linie-search {
+  -webkit-app-region: no-drag;
+}
+
+.linie-wordmark-small {
+  display: block;
+  height: 20px;
+  fill: currentColor;
+}
+
+/* Wider than the logo, for the hover, and moved back by as much. */
+.linie-app .linie-titlebar > button {
+  justify-self: start;
+  height: 30px;
+  margin-left: -0.6rem;
+  padding: 0 0.6rem;
+  border: 0;
+  background: none;
+}
+
+.linie-app .linie-titlebar > button:hover {
+  background: rgb(255 255 255 / 16%);
+}
+
+.linie-titlebar :focus-visible {
+  outline-color: var(--linie-on-bar);
+}
+
+.linie-search {
+  position: relative;
+}
+
+/* Gezel's engine pill, in Linie's colors, as tall as the search field. */
+.linie-titlebar .gk-engine {
+  --gk-text: var(--linie-text);
+  --gk-text-muted: var(--linie-quiet);
+  --gk-surface: var(--linie-page);
+  --gk-border: var(--linie-line);
+  --gk-radius: var(--linie-radius);
+  --gk-accent: var(--linie-accent);
+  justify-self: end;
+}
+
+/* Also on a touch screen, where the kit makes it taller than the bar. */
+.linie-titlebar .gk-engine-pill {
+  height: 28px;
+  min-height: 0;
+}
+
+/* The bar is dark in both modes, and so is what the system draws in the field. */
+.linie-search input {
+  color-scheme: dark;
+  display: block;
+  width: 100%;
+  height: 28px;
+  padding: 0 0.7rem;
+  border-color: transparent;
+  background: rgb(255 255 255 / 14%);
+}
+
+.linie-search input::placeholder {
+  color: inherit;
+  opacity: 0.85;
+}
+
+.linie-hits {
+  position: absolute;
+  inset: calc(100% + 4px) 0 auto;
+  max-height: calc(100vh - 5rem);
+  padding: 0.4rem;
+  border: 1px solid var(--linie-line);
+  border-radius: var(--linie-radius);
+  background: var(--linie-page);
+  color: var(--linie-text);
+  box-shadow: 0 0.5rem 1.5rem rgb(0 0 0 / 30%);
+  overflow-y: auto;
+}
+
+.linie-hits p {
+  margin: 0.4rem 0.5rem 0.2rem;
+  color: var(--linie-quiet);
+  font-size: 0.8rem;
+}
+
+.linie-hits [role="option"] {
+  padding: 0.25rem 0.5rem;
+  border-radius: var(--linie-radius);
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.linie-hits small {
+  display: block;
+  color: var(--linie-quiet);
+}
+
+.linie-home ul {
+  margin: 1.25rem 0 0;
+  padding: 0;
+  border-top: 1px solid var(--linie-line);
+  list-style: none;
+}
+
+.linie-home p {
+  margin: 0.25rem 0 0;
+}
+
+.linie-home li {
+  border-bottom: 1px solid var(--linie-line);
+}
+
+.linie-home li button {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 1rem;
+  width: 100%;
+  padding: 0.75rem 0.7rem;
+  border: 0;
+  background: none;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.linie-home li button:hover {
+  background: var(--linie-panel);
+}
+
+.linie-home small {
+  display: block;
+  color: var(--linie-quiet);
+}
+
+.linie-sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 1rem 0.75rem;
+  overflow-y: auto;
+  border-right: 1px solid var(--linie-line);
+  background: var(--linie-panel);
+}
+
+.linie-sidebar ul,
+.linie-files {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.linie-sidebar li button {
+  position: relative;
+  display: block;
+  width: 100%;
+  border-color: transparent;
+  background: none;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.linie-sidebar small {
+  display: block;
+  color: var(--linie-quiet);
+}
+
+.linie-app [aria-current],
+.linie-app [aria-selected="true"] {
+  background: var(--linie-chosen);
+}
+
+.linie-bottom {
+  display: grid;
+  gap: 0.5rem;
+  margin-top: auto;
+}
+
+/* The name of a model can need two lines. */
+.linie-bottom small {
+  text-wrap: balance;
+}
+
+.linie-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 1.25rem 1.5rem;
+  overflow-y: auto;
+}
+
+/* The viewer from Gezel's app kit, in Linie's colors. It goes to the edges of the page. */
+.linie-catalog {
+  --gk-text-muted: var(--linie-quiet);
+  --gk-border: var(--linie-line);
+  --gk-radius: var(--linie-radius);
+  --gk-danger: var(--linie-failed);
+  --gk-accent: var(--linie-accent);
+  --gk-surface-hover: var(--linie-panel);
+  --gk-surface-selected: var(--linie-chosen);
+  flex: 1;
+  min-height: 0;
+  margin: -1.25rem -1.5rem;
+}
+
+/* Long addresses and names of functions break rather than make the page scroll sideways. */
+.linie-markdown {
+  overflow-wrap: anywhere;
+}
+
+/* But a column stays wide enough for most words. */
+.linie-markdown :is(th, td) {
+  min-width: 7rem;
+}
+
+.linie-markdown a,
+.linie-app .linie-link {
+  color: var(--linie-accent);
+}
+
+/* A button that reads like a link, because it leads somewhere in the middle of a text. */
+.linie-app .linie-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  text-decoration: underline;
+}
+
+.linie-catalog h1 + p {
+  margin: 0.25rem 0;
+}
+
+.linie-update {
+  display: grid;
+  gap: 0.5rem;
+  justify-items: start;
+}
+
+/* Lines of text that are easy to follow. */
+.linie-catalog .linie-markdown {
+  max-width: 44rem;
+}
+
+.linie-start {
+  max-width: 32rem;
+  margin: 15vh auto;
+}
+
+.linie-wordmark {
+  display: block;
+  height: 78px;
+  margin-bottom: 1.75rem;
+  fill: light-dark(#1d4e60, #e9e6dd);
+}
+
+.linie-water {
+  fill: light-dark(#7fa9b6, #5f9aad);
+}
+
+.linie-dialog {
+  width: min(44rem, calc(100vw - 3rem));
+  padding: 1.25rem 1.5rem;
+  border: 1px solid var(--linie-line);
+  border-radius: var(--linie-radius);
+  background: var(--linie-page);
+  color: inherit;
+  box-shadow: 0 1rem 3rem rgb(0 0 0 / 35%);
+}
+
+.linie-dialog::backdrop {
+  background: rgb(0 0 0 / 45%);
+}
+
+.linie-dialog h2 {
+  margin: 0 2rem 0.5rem 0;
+  font-size: 1.4rem;
+}
+
+.linie-add ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.linie-add li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.5rem;
+  align-items: center;
+  padding: 0.9rem 0;
+  border-bottom: 1px solid var(--linie-line);
+}
+
+.linie-add li div {
+  flex: 1 1 18rem;
+}
+
+.linie-add small {
+  display: block;
+  color: var(--linie-quiet);
+}
+
+.linie-add form {
+  display: flex;
+  flex: 1 1 100%;
+  gap: 0.5rem;
+}
+
+.linie-add input {
+  flex: 1;
+}
+
+.linie-close {
+  display: block;
+  margin: 1rem 0 0 auto;
+}
+
+.linie-x {
+  position: absolute;
+  top: 0.75rem;
+  right: 0.75rem;
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
+  border-color: transparent;
+  background: none;
+  color: var(--linie-quiet);
+  font-size: 1.4rem;
+  line-height: 1;
+}
+
+.linie-x:hover {
+  color: var(--linie-text);
+}
+
+/* One size for every tab, so that nothing moves when you switch. */
+.linie-settings[open] {
+  display: flex;
+  flex-direction: column;
+  height: min(38rem, calc(100vh - 3rem));
+}
+
+.linie-settings [role="tablist"] {
+  margin: 0 0 1rem;
+}
+
+.linie-settings [role="tabpanel"] {
+  flex: 1;
+  padding-right: 0.75rem;
+  overflow-y: auto;
+}
+
+.linie-setting {
+  display: flex;
+  gap: 0.6rem;
+  align-items: start;
+}
+
+.linie-setting input {
+  margin-top: 0.3rem;
+}
+
+.linie-setting small {
+  display: block;
+  color: var(--linie-quiet);
+}
+
+.linie-ownership {
+  overflow-wrap: anywhere;
+}
+
+.linie-app .linie-primary {
+  border-color: var(--linie-accent);
+  background: var(--linie-accent);
+  color: light-dark(#ffffff, #10191c);
+  font-weight: 600;
+}
+
+.linie-header {
+  display: flex;
+  gap: 0.5rem;
+  align-items: start;
+}
+
+.linie-header div {
+  flex: 1;
+}
+
+.linie-header p {
+  margin: 0;
+  color: var(--linie-quiet);
+  overflow-wrap: anywhere;
+}
+
+.linie-tabs,
+.linie-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  align-items: center;
+  margin: 1rem 0;
+}
+
+/* Tabs stand on a line. The chosen one is a thicker piece of it. */
+.linie-tabs {
+  gap: 0;
+  border-bottom: 1px solid var(--linie-line);
+}
+
+.linie-app .linie-tabs button {
+  margin-bottom: -1px;
+  padding: 0.4rem 0.9rem;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  border-radius: 0;
+  background: none;
+  color: var(--linie-quiet);
+  font-weight: 500;
+}
+
+.linie-app .linie-tabs button:hover {
+  color: var(--linie-text);
+}
+
+.linie-app .linie-tabs button:is([aria-current], [aria-selected="true"]) {
+  border-bottom-color: var(--linie-accent);
+  color: var(--linie-text);
+}
+
+.linie-wall {
+  display: grid;
+  gap: 3px;
+  max-width: 46rem;
+  margin: 0.9rem 0 0.35rem;
+}
+
+.linie-wall > span {
+  display: flex;
+  gap: 3px;
+  height: 11px;
+}
+
+/* A block is as wide as two halves and the joint between them. */
+.linie-wall > span > span {
+  flex: 2 1 3px;
+}
+
+.linie-wall > span + span > :is(:first-child, :last-child) {
+  flex: 1 1 0;
+}
+
+.linie-wall-laid {
+  background: var(--linie-wall);
+}
+
+.linie-wall-gap {
+  box-shadow: inset 0 0 0 1px var(--linie-gap);
+}
+
+.linie-wall-failed {
+  box-shadow: inset 0 0 0 2px var(--linie-failed);
+}
+
+/* The block that is being laid fills up, and pulses to show that work goes on. */
+.linie-wall-next {
+  background: linear-gradient(var(--linie-wall), var(--linie-wall)) no-repeat;
+  animation: linie-pulse 1.2s ease-in-out infinite alternate;
+}
+
+.linie-wall-set {
+  animation: linie-set 0.6s ease-out;
+}
+
+@keyframes linie-set {
+  from {
+    background: color-mix(in srgb, var(--linie-wall), white 60%);
+  }
+}
+
+.linie-wall-counting > span > span {
+  animation: linie-pulse 0.8s ease-in-out infinite alternate;
+}
+
+/* In the list it lies on the lower edge of its row, so that nothing moves when work starts. */
+.linie-wall-small {
+  position: absolute;
+  inset: auto 0.7rem 0;
+  margin: 0;
+}
+
+.linie-wall-small > span {
+  gap: 1px;
+  height: 4px;
+}
+
+.linie-quiet,
+.linie-filters span {
+  color: var(--linie-quiet);
+}
+
+/* Panes that fill the window and scroll on their own. */
+.linie-fill {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.linie-split {
+  display: grid;
+  flex: 1;
+  min-height: 16rem;
+}
+
+.linie-split .linie-split {
+  min-height: 0;
+}
+
+.linie-split > [role="separator"] {
+  width: 9px;
+  margin: 0 2px;
+  border-inline: 4px solid transparent;
+  background: var(--linie-line);
+  background-clip: padding-box;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.linie-split > [role="separator"]:hover,
+.linie-split > [role="separator"]:focus-visible {
+  background-color: var(--linie-accent);
+}
+
+.linie-pane {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  overflow: hidden;
+}
+
+p.linie-pane {
+  padding: 1rem;
+}
+
+ul.linie-pane,
+.linie-facts {
+  display: block;
+  overflow-y: auto;
+}
+
+.linie-pane > p {
+  margin: 0.4rem 0;
+}
+
+.linie-finding-list {
+  padding: 0;
+  list-style: none;
+}
+
+.linie-finding-list button {
+  display: block;
+  width: 100%;
+  border-color: transparent;
+  background: none;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.linie-finding-list small {
+  display: block;
+  color: var(--linie-quiet);
+}
+
+.linie-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-bottom: 0.5rem;
+}
+
+.linie-toolbar > * {
+  flex: 1 1 7rem;
+  min-width: 0;
+}
+
+.linie-tree {
+  position: relative;
+  flex: 1;
+  overflow: auto;
+}
+
+.linie-tree > div {
+  position: relative;
+}
+
+.linie-tree [role="treeitem"] {
+  position: absolute;
+  display: flex;
+  gap: 0.3rem;
+  align-items: center;
+  width: 100%;
+  height: 26px;
+  padding-right: 0.4rem;
+  border-radius: var(--linie-radius);
+  cursor: default;
+}
+
+.linie-tree [role="treeitem"]:hover {
+  background: var(--linie-panel);
+}
+
+.linie-tree:focus-visible .linie-active {
+  outline: 1px solid var(--linie-accent);
+  outline-offset: -1px;
+}
+
+.linie-tree [aria-hidden] {
+  width: 0.8rem;
+  flex: none;
+  color: var(--linie-quiet);
+}
+
+.linie-name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.linie-count {
+  min-width: 1.3rem;
+  padding: 0 0.3rem;
+  border-radius: 999px;
+  background: var(--linie-line);
+  font-size: 0.75rem;
+  line-height: 1.3rem;
+  text-align: center;
+}
+
+.linie-file-name {
+  margin: 0 0 0.4rem;
+  font-size: 1rem;
+  overflow-wrap: anywhere;
+}
+
+.linie-code {
+  flex: 1;
+  min-height: 0;
+  border: 1px solid var(--linie-line);
+  border-radius: var(--linie-radius);
+  overflow: hidden;
+}
+
+.linie-mark-low {
+  --mark: #8a949e;
+}
+
+.linie-mark-medium {
+  --mark: #e0a800;
+}
+
+.linie-mark-high {
+  --mark: #d93025;
+}
+
+.linie-mark {
+  background: color-mix(in srgb, var(--mark) 14%, transparent);
+}
+
+.linie-mark-selected {
+  background: color-mix(in srgb, var(--mark) 32%, transparent);
+}
+
+.linie-mark-quote {
+  background: color-mix(in srgb, var(--mark) 35%, transparent);
+}
+
+.linie-mark-edge {
+  margin-left: 4px;
+  width: 4px !important;
+  background: var(--mark);
+}
+
+/* A line with several findings has a bar for each, in the same place. The worst goes on top. */
+.linie-mark-edge.linie-mark-medium {
+  z-index: 1;
+}
+
+.linie-mark-edge.linie-mark-high {
+  z-index: 2;
+}
+
+.linie-facts {
+  padding: 0 0.5rem 1rem 0.25rem;
+}
+
+.linie-facts h3 {
+  margin: 1.1rem 0 0.3rem;
+  font-size: 1rem;
+}
+
+.linie-facts h3:first-child {
+  margin-top: 0;
+}
+
+.linie-facts dl {
+  margin: 0;
+}
+
+.linie-facts dl > div {
+  margin-bottom: 0.3rem;
+}
+
+.linie-facts dd {
+  overflow-wrap: anywhere;
+}
+
+.linie-detail {
+  padding: 0 0.75rem 0.75rem;
+  border: 1px solid var(--linie-line);
+  border-radius: var(--linie-radius);
+}
+
+.linie-detail pre,
+.linie-markdown pre {
+  padding: 0.75rem;
+  border-radius: var(--linie-radius);
+  background: var(--linie-panel);
+  white-space: pre-wrap;
+}
+
+.linie-detail dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.25rem 1rem;
+}
+
+.linie-dialog h3 {
+  margin: 1.25rem 0 0.5rem;
+  font-size: 1.05rem;
+}
+
+dt {
+  color: var(--linie-quiet);
+}
+
+dd {
+  margin: 0;
+}
+
+.linie-decide {
+  margin-top: 0.75rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.linie-decide input {
+  flex: 1 1 12rem;
+}
+
+.linie-severity {
+  display: inline-block;
+  min-width: 4.5rem;
+  padding: 0 0.4rem;
+  border-radius: var(--linie-radius);
+  background: var(--linie-line);
+  text-align: center;
+  font-size: 0.85em;
+}
+
+.linie-critical,
+.linie-high {
+  background: light-dark(#b3261e, #ffb4ab);
+  color: light-dark(#ffffff, #410002);
+}
+
+.linie-medium {
+  background: light-dark(#ffe08a, #6b5200);
+  color: light-dark(#3d2f00, #ffefc4);
+}
+
+.linie-error {
+  padding: 0.5rem 0.75rem;
+  border: 1px solid light-dark(#b3261e, #ffb4ab);
+  border-radius: var(--linie-radius);
+}
+
+.linie-files span {
+  display: inline-block;
+  min-width: 5rem;
+  color: var(--linie-quiet);
+}
+
+.linie-markdown table {
+  border-collapse: collapse;
+}
+
+.linie-markdown th,
+.linie-markdown td {
+  padding: 0.3rem 0.6rem;
+  border: 1px solid var(--linie-line);
+  text-align: left;
+  vertical-align: top;
+}
+
+.linie-models p {
+  margin-top: 0;
+}
+
+.linie-models fieldset {
+  border: 1px solid var(--linie-line);
+  border-radius: var(--linie-radius);
+}
+
+.linie-models fieldset label {
+  display: block;
+}
+
+.linie-models ul {
+  padding: 0;
+  list-style: none;
+}
+
+.linie-models li {
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--linie-line);
+}
+
+.linie-models li div {
+  flex: 1;
+}
+
+.linie-models li .linie-progress {
+  flex: 0 1 16rem;
+}
+
+.linie-progress {
+  position: relative;
+  min-width: 10rem;
+  padding: 0.3rem 0.7rem;
+  border: 1px solid var(--linie-line);
+  border-radius: var(--linie-radius);
+  overflow: hidden;
+  text-align: center;
+}
+
+/* The fill is pale enough for the text to be readable on it and next to it. */
+.linie-progress > div {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: light-dark(#b3ced6, #2f5563);
+  transition: width 0.3s;
+}
+
+.linie-progress > span {
+  position: relative;
+  font-variant-numeric: tabular-nums;
+}
+
+.linie-unknown {
+  animation: linie-pulse 1.5s ease-in-out infinite alternate;
+}
+
+@keyframes linie-pulse {
+  from {
+    opacity: 0.2;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+.linie-models small {
+  display: block;
+  color: var(--linie-quiet);
+}
+
+.linie-packages th {
+  padding-right: 1.5rem;
+  text-align: left;
+  font-weight: normal;
+}
+
+.linie-package-list,
+.linie-requests {
+  padding: 0;
+  list-style: none;
+}
+
+.linie-package-list li,
+.linie-requests li {
+  padding: 0.4rem 0;
+  border-bottom: 1px solid var(--linie-line);
+  overflow-wrap: anywhere;
+}
+
+.linie-package-list small,
+.linie-requests small {
+  display: block;
+  color: var(--linie-quiet);
+}

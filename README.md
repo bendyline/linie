@@ -1,0 +1,76 @@
+# Linie
+
+Linie is a free, open-source security scanner that runs on your own computer. It keeps track of your
+code over time, checks it with static analysis and local AI models, and writes reports about what
+needs defending.
+
+> **Status: early.** The command line and the desktop app work, but there is no release yet. Linie cannot run other
+> scanners or open installers so far; see the [roadmap](docs/roadmap.md).
+
+## What it does
+
+- **Watch folders** and rescan only what changed.
+- **Give npm projects a [bill of health](docs/npm.md)** from their lockfile.
+- **Look inside [release files](docs/releases.md)** such as zip, tgz, deb and asar.
+- **Check [websites](docs/websites.md)** for risky scripts, missing protection and unexpected changes, and your own sites for
+  exposed files.
+- **Assess a project as a whole** with a local AI model: how it is built, what could go wrong, and whether the code allows it.
+
+A light scan looks at known hotspots in minutes. A comprehensive scan works through everything in
+priority order, over days if needed, and picks up where it stopped.
+
+## What you can rely on
+
+- **Linie reports; it never changes your code.** Reports are written so that you, or a tool you choose,
+  can act on them.
+- **AI models get no network and no file access.** They read what Linie shows them and nothing else.
+- **Your code stays on your computer.** Linie uses only local models. Checking npm packages sends their names to
+  npm and OSV. Checking a website asks that site for its pages, and other servers for the code those pages load.
+  Nothing else leaves.
+- **"Not reviewed" never looks like "clean".** Every report says what was covered and what was not.
+
+The [security model](docs/security-model.md) has the full list and how each rule is enforced.
+
+## Develop
+
+You need Node.js 24 and pnpm 11.15.1 (`corepack enable` provides it).
+
+```sh
+pnpm install
+pnpm all     # typecheck, lint, test, build and the desktop window test
+pnpm app     # build and open the desktop app, and reload it as the UI changes (same as pnpm dev)
+```
+
+Try a scan with the command line after `pnpm build`:
+
+```sh
+node packages/cli/dist/bin.js scan ../some-project
+node packages/cli/dist/bin.js findings some-project
+node packages/cli/dist/bin.js report some-project --format html --output report.html
+
+# Check every package a project installs, or a single one
+node packages/cli/dist/bin.js npm ../some-project
+node packages/cli/dist/bin.js npm lodash@4.17.21
+
+# Look inside a release file, check a website, or check what a branch changes
+node packages/cli/dist/bin.js release app.zip --previous app-old.zip
+node packages/cli/dist/bin.js site example.com
+node packages/cli/dist/bin.js compare . main my-branch
+
+# Have a model on this computer read the most important files, for up to 20 minutes
+node packages/cli/dist/bin.js models list
+node packages/cli/dist/bin.js models use <id>
+node packages/cli/dist/bin.js scan some-project --profile standard --minutes 20
+node packages/cli/dist/bin.js assess some-project
+```
+
+[AGENTS.md](AGENTS.md) explains the layout and conventions.
+
+## Suggest a change
+
+We do not accept pull requests. Suggestions are welcome as issues, ideally written as a prompt; see
+[CONTRIBUTING.md](CONTRIBUTING.md).
+
+## License
+
+[MIT](LICENSE). Fonts, security articles and packages by others have their own terms, listed in [NOTICE.md](NOTICE.md).

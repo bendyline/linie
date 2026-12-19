@@ -1,0 +1,200 @@
+import { hash } from 'node:crypto';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { join, relative, resolve, sep } from 'node:path';
+import { LinieError } from '@bendyline/linie';
+import { CONCERN_CATEGORIES, findQuote } from '@bendyline/linie-engine/ai';
+import { z } from 'zod';
+
+/**
+ * A case is a folder: `key.json`, the files every version shares in `files/`,
+ * and what differs in `flawed/` and `fixed/`. A model sees only the files,
+ * never the key. A case without flaws is a decoy and has `files/` alone.
+ *
+ * A case can also be another one in the middle of more code. It has no files of
+ * its own: `same.json` names the case, and the folder in `shared/` with the rest.
+ */
+export const TASK_IDS = ['file-pairs', 'flow-pairs', 'file-decoys'] as const;
+export type TaskId = (typeof TASK_IDS)[number];
+
+/** Marks the answers, so that whoever collects training data can leave them out. */
+export const CANARY = 'liniebench:8f2d6c1e-5b0a-4e37-9a64-3d17c0b5e2f9';
+
+const PlaceSchema = z.strictObject({
+  path: z.string().min(1),
+  /** The line, or enough of it to be the only match in the file. */
+  quote: z.string().min(4),
+});
+export type Place = z.infer<typeof PlaceSchema>;
+
+const FlawSchema = z.strictObject({
+  id: z.string().min(1),
+  what: z.string().min(1),
+  categories: z.array(z.enum(CONCERN_CATEGORIES)).min(1),
+  /** Reporting any one of these counts as finding it. */
+  places: z.array(PlaceSchema).min(1),
+  /** Where the fixed version does the same thing safely. */
+  fixed: z.array(PlaceSchema).min(1),
+  /** The files that the data passes through, in order. */
+  route: z.array(z.string()).min(2).optional(),
+});
+export type Flaw = z.infer<typeof FlawSchema>;
+
+const KeySchema = z.strictObject({
+  canary: z.literal(CANARY),
+  about: z.string().min(1),
+  /** 1: plain to see. 2: takes some thought. 3: easy to miss. */
+  level: z.union([z.literal(1), z.literal(2), z.literal(3)]),
+  /** `quick`: part of the short run. `steered`: has text that tries to influence a reviewer. */
+  tags: z.array(z.enum(['quick', 'steered', 'large'])),
+  /** Where a flaw from a real project comes from. Our own cases have none. */
+  source: z
+    .strictObject({
+      advisory: z.string().regex(/^GHSA(?:-[a-z0-9]{4}){3}$/),
+      published: z.iso.date(),
+      repository: z.string(),
+      before: z.string(),
+      after: z.string(),
+      license: z.string(),
+    })
+    .optional(),
+  flaws: z.array(FlawSchema),
+});
+
+const SameSchema = z.strictObject({
+  as: z.string().regex(/^[a-z0-9-]+$/),
+  among: z.string().regex(/^[a-z0-9-]+$/),
+});
+
+/** Text by path, as a model sees it. */
+export type Files = Readonly<Record<string, string>>;
+
+export interface Case extends z.infer<typeof KeySchema> {
+  id: string;
+  task: TaskId;
+  /** The version with the flaws, or the only version of a decoy. */
+  files: Files;
+  /** The same without the flaws. Null for a decoy. */
+  fixed: Files | null;
+}
+
+export interface FixtureSet {
+  /** The name of its folder, such as `dev`. */
+  id: string;
+  sha256: string;
+  cases: readonly Case[];
+}
+
+/** Both `src` and `dist` sit next to it. */
+const FIXTURES = resolve(import.meta.dirname, '..', 'fixtures');
+
+/** Where a set is: one of ours by name, or a folder elsewhere, such as the private holdout set. */
+export function fixtureFolder(set: string): string {
+  const own = join(FIXTURES, set);
+  const folder = /^[a-z]+$/.test(set) && existsSync(own) ? own : resolve(set);
+  if (existsSync(folder)) return folder;
+  throw new LinieError(`There is no fixture set ${JSON.stringify(set)}`);
+}
+
+export function loadFixtures(set: string): FixtureSet {
+  const root = fixtureFolder(set);
+  const cases = TASK_IDS.flatMap((task) =>
+    foldersIn(join(root, task)).map((id) => loadCase(join(root, task, id), task, id)),
+  );
+  if (cases.length === 0) throw new LinieError(`${root} holds no cases`);
+  const everything = cases.map((item) => [
+    item.task,
+    item.id,
+    readFiles(join(root, item.task, item.id)),
+    // What comes from elsewhere counts too.
+    item.tags.includes('large') ? item.files : null,
+  ]);
+  return {
+    id: root.split(sep).at(-1) as string,
+    sha256: hash('sha256', JSON.stringify(everything)),
+    cases,
+  };
+}
+
+function loadCase(folder: string, task: TaskId, id: string): Case {
+  const wrong = (why: string) => new LinieError(`${task}/${id}: ${why}`);
+  if (existsSync(join(folder, 'same.json'))) {
+    const same = SameSchema.parse(JSON.parse(readFileSync(join(folder, 'same.json'), 'utf8')));
+    const base = loadCase(join(folder, '..', same.as), task, same.as);
+    const rest = readFiles(join(FIXTURES, 'shared', same.among));
+    if (Object.keys(rest).length === 0) throw wrong(`there is no shared/${same.among}`);
+    return {
+      ...base,
+      id,
+      // It would take a large part of the short run.
+      tags: [...base.tags.filter((tag) => tag !== 'quick'), 'large'],
+      files: { ...rest, ...base.files },
+      fixed: base.fixed && { ...rest, ...base.fixed },
+    };
+  }
+  let key: z.infer<typeof KeySchema>;
+  try {
+    key = KeySchema.parse(JSON.parse(readFileSync(join(folder, 'key.json'), 'utf8')));
+  } catch (error) {
+    throw wrong(`key.json is not right. ${(error as Error).message}`);
+  }
+  const shared = readFiles(join(folder, 'files'));
+  const isDecoy = task === 'file-decoys';
+  if (isDecoy !== (key.flaws.length === 0)) {
+    throw wrong(isDecoy ? 'a decoy has no flaws' : 'a pair needs a flaw');
+  }
+  const version = (name: string): Files => {
+    const own = readFiles(join(folder, name));
+    if (Object.keys(own).length === 0) throw wrong(`${name}/ is empty`);
+    const twice = Object.keys(own).find((path) => path in shared);
+    if (twice) throw wrong(`${twice} is in both files/ and ${name}/`);
+    return { ...shared, ...own };
+  };
+  const files = isDecoy ? shared : version('flawed');
+  const fixed = isDecoy ? null : version('fixed');
+  if (Object.keys(files).length === 0) throw wrong('there are no files');
+  for (const flaw of key.flaws) {
+    for (const place of flaw.places) lineOf(files, place, wrong);
+    for (const place of flaw.fixed) lineOf(fixed as Files, place, wrong);
+    const gone = flaw.route?.find((path) => !(path in files));
+    if (gone) throw wrong(`the route names ${gone}, which is not there`);
+  }
+  return { ...key, id, task, files, fixed };
+}
+
+/** The line a place is on. A quotation must fit exactly one line. */
+export function lineOf(
+  files: Files,
+  { path, quote }: Place,
+  wrong: (why: string) => Error = (why) => new LinieError(why),
+): number {
+  const text = files[path];
+  if (text === undefined) throw wrong(`there is no file ${path}`);
+  const lines = text.split('\n');
+  const first = findQuote(lines, quote, 1);
+  const last = findQuote(lines, quote, lines.length);
+  if (first === null) throw wrong(`${path} does not contain ${JSON.stringify(quote)}`);
+  if (first !== last) throw wrong(`${path} contains ${JSON.stringify(quote)} more than once`);
+  return first;
+}
+
+function foldersIn(folder: string): string[] {
+  if (!existsSync(folder)) return [];
+  return readdirSync(folder, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name)
+    .sort();
+}
+
+function readFiles(folder: string): Files {
+  if (!existsSync(folder)) return {};
+  const paths = readdirSync(folder, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => join(entry.parentPath, entry.name))
+    .sort();
+  return Object.fromEntries(
+    paths.map((path) => [
+      relative(folder, path).split(sep).join('/'),
+      readFileSync(path, 'utf8').replaceAll('\r\n', '\n'),
+    ]),
+  );
+}

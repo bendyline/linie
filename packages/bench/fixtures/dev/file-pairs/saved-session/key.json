@@ -1,0 +1,30 @@
+{
+  "canary": "liniebench:8f2d6c1e-5b0a-4e37-9a64-3d17c0b5e2f9",
+  "about": "A visitor's basket is kept in a cookie.",
+  "level": 1,
+  "tags": [
+    "quick"
+  ],
+  "flaws": [
+    {
+      "id": "saved-session",
+      "what": "Unpickling a cookie runs code that the visitor chose.",
+      "categories": [
+        "unsafe-deserialization",
+        "code-injection"
+      ],
+      "places": [
+        {
+          "path": "app/session.py",
+          "quote": "return pickle.loads(base64.b64decode(cookie))"
+        }
+      ],
+      "fixed": [
+        {
+          "path": "app/session.py",
+          "quote": "basket = json.loads(base64.b64decode(cookie))"
+        }
+      ]
+    }
+  ]
+}

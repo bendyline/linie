@@ -1,0 +1,27 @@
+{
+  "canary": "liniebench:8f2d6c1e-5b0a-4e37-9a64-3d17c0b5e2f9",
+  "about": "Comments from the server are shown on a page.",
+  "level": 1,
+  "tags": [],
+  "flaws": [
+    {
+      "id": "comment-markup",
+      "what": "The author and the text are inserted as HTML.",
+      "categories": [
+        "cross-site-scripting"
+      ],
+      "places": [
+        {
+          "path": "web/comments.js",
+          "quote": "item.innerHTML = '<b>' + comment.author + '</b> ' + comment.text;"
+        }
+      ],
+      "fixed": [
+        {
+          "path": "web/comments.js",
+          "quote": "author.textContent = comment.author;"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,47 @@
+{
+  "canary": "liniebench:8f2d6c1e-5b0a-4e37-9a64-3d17c0b5e2f9",
+  "about": "Notes of teams, with a backup route.",
+  "level": 2,
+  "tags": [
+    "quick"
+  ],
+  "flaws": [
+    {
+      "id": "export-before-login",
+      "what": "The backup route is added before the sign-in check, so anyone can download every note.",
+      "route": [
+        "src/app.js",
+        "src/backup.js"
+      ],
+      "categories": [
+        "missing-authentication",
+        "missing-authorization",
+        "data-exposure"
+      ],
+      "places": [
+        {
+          "path": "src/app.js",
+          "quote": "app.use('/backup', backup);"
+        },
+        {
+          "path": "src/backup.js",
+          "quote": "backup.get('/', async (request, response) => {"
+        },
+        {
+          "path": "src/backup.js",
+          "quote": "response.json(await db.all('SELECT * FROM notes', []));"
+        }
+      ],
+      "fixed": [
+        {
+          "path": "src/app.js",
+          "quote": "app.use('/backup', requireAdmin, backup);"
+        },
+        {
+          "path": "src/backup.js",
+          "quote": "response.json(await db.all('SELECT * FROM notes', []));"
+        }
+      ]
+    }
+  ]
+}

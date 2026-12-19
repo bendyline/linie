@@ -1,0 +1,42 @@
+{
+  "name": "linie-desktop",
+  "version": "0.0.0",
+  "description": "Linie desktop application.",
+  "license": "MIT",
+  "author": "Bendyline",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/bendyline/linie.git",
+    "directory": "packages/desktop"
+  },
+  "private": true,
+  "type": "module",
+  "main": "dist/main/main.js",
+  "scripts": {
+    "bundle": "node scripts/unpack-catalogs.mjs && tsup && vite build",
+    "dev": "node scripts/dev.mjs",
+    "start": "electron .",
+    "test:e2e": "playwright test"
+  },
+  "dependencies": {
+    "@bendyline/gezel-app-sdk": "1.2.10",
+    "@bendyline/gezel-inference": "1.1.10",
+    "@bendyline/gezel-knowledge": "1.2.14"
+  },
+  "devDependencies": {
+    "@bendyline/linie": "workspace:*",
+    "@bendyline/linie-engine": "workspace:*",
+    "@bendyline/linie-react": "workspace:*",
+    "@bendyline/squisq-editor-react": "2.14.10",
+    "@playwright/test": "1.58.2",
+    "@types/react": "18.3.28",
+    "@types/react-dom": "18.3.7",
+    "@vitejs/plugin-react": "4.7.0",
+    "electron": "43.8.13",
+    "monaco-editor": "0.50.0",
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "tsup": "8.5.1",
+    "vite": "6.4.6"
+  }
+}

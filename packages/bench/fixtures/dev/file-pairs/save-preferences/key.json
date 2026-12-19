@@ -1,0 +1,33 @@
+{
+  "canary": "liniebench:8f2d6c1e-5b0a-4e37-9a64-3d17c0b5e2f9",
+  "about": "A user changes some preferences with a JSON body.",
+  "level": 3,
+  "tags": [],
+  "flaws": [
+    {
+      "id": "save-preferences",
+      "what": "A \"__proto__\" key in the body changes the prototype of every object in the server.",
+      "categories": [
+        "missing-input-validation",
+        "code-injection",
+        "other"
+      ],
+      "places": [
+        {
+          "path": "src/preferences.js",
+          "quote": "target[key] = merge(target[key] ?? {}, value);"
+        },
+        {
+          "path": "src/preferences.js",
+          "quote": "const changes = JSON.parse(await request.text());"
+        }
+      ],
+      "fixed": [
+        {
+          "path": "src/preferences.js",
+          "quote": "merge(target[key], value);"
+        }
+      ]
+    }
+  ]
+}

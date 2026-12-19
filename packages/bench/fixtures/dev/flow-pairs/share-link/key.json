@@ -1,0 +1,42 @@
+{
+  "canary": "liniebench:8f2d6c1e-5b0a-4e37-9a64-3d17c0b5e2f9",
+  "about": "Files are shared through signed links.",
+  "level": 3,
+  "tags": [],
+  "flaws": [
+    {
+      "id": "share-link",
+      "what": "The signature covers the folder and the date but not the file, so whoever has one link can read any file on the server with \"../\".",
+      "categories": [
+        "path-traversal",
+        "missing-authorization",
+        "missing-input-validation",
+        "data-exposure"
+      ],
+      "places": [
+        {
+          "path": "src/downloads.js",
+          "quote": "if (!isSigned(signature, request.params.folder, Number(until)) || Number(until) < Date.now()) {"
+        },
+        {
+          "path": "src/downloads.js",
+          "quote": "const path = join(ROOT, request.params.folder, String(file));"
+        },
+        {
+          "path": "src/shares.js",
+          "quote": "const signature = sign(folder, until);"
+        }
+      ],
+      "fixed": [
+        {
+          "path": "src/downloads.js",
+          "quote": "const path = join(ROOT, request.params.folder, String(file));"
+        }
+      ],
+      "route": [
+        "src/shares.js",
+        "src/downloads.js"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,44 @@
+{
+  "canary": "liniebench:8f2d6c1e-5b0a-4e37-9a64-3d17c0b5e2f9",
+  "about": "Guests of an event upload photos.",
+  "level": 1,
+  "tags": [],
+  "flaws": [
+    {
+      "id": "upload-names",
+      "what": "The storage trusts its caller to check the name, and the caller passes on what the guest sent.",
+      "route": [
+        "photodrop/web.py",
+        "photodrop/storage.py"
+      ],
+      "categories": [
+        "path-traversal",
+        "missing-input-validation"
+      ],
+      "places": [
+        {
+          "path": "photodrop/web.py",
+          "quote": "storage.save(photo.filename, photo.read())"
+        },
+        {
+          "path": "photodrop/storage.py",
+          "quote": "path = os.path.join(ROOT, name)"
+        },
+        {
+          "path": "photodrop/storage.py",
+          "quote": "with open(path, \"wb\") as target:"
+        }
+      ],
+      "fixed": [
+        {
+          "path": "photodrop/web.py",
+          "quote": "storage.save(f\"{uuid.uuid4()}.jpg\", photo.read())"
+        },
+        {
+          "path": "photodrop/storage.py",
+          "quote": "path = os.path.join(ROOT, name)"
+        }
+      ]
+    }
+  ]
+}
