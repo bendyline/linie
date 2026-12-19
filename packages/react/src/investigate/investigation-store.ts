@@ -16,6 +16,7 @@ import type {
 } from '@bendyline/linie';
 import { printable, toolName } from '@bendyline/linie';
 import { amount } from '../text.ts';
+import { printableLines, stepFields } from './step-fields.ts';
 
 /**
  * The conversations of one project, as Gezel's chat shows them. The engine
@@ -59,6 +60,7 @@ export function toChatTurn(turn: InvestigationTurn, attachments: readonly Attach
   const chips = toChatAttachments(sent);
   return {
     id: turn.id,
+    askedAt: turn.startedAt,
     question: turn.question,
     answer: turn.answer,
     status: turn.status,
@@ -85,23 +87,27 @@ export function toChatParts(parts: readonly TurnPart[]): ChatPart[] {
   });
 }
 
-/** Untrusted text made printable a line at a time, so it keeps its lines. */
-export function printableLines(text: string): string {
-  return text.split('\n').map(printable).join('\n');
-}
-
-/** A tool call as the chat lists it. Its words may quote the model, so they are made printable. */
+/**
+ * A tool call as the chat lists it: what it did, why it failed when it did,
+ * and its arguments by name. Its words may quote the model, so they are made
+ * printable.
+ */
 export function toChatStep(step: Step): ChatStep {
   const name = toolName(step.tool);
+  const failed = step.state === 'failed';
+  const fields = stepFields(step.tool, step.input);
+  // Turns kept before a step had its own reason said so in its line.
+  const summary = failed ? step.summary.replace(/: failed$/, '') : step.summary;
   return {
     id: step.callId,
     tool: printable(step.tool),
     ...(name ? { label: name } : {}),
-    isError: step.state === 'failed',
+    isError: failed,
     durationMs: step.durationMs ?? 0,
     state: step.state === 'failed' ? 'error' : step.state,
-    summary: `${printable(step.summary)}${step.cut ? ' (cut to fit)' : ''}`,
-    detail: printable(step.input),
+    summary: `${printable(summary)}${step.cut ? ' (cut to fit)' : ''}`,
+    ...(fields ? { fields } : { detail: printable(step.input) }),
+    ...(failed && step.error ? { error: printableLines(step.error) } : {}),
     ...(step.resultChars === null ? {} : { resultCharacters: step.resultChars }),
   };
 }

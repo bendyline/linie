@@ -6,7 +6,8 @@ import type {
 } from '@bendyline/gezel-app-kit/react';
 import type { InvestigationTurn, LinieHost } from '@bendyline/linie';
 import { printable } from '@bendyline/linie';
-import { idsOf, printableLines, toChatParts, toChatStep } from './investigation-store.ts';
+import { idsOf, toChatParts, toChatStep } from './investigation-store.ts';
+import { printableLines } from './step-fields.ts';
 
 type Progress = Extract<ChatRunEvent, { kind: 'progress' }>['progress'];
 const PHASES = new Set([

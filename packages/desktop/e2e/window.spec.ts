@@ -840,6 +840,16 @@ test('shows what the model thinks, its tool calls and its answer, in the order t
       input: '{"path":"src/routes.js"}',
       summary: 'Read src/routes.js from line 1',
     };
+    const note = {
+      ...grep,
+      callId: 'c3',
+      tool: 'note',
+      input: JSON.stringify({ text: 'exportAll checks no session.', paths: ['src/routes.js'] }),
+      summary: 'Took a note',
+      state: 'failed',
+      resultChars: 120,
+      error: 'The arguments do not fit: text has 812 characters, and at most 500 fit.',
+    };
     await happen({ type: 'turn', turn: record });
     await happen({
       type: 'reasoning',
@@ -865,6 +875,7 @@ test('shows what the model thinks, its tool calls and its answer, in the order t
     await expect(answer).toContainText('Searched for exportAll');
     await happen({ type: 'step', turnId, step: grep });
     await happen({ type: 'step', turnId, step: read });
+    await happen({ type: 'step', turnId, step: note });
     await happen({ type: 'reasoning', turnId, text: 'Nothing checks the user before exportAll.' });
     await happen({ type: 'text', turnId, text: 'The **export** route is open to anyone.' });
     await happen({
@@ -873,14 +884,14 @@ test('shows what the model thinks, its tool calls and its answer, in the order t
         ...record,
         status: 'done',
         answer: 'Let me look at the export route.The **export** route is open to anyone.',
-        steps: [grep, read],
+        steps: [grep, read, note],
         parts: [
           {
             kind: 'reasoning',
             text: 'The log shows GET /export from one address.\nFind the route that serves it.',
           },
           { kind: 'text', text: 'Let me look at the export route.' },
-          { kind: 'steps', callIds: ['c1', 'c2'] },
+          { kind: 'steps', callIds: ['c1', 'c2', 'c3'] },
           { kind: 'reasoning', text: 'Nothing checks the user before exportAll.' },
           { kind: 'text', text: 'The **export** route is open to anyone.' },
         ],
@@ -902,21 +913,35 @@ test('shows what the model thinks, its tool calls and its answer, in the order t
       'gk-chat-part',
     ]);
     // Thoughts close once the answer is done, and open on request.
-    await expect(answer.locator('.gk-chat-thinking summary').first()).toHaveText('Thoughts');
+    await expect(answer.locator('.gk-chat-thinking summary').first()).toHaveText(
+      'Thoughts 14 words',
+    );
     await expect(answer.getByText('Find the route that serves it.')).toBeHidden();
     await answer.locator('.gk-chat-thinking summary').first().click();
     await expect(answer.getByText(/Find the route that serves it\./)).toBeVisible();
-    // The tools it used are named, each once, without what they were given.
-    await expect(answer.locator('.gk-chat-steps > details > summary')).toHaveText(
-      'Used 2 tools: Searched, Read files',
+    // The tools it used are named, each once, without what they were given, and
+    // the closed line says that one failed.
+    const steps = answer.locator('.gk-chat-steps > details > summary');
+    await expect(steps).toHaveText('Used 3 tools: Searched, Read files, Took notes 1 failed');
+    await steps.click();
+    // Opened, a failed call says why, and its arguments read by name.
+    const failed = answer.locator('.gk-chat-step[data-state="error"]');
+    await expect(failed.locator('.gk-chat-step-error')).toHaveText(note.error);
+    await failed.locator('summary').click();
+    await expect(failed.locator('.gk-chat-step-fields dt')).toHaveText(['Note', 'Files']);
+    await expect(failed.locator('.gk-chat-step-fields dd').first()).toHaveText(
+      'exportAll checks no session.',
     );
-    // The answer says which model gave it.
+    // The answer says which model gave it, and the question when it was asked.
     await expect(answer.locator('.gk-chat-speaker')).toHaveText('m');
+    await expect(tab.locator('.gk-chat-question time').last()).toHaveAttribute(
+      'datetime',
+      /^\d{4}-\d\d-\d\dT/,
+    );
     // Words are drawn as Markdown, in which nothing can act.
     await expect(answer.locator('.gk-chat-part strong')).toHaveText('export');
 
     if (process.env.LINIE_SCREENSHOTS) {
-      await answer.getByText('Used 2 tools').click();
       await tab
         .locator('.linie-chat-scroll')
         .evaluate((scroller) => scroller.scrollTo(0, scroller.scrollHeight));

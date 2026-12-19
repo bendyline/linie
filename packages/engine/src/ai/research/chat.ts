@@ -29,7 +29,11 @@ export const CHAT_TOOL_CALLS = 30;
 /** Room for each answer of the model. */
 const CHAT_ANSWER_TOKENS = 4_000;
 /** The arguments of a call, as kept with its step. */
-const MAX_INPUT_CHARS = 2_000;
+const MAX_INPUT_CHARS = 4_000;
+/** One text among those arguments. */
+const MAX_INPUT_TEXT = 1_500;
+/** Why a call failed, as kept with its step. */
+const MAX_ERROR_CHARS = 500;
 
 export interface ChatTurnOptions {
   ai: Pick<AiPort, 'runTurn'>;
@@ -87,12 +91,13 @@ export async function runChatTurn(options: ChatTurnOptions): Promise<ChatTurn> {
     const step: Step = {
       callId,
       tool,
-      input: shorten(JSON.stringify(input ?? null) ?? 'null', MAX_INPUT_CHARS),
+      input: keptInput(input),
       summary: describeCall(tool, input),
       state: 'running',
       durationMs: null,
       resultChars: null,
       cut: false,
+      error: null,
     };
     steps.set(callId, step);
     options.onStep?.(step);
@@ -118,7 +123,9 @@ export async function runChatTurn(options: ChatTurnOptions): Promise<ChatTurn> {
           state: result.isError ? 'failed' : 'done',
           durationMs: Math.round(performance.now() - started),
           resultChars: result.text.length,
-          ...(result.isError ? { summary: `${describeCall(tool.name, input)}: failed` } : {}),
+          error: result.isError
+            ? shorten((result.problem ?? result.text).trim(), MAX_ERROR_CHARS)
+            : null,
         });
         return result;
       },
@@ -184,7 +191,9 @@ export async function runChatTurn(options: ChatTurnOptions): Promise<ChatTurn> {
   });
   // A call the model was still waiting for when the turn ended did not finish.
   for (const step of steps.values()) {
-    if (step.state === 'running') update(step.callId, { state: 'failed' });
+    if (step.state === 'running') {
+      update(step.callId, { state: 'failed', error: 'The answer ended before this call did.' });
+    }
   }
   return { state, reply, steps: [...steps.values()], window, streamed };
 }
@@ -317,6 +326,25 @@ export function describeCall(tool: string, input: unknown): string {
     default:
       return `Called ${shorten(tool, 60)}`;
   }
+}
+
+/**
+ * The arguments of a call as JSON, kept with its step. Each long text is
+ * shortened, rather than the whole, so what is kept still reads as JSON.
+ */
+export function keptInput(input: unknown): string {
+  const trim = (value: unknown, depth: number): unknown => {
+    if (typeof value === 'string') return shorten(value, MAX_INPUT_TEXT);
+    if (!value || typeof value !== 'object') return value;
+    if (depth >= 4) return '…';
+    if (Array.isArray(value)) return value.slice(0, 20).map((item) => trim(item, depth + 1));
+    return Object.fromEntries(
+      Object.entries(value)
+        .slice(0, 30)
+        .map(([key, item]) => [shorten(key, 100), trim(item, depth + 1)]),
+    );
+  };
+  return shorten(JSON.stringify(trim(input ?? null, 0)) ?? 'null', MAX_INPUT_CHARS);
 }
 
 function shorten(text: string, chars: number): string {

@@ -180,6 +180,25 @@ describe('the tools a model gets', () => {
     const result = await setUp().call('read_lines', { start: 3 });
     expect(result).toMatchObject({ isError: true });
     expect(result.text).toMatch(/^The arguments do not fit: path: .*Read lines of a file/s);
+    // A person reads why, without the advice to the model or the calls left.
+    expect(result.problem).toMatch(/^The arguments do not fit: path: [^\n]*\.$/);
+  });
+
+  it('say how much too long a text is, and that a note may be split', async () => {
+    const { call, tools } = setUp();
+    const note = await call('note', { text: 'x'.repeat(812), paths: ['src/routes.js'] });
+    expect(note).toMatchObject({
+      isError: true,
+      problem: 'The arguments do not fit: text has 812 characters, and at most 500 fit.',
+    });
+    const listed = tools.find(({ name }) => name === 'note');
+    expect(JSON.stringify(listed?.inputSchema)).toContain('at most 500 characters');
+    const many = await call('note', { text: 'Seen.', paths: ['a', 'b', 'c', 'd', 'e', 'f'] });
+    expect(many.problem).toBe('The arguments do not fit: paths has 6 items, and at most 5 fit.');
+    // A call that fails inside the tool gives its own words, without the calls left.
+    const missing = await call('read_lines', { path: 'nowhere.js' });
+    expect(missing.isError).toBe(true);
+    expect(missing.problem).not.toMatch(/tool calls left/);
   });
 });
 

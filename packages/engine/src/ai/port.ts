@@ -73,6 +73,8 @@ export interface TurnToolResult {
   text: string;
   /** The call failed, and the text says how to do better. */
   isError?: boolean;
+  /** When it failed: why, in words for a person, without the advice to the model. Default: the text. */
+  problem?: string;
   /** End the turn after this result. */
   endTurn?: boolean;
 }

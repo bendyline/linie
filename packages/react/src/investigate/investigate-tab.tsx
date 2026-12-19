@@ -2,6 +2,7 @@ import {
   type ChatAttachment,
   ChatComposer,
   type ChatLabels,
+  ChatPicker,
   ChatTranscript,
   type ChatTurn,
   GenerationStatus,
@@ -20,7 +21,7 @@ import {
   modelLabel,
   printable,
 } from '@bendyline/linie';
-import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Markdown } from '../markdown.tsx';
 import { Split } from '../split.tsx';
 import { AttachmentList } from './attachment-list.tsx';
@@ -36,6 +37,7 @@ const LABELS: Partial<ChatLabels> = {
   placeholder: 'Ask about this project, or about the files you attach',
   attach: 'Attach files…',
   dropFiles: 'Drop files to attach them. Linie asks before it reads them.',
+  newChat: 'New',
 };
 
 type Panel = 'Report' | 'Attachments' | 'Notes' | 'Trace';
@@ -94,7 +96,6 @@ export function InvestigateTab({
   const [draft, setDraft] = useState('');
   /** Attachments just sent, until the engine's record says so. */
   const [sending, setSending] = useState<ReadonlySet<string>>(new Set());
-  const [renaming, setRenaming] = useState<string | null>(null);
   const [panel, setPanel] = useState<Panel>('Report');
   const [toolless, setToolless] = useState(false);
   /** Names of the models Gezel lists, by id. */
@@ -111,7 +112,6 @@ export function InvestigateTab({
       setOpenId(id);
       setAbout(null);
       setSending(new Set());
-      setRenaming(null);
       await open(id);
     },
     [open],
@@ -123,7 +123,6 @@ export function InvestigateTab({
       setRecord(null);
       setAbout(start);
       setSending(new Set());
-      setRenaming(null);
       setDraft(prompt);
       input.current?.focus();
     },
@@ -283,16 +282,6 @@ export function InvestigateTab({
       startNew(null);
       await refreshList();
     });
-  const rename = (event: FormEvent) => {
-    event.preventDefault();
-    const title = renaming?.trim();
-    setRenaming(null);
-    if (!openId || !title) return;
-    void attempt(async () => {
-      await host.renameInvestigation(openId, title);
-      await refreshList();
-    });
-  };
   const suggest = (prompt: string) => {
     setDraft(prompt);
     input.current?.focus();
@@ -310,58 +299,6 @@ export function InvestigateTab({
 
   return (
     <section className="linie-fill linie-investigate" aria-label="Investigate">
-      <div className="linie-filters">
-        {renaming === null ? (
-          <label>
-            Conversation{' '}
-            <select
-              value={isOpen ? openId : ''}
-              onChange={(event) => {
-                const id = event.target.value;
-                if (!id) return startNew(null);
-                // Words written for one conversation do not go to another.
-                setDraft('');
-                void attempt(() => openConversation(id));
-              }}
-            >
-              <option value="">Not started yet</option>
-              {list.map(({ id, title, turns }) => (
-                <option key={id} value={id}>
-                  {printable(title) || 'Untitled'}
-                  {turns > 0 ? ` (${turns})` : ''}
-                </option>
-              ))}
-            </select>
-          </label>
-        ) : (
-          <form className="linie-rename" onSubmit={rename}>
-            <input
-              aria-label="Title"
-              value={renaming}
-              maxLength={INVESTIGATION_LIMITS.titleChars}
-              onChange={(event) => setRenaming(event.target.value)}
-            />
-            <button type="submit">Save</button>
-            <button type="button" onClick={() => setRenaming(null)}>
-              Cancel
-            </button>
-          </form>
-        )}
-        <button type="button" onClick={() => startNew(null)}>
-          New
-        </button>
-        {isOpen && renaming === null && (
-          <>
-            <button type="button" onClick={() => setRenaming(shown?.title ?? '')}>
-              Rename
-            </button>
-            <button type="button" onClick={remove}>
-              Delete
-            </button>
-          </>
-        )}
-      </div>
-
       <Split name="investigate" initial={62}>
         <div className="linie-pane linie-chat">
           <div className="linie-chat-scroll">
@@ -423,6 +360,22 @@ export function InvestigateTab({
             />
           )}
           <ChatComposer
+            // Which conversation this is, in the frame where the next message is written.
+            header={
+              <ChatPicker
+                chats={list}
+                current={isOpen ? openId : null}
+                onOpen={(id) => {
+                  // Words written for one conversation do not go to another.
+                  setDraft('');
+                  void attempt(() => openConversation(id));
+                }}
+                onNew={() => startNew(null)}
+                onRemove={remove}
+                detail={({ turns }) => (turns > 0 ? String(turns) : null)}
+                labels={LABELS}
+              />
+            }
             labels={LABELS}
             running={running}
             onSend={send}

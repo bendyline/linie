@@ -12,10 +12,15 @@ cannot run anything, reach the network, or read anything else on your computer.
 
 ## Asking
 
+Each project keeps its conversations. Just above the message box you pick one, start a **New** one, or **Delete** the
+open one; the findings it added stay. A conversation is named after its first question.
+
 Write a question and press Enter. The answer is headed with the name of the model that gives it. While the model
 answers, you see each step it takes, such as "Searched for token" or "Read src/routes.js from line 1". Afterwards a line
-such as **Used 3 tools: Searched, Read files** opens to the list. A model that thinks before it answers shows **Thinking…** with its latest thought;
-open it to read the rest. Its thoughts, words and steps stay in the order they came. **Stop** ends the answer and keeps
+such as **Used 3 tools: Searched, Read files** opens to the list. When a step failed, the line says how many did, and the
+step says why, such as a note that was too long; the model is told the same and can try again. Open a step to see what the
+model gave it, such as the text of a note and the files it is about. A model that thinks before it answers shows
+**Thinking…** with its latest thought; once it goes on, it shows how many words it thought. Open it to read the rest. Its thoughts, words and steps stay in the order they came. **Stop** ends the answer and keeps
 what was said.
 
 **Investigate with AI…**, next to a finding or a file, starts a conversation about it. It writes a first question for you,

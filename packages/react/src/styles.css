@@ -1190,23 +1190,18 @@ dd {
   --gk-danger: var(--linie-failed);
   --gk-warning: light-dark(#7a5300, #ffd36b);
   --gk-accent: var(--linie-accent);
+  --gk-accent-text: var(--linie-page);
   --gk-surface-hover: var(--linie-panel);
   --gk-surface-selected: var(--linie-chosen);
-}
-
-.linie-rename {
-  display: flex;
-  gap: 0.4rem;
-}
-
-.linie-rename input {
-  width: 24rem;
-  max-width: 100%;
 }
 
 .linie-chat {
   gap: 0.5rem;
   padding-right: 0.5rem;
+}
+
+.linie-investigate {
+  margin-top: 1rem;
 }
 
 .linie-chat-scroll {
@@ -1222,6 +1217,11 @@ dd {
 .linie-investigate .gk-chat-question {
   padding: 0.5rem 0.75rem;
   background: var(--linie-panel);
+}
+
+/* The answer starts where the words of the question do. */
+.linie-investigate .gk-chat-answer {
+  padding: 0 0.75rem;
 }
 
 .linie-investigate .gk-chat-question p {

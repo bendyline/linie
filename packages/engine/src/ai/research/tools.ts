@@ -100,6 +100,7 @@ const ARTICLE_PART_CHARS = 6_000;
 const MAX_REFERENCE_HITS = 8;
 const MAX_ISSUES = 5;
 const MAX_NOTES = 40;
+const MAX_NOTE_CHARS = 500;
 const MAX_CITES = 8;
 /** Counting goes on this far, to tell how many there are. */
 const COUNT_CAP = 5_000;
@@ -705,14 +706,20 @@ function asTool<Schema extends z.ZodType>(
       const left = Math.max(0, maxCalls - state.calls);
       const room = Math.max(1_000, Math.min(call.budgetChars, MAX_RESULT_CHARS) - FOOTER_CHARS);
       const parsed = schema.safeParse(input);
-      const result = parsed.success
-        ? await definition.run(parsed.data, room)
-        : failed(
-            `The arguments do not fit: ${describeIssues(parsed.error)}. ${firstSentence(description)}`,
-          );
+      let result: TurnToolResult;
+      if (parsed.success) result = await definition.run(parsed.data, room);
+      else {
+        const problem = `The arguments do not fit: ${describeIssues(parsed.error, input)}.`;
+        result = { ...failed(`${problem} ${firstSentence(description)}`), problem };
+      }
       if (result.endTurn) return result;
       const hurry = left <= 2 ? hurryText : '';
-      return { ...result, text: `${result.text}\n\n(${left} tool calls left.${hurry})` };
+      return {
+        ...result,
+        // A person reads why it failed without the count of calls left.
+        ...(result.isError ? { problem: result.problem ?? result.text } : {}),
+        text: `${result.text}\n\n(${left} tool calls left.${hurry})`,
+      };
     },
   };
 }
@@ -767,7 +774,13 @@ const ReadReferenceInput = z.object({
   part: z.int().min(1).optional(),
 });
 const NoteInput = z.object({
-  text: z.string().min(1).max(500).describe('What you found out, in a sentence or two.'),
+  text: z
+    .string()
+    .min(1)
+    .max(MAX_NOTE_CHARS)
+    .describe(
+      `What you found out, in a sentence or two: at most ${MAX_NOTE_CHARS} characters. Take another note for more.`,
+    ),
   paths: z.array(z.string().max(500)).max(5).optional().describe('The files it is about.'),
 });
 const LogIssueInput = z.object({
@@ -933,11 +946,33 @@ function failed(text: string): TurnToolResult {
   return { text, isError: true };
 }
 
-function describeIssues(error: z.ZodError): string {
+/** What does not fit, in words a model and a person both follow: "text has 812 characters, and at most 500 fit". */
+function describeIssues(error: z.ZodError, input: unknown): string {
   return error.issues
     .slice(0, 3)
-    .map((issue) => `${issue.path.join('.') || 'the call'}: ${issue.message}`)
+    .map((issue) => {
+      const where = issue.path.join('.') || 'the call';
+      if (issue.code === 'too_big' && (issue.origin === 'string' || issue.origin === 'array')) {
+        const value = valueAt(input, issue.path);
+        const unit = issue.origin === 'string' ? 'characters' : 'items';
+        const size =
+          typeof value === 'string' || Array.isArray(value)
+            ? `has ${value.length.toLocaleString('en-US')} ${unit}`
+            : 'is too long';
+        return `${where} ${size}, and at most ${issue.maximum.toLocaleString('en-US')} fit`;
+      }
+      return `${where}: ${issue.message}`;
+    })
     .join('; ');
+}
+
+function valueAt(input: unknown, path: readonly PropertyKey[]): unknown {
+  let value = input;
+  for (const key of path) {
+    if (!value || typeof value !== 'object') return undefined;
+    value = (value as Record<PropertyKey, unknown>)[key];
+  }
+  return value;
 }
 
 function firstSentence(text: string): string {

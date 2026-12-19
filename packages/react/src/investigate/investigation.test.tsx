@@ -58,6 +58,7 @@ function step(change: Partial<Step> = {}): Step {
     durationMs: 200,
     resultChars: 340,
     cut: false,
+    error: null,
     ...change,
   };
 }
@@ -240,6 +241,68 @@ describe('the store', () => {
     expect(toChatStep(step({ state: 'failed' }))).toMatchObject({ state: 'error', isError: true });
   });
 
+  it('says why a call failed, and only when it did', () => {
+    const failed = toChatStep(
+      step({
+        tool: 'note',
+        summary: 'Took a note: failed',
+        state: 'failed',
+        error: 'The arguments do not fit: text has 812 characters, and at most 500 fit.\u202E',
+      }),
+    );
+    expect(failed.error).toBe(
+      'The arguments do not fit: text has 812 characters, and at most 500 fit.\\u{202e}',
+    );
+    // A turn kept before steps had a reason of their own said so in its line.
+    expect(failed.summary).toBe('Took a note');
+    expect(toChatStep(step({ error: 'Not shown.' })).error).toBeUndefined();
+  });
+
+  it('shows the arguments of a call by name, not as the JSON the model wrote', () => {
+    const note = toChatStep(
+      step({
+        tool: 'note',
+        input: JSON.stringify({
+          text: 'The export route\nchecks no \u202Esession.',
+          paths: ['src/routes.js', 'src/app.js'],
+        }),
+      }),
+    );
+    expect(note.fields).toEqual([
+      { label: 'Note', value: 'The export route\nchecks no \\u{202e}session.' },
+      { label: 'Files', value: ['src/routes.js', 'src/app.js'], code: true },
+    ]);
+    expect(note.detail).toBeUndefined();
+    expect(
+      toChatStep(
+        step({
+          tool: 'read_lines',
+          input: '{"path":"src/a.js","start":10,"in":"attached","madeUp":true,"skip":null}',
+        }),
+      ).fields,
+    ).toEqual([
+      { label: 'File', value: 'src/a.js', code: true },
+      { label: 'From line', value: '10' },
+      { label: 'Where', value: 'The attached files' },
+      { label: 'Made up', value: 'Yes' },
+    ]);
+    expect(
+      toChatStep(
+        step({
+          tool: 'write_report',
+          input: '{"section":"root-cause","cites":[{"path":"src/a.js","quote":"run(x)"}]}',
+        }),
+      ).fields,
+    ).toEqual([
+      { label: 'Section', value: 'Why it could happen' },
+      { label: 'Cited lines', value: ['src/a.js: run(x)'], code: true },
+    ]);
+    // Arguments that were cut are no longer JSON: they show as written.
+    const cut = toChatStep(step({ input: '{"pattern":"tok…' }));
+    expect(cut.fields).toBeUndefined();
+    expect(cut.detail).toBe('{"pattern":"tok…');
+  });
+
   it('keeps the order of thoughts, words and calls, and names calls as steps are named', () => {
     const record = turn({
       status: 'done',
@@ -266,6 +329,7 @@ describe('the store', () => {
     const record = turn({ status: 'done', attachments: ['a'], finish: 'length' });
     const chat = toChatTurn(record, [attachment({ id: 'a' }), attachment({ id: 'b' })]);
     expect(chat.data).toBe(record);
+    expect(chat.askedAt).toBe(record.startedAt);
     expect(chat.truncated).toBe(true);
     expect(chat.attachments?.map(({ id }) => id)).toEqual(['a']);
   });

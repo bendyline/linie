@@ -77,8 +77,10 @@ export function streamer(write: (text: string) => void) {
     show(event: InvestigationEvent): void {
       if (event.type === 'text') out(event.text.split('\n').map(printable).join('\n'));
       if (event.type === 'step' && event.step.state !== 'done') {
-        // A step is shown when it starts, and again only if it fails.
-        const known = event.step.state === 'running' ? '' : ' (failed)';
+        // A step is shown when it starts, and again only if it fails, with why.
+        const { state, error } = event.step;
+        const known =
+          state === 'running' ? '' : error ? ` (failed: ${printable(error)})` : ' (failed)';
         if (!atStart) out('\n');
         out(`  · ${printable(event.step.summary)}${known}\n`);
       }

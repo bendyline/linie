@@ -104,6 +104,8 @@ export const StepSchema = z.strictObject({
   resultChars: z.number().int().min(0).nullable(),
   /** Gezel cut the result to fit the model's window. */
   cut: z.boolean(),
+  /** Why it failed, as the tool told the model. Null unless it failed. It may quote the call. */
+  error: z.string().nullable().default(null),
 });
 export type Step = z.infer<typeof StepSchema>;
 

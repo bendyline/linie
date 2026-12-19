@@ -230,6 +230,34 @@ describe('a conversation', () => {
     ]);
   });
 
+  it('keeps why a call failed, and its arguments as JSON even when they are long', async () => {
+    const { id } = engine.startInvestigation('shop');
+    const long = `Notes: ${'the export route is open; '.repeat(80)}`;
+    ai.scripts = [
+      async (call) => {
+        const result = await call('note', { text: long, paths: ['src/routes.js'] });
+        expect(result.text).toMatch(/tool calls left/);
+        await call('note', { text: 'The export route is open.', paths: ['src/routes.js'] });
+        return 'Noted.';
+      },
+    ];
+    const turn = await ask(id, 'Note it');
+    const [failed, done] = turn.steps;
+    expect(failed).toMatchObject({
+      tool: 'note',
+      state: 'failed',
+      summary: 'Took a note',
+      error: `The arguments do not fit: text has ${long.length.toLocaleString('en-US')} characters, and at most 500 fit.`,
+    });
+    // Each long text is shortened, so the arguments still read as JSON.
+    const input = JSON.parse(failed?.input ?? '') as { text: string; paths: string[] };
+    expect(input.text.length).toBeLessThan(long.length);
+    expect(input.text.endsWith('…')).toBe(true);
+    expect(input.paths).toEqual(['src/routes.js']);
+    expect(done).toMatchObject({ state: 'done', error: null });
+    expect(engine.investigation(id).turns[0]?.steps[0]?.error).toBe(failed?.error);
+  });
+
   it('reads a turn stored before Linie kept its parts', () => {
     const { parts: _parts, ...older } = InvestigationTurnSchema.parse({
       id: 'turn-1',
