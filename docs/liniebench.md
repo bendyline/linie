@@ -14,6 +14,9 @@ pnpm liniebench local --models <id> --arms product,first-look --label second-loo
 are kept, so running a label again asks only what is new and scores the rest again. Use a new label after a model or its
 engine changes.
 
+With several `--models`, the summary ends with the models next to each other, their speed, and each two of them case by case. To
+compare speed, run one case at a time.
+
 `--parallel 3` runs three cases at once. That is much faster on a computer with room for it, but the minutes then include
 waiting, so compare them only within one run.
 
@@ -39,11 +42,13 @@ compared, a case that went the wrong way counts against its arm. Otherwise an ar
 about fixed versions with care: some are real flaws that nobody has reported, and belong with the project, not in a public
 place.
 
-*Seen* counts flaws that a first look raised, also when the second look set them aside. *Found* counts those that were kept.
+*Seen* counts flaws that a first look raised, also when the second look set them aside. *Found* counts those that were kept, and
+*Named* those that also got a fitting name. A claim that is found and not named may be about something else on the same line.
 
 **Quiet on safe files** stands beside the score. Inside it, a model that says nothing would gain.
 
-A case whose host failed is left out. An answer that Linie could not use scores 0.
+A case whose host failed is left out. An answer that Linie could not use scores 0, and so does one that Gezel stopped because the
+model kept repeating itself.
 
 ## Adding a case
 
@@ -66,7 +71,7 @@ still works when most of a project has nothing to do with the flaw.
 | Set | For |
 | --- | --- |
 | `dev` | Trying prompts and strategies: 24 files, 16 projects and 8 decoys. Never for official scores, because the prompts were tuned on it. |
-| `test` | Official scores: 12 files, 8 projects and 6 decoys so far. Do not tune on it. |
+| `test` | Official scores: 19 files, 10 projects and 10 decoys so far, in nine languages and GitHub workflows. Do not tune on it. |
 | `holdout` | Published scores: 8 files, 4 projects and 3 decoys, private, in `linie-internal/liniebench`. Use it with `--set <folder>`. |
 | `real-dev`, `real` | Published flaws of open-source packages, before and after the fix. Private too, 28 each. Tune on the first, and confirm on the second. |
 

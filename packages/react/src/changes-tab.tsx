@@ -32,7 +32,7 @@ export function ChangesTab({ host, result, attempt }: ChangesTabProps) {
     (finding) => changes.added.includes(finding.fingerprint) && !finding.triage,
   );
   return (
-    <section aria-label="Changes">
+    <section className="linie-changes" aria-label="Changes">
       <h2>New findings</h2>
       <FindingList findings={added} none="None in the code that changed." />
       <h2>Findings that are gone</h2>

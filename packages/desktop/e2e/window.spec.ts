@@ -6,7 +6,14 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { extractGezkVerified } from '@bendyline/gezel-knowledge';
-import { type ElectronApplication, type Page, _electron, expect, test } from '@playwright/test';
+import {
+  type ElectronApplication,
+  type Locator,
+  type Page,
+  _electron,
+  expect,
+  test,
+} from '@playwright/test';
 import { writeCatalog } from '../../engine/test/catalog-fixture.ts';
 
 const desktopRoot = resolve(import.meta.dirname, '..');
@@ -134,6 +141,50 @@ test('checks a folder, from adding it to saving a report', async () => {
     await page.screenshot({ path: join(process.env.LINIE_SCREENSHOTS, 'findings.png') });
   }
   expect(serverHits).toEqual([]);
+});
+
+test('lets only content be selected, not the app around it', async () => {
+  await page.getByRole('button', { name: 'Findings', exact: true }).click();
+  const detail = page.getByRole('article', { name: 'Selected finding' });
+  await expect(detail).toBeVisible();
+  /** Drag from one place to another, as with a mouse that slips, and read what that selects. */
+  const drag = async (from: Locator, to: Locator) => {
+    await page.evaluate(() => getSelection()?.empty());
+    const start = await from.boundingBox();
+    const end = await to.boundingBox();
+    if (!start || !end) throw new Error('Nothing to drag over');
+    await page.mouse.move(start.x + 1, start.y + 1);
+    await page.mouse.down();
+    await page.mouse.move(end.x + end.width - 1, end.y + end.height - 1, { steps: 5 });
+    await page.mouse.up();
+    return page.evaluate(() => getSelection()?.toString() ?? '');
+  };
+
+  const status = page.getByText('2 files, last checked');
+  expect(await drag(status, page.getByText('At least'))).toBe('');
+  const evidence = detail.locator('pre');
+  expect(await drag(evidence, evidence)).toContain('eval(');
+
+  // Selecting everything takes the content and leaves the buttons, also those in the middle of it.
+  await page.evaluate(() => document.execCommand('selectAll'));
+  const all = await page.evaluate(() => getSelection()?.toString() ?? '');
+  expect(all).toContain(await detail.getByRole('heading').innerText());
+  expect(all).toContain(project);
+  for (const name of ['At least', 'last checked', 'Remove', 'Settings', 'Accept the risk']) {
+    expect(all).not.toContain(name);
+  }
+  // The text of a list to choose from is never in the result, but could still light up.
+  await expect(page.getByLabel('At least')).toHaveCSS('user-select', 'none');
+  await page.evaluate(() => getSelection()?.empty());
+
+  // A text box is not content, but what is typed in it can be.
+  const note = detail.getByLabel('Note');
+  await note.fill('word');
+  await note.dblclick({ position: { x: 20, y: 12 } });
+  expect(
+    await note.evaluate((box: HTMLInputElement) => [box.selectionStart, box.selectionEnd]),
+  ).toEqual([0, 4]);
+  await note.fill('');
 });
 
 test('explains why a project without a usable lockfile cannot be checked', async () => {
@@ -301,7 +352,12 @@ test('shows in the title bar what AI holds in memory', async () => {
   await choose('m');
   await expect(pill).toHaveAccessibleName('AI: no model in memory');
 
+  // What other programs use is there before a model is.
   const gigabyte = 1024 ** 3;
+  const others = { kind: 'vram', aiBytes: 0, approximate: false, otherBytes: 9 * gigabyte };
+  await answer({ models: [], memory: { ...others, totalBytes: 24 * gigabyte } });
+  const idle = 'AI: no model in memory, and everything else uses 9.0 GB of 24 GB';
+  await expect(pill).toHaveAccessibleName(idle, { timeout: 15_000 });
   const model = { waiting: 0, unloadsAt: null };
   await answer({
     models: [
@@ -335,7 +391,7 @@ test('shows in the title bar what AI holds in memory', async () => {
     },
   });
   // While nothing happens, the pill looks only every five seconds.
-  const name = 'AI: working, using about 8.0 GB of 24 GB';
+  const name = 'AI: working, using about 8.0 GB of 24 GB, and everything else 9.0 GB';
   await expect(pill).toHaveAccessibleName(name, { timeout: 15_000 });
   await pill.click();
   const panel = bar.getByRole('region', { name: 'AI in this app' });

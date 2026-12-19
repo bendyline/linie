@@ -42,7 +42,7 @@ export function TracePanel({ host, investigation, attempt }: TracePanelProps) {
           Save trace…
         </button>
       </p>
-      {saved && <output>Saved to {saved}</output>}
+      {saved && <output className="linie-saved">Saved to {saved}</output>}
       {investigation.turns.map((turn, index) => (
         <section key={turn.id} aria-label={`Answer ${index + 1}`}>
           <h3>

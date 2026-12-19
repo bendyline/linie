@@ -25,8 +25,11 @@ export interface AiPort {
    * added, and how far downloads are. Absent where models are not managed.
    */
   library?(hooks: LibraryHooks): HostModelLibrary;
-  /** What the models do now, or null when that is not known. Starts nothing. */
-  activity?(): Promise<AiActivity | null>;
+  /**
+   * What the models do now and the memory in use, or null when that is not known. Starts nothing,
+   * and does not measure memory for someone who uses no model here.
+   */
+  activity?(usesModel: boolean): Promise<AiActivity | null>;
   close(): Promise<void>;
 }
 

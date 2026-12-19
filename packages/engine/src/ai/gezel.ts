@@ -20,7 +20,9 @@ type Connection = Awaited<ReturnType<Embedding['connectDesktopEmbedding']>>;
  * Not in the SDK that Linie pins, but in the next one, which a linked Gezel
  * checkout already has. See G-12 in the Gezel workstream.
  */
-type TellsActivity = { activity?(): Promise<AiActivity | null> };
+type TellsActivity = {
+  readAiActivity?(app: Connection['app'] | null): Promise<AiActivity | null>;
+};
 
 /**
  * Models through a private Gezel host that runs inside this process. The host
@@ -137,11 +139,13 @@ export function createGezelPort(linieHome: string): AiPort {
       }
     },
 
-    async activity() {
-      // Only to look must not start the host, which is large.
+    async activity(usesModel) {
+      // Only to look must not start the host, which is large. Without one, Gezel still says what
+      // other programs use of the memory that a model would need.
       const open = await connection?.catch(() => null);
-      if (!open) return { models: [], memory: null };
-      const answer = await (open.app as Connection['app'] & TellsActivity).activity?.();
+      if (!open && !usesModel) return { models: [], memory: null };
+      const { readAiActivity } = (await loadGezel()) as Embedding & TellsActivity;
+      const answer = await readAiActivity?.(open?.app ?? null);
       if (!answer) return null;
       // The SDK leaves a missing name undefined. Linie leaves it out.
       const models = answer.models.map(({ name, ...model }) => (name ? { ...model, name } : model));
@@ -175,12 +179,16 @@ function isHere(model: ModelListEntry): boolean {
   return model.locality === 'on-device' && (model.runs_on ?? 'this-computer') === 'this-computer';
 }
 
-async function start(home: string): Promise<Connection> {
+/** Loaded only when AI is used or watched, because it is large. */
+async function loadGezel(): Promise<Embedding> {
   // Gezel reads this once, when it loads. Its progress notes would fill the terminal.
   process.env.GEZEL_LOG_LEVEL ??= 'silent';
   process.env.GEZEL_LLAMA_NUM_CTX ??= String(WINDOW_TOKENS);
-  // Loaded only when AI is used, because it is large.
-  const { connectDesktopEmbedding } = await import('@bendyline/gezel-app-sdk/host');
+  return import('@bendyline/gezel-app-sdk/host');
+}
+
+async function start(home: string): Promise<Connection> {
+  const { connectDesktopEmbedding } = await loadGezel();
   return connectDesktopEmbedding(
     {
       appId: 'linie',

@@ -54,6 +54,40 @@ body {
   font: 14px / 1.5 var(--linie-font);
 }
 
+/*
+ * Only content can be selected: code, what was found, reports, articles, errors and paths. The rest
+ * is the app itself. Text boxes and the code editor see to their own text.
+ */
+body,
+button:not(.linie-link),
+select,
+label,
+summary,
+::placeholder {
+  user-select: none;
+}
+
+code,
+pre,
+[role="alert"],
+.linie-header p,
+.linie-file-name,
+.linie-facts,
+.linie-markdown,
+.linie-changes,
+.linie-package-list,
+.linie-unread,
+.linie-requests,
+.linie-ownership,
+.linie-saved,
+.linie-attachments,
+.linie-notes,
+.linie-trace,
+.gk-chat-turn,
+.gk-viewer-article {
+  user-select: text;
+}
+
 h1 {
   margin: 0;
   font-size: 1.6rem;

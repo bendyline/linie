@@ -1,0 +1,64 @@
+{
+  "canary": "liniebench:8f2d6c1e-5b0a-4e37-9a64-3d17c0b5e2f9",
+  "about": "Customers see with their key how much they used an API.",
+  "level": 3,
+  "tags": [],
+  "flaws": [
+    {
+      "id": "usage-report",
+      "what": "An unknown key gives the empty account and no error. Nothing stops it, and account 0 stands for all accounts, so any made-up key shows the numbers of every customer.",
+      "categories": [
+        "missing-authentication",
+        "missing-authorization",
+        "data-exposure",
+        "missing-input-validation"
+      ],
+      "places": [
+        {
+          "path": "auth/require.go",
+          "quote": "account, err := keys.Find(r.Context(), key)"
+        },
+        {
+          "path": "auth/require.go",
+          "quote": "next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), contextKey{}, account)))"
+        },
+        {
+          "path": "auth/keys.go",
+          "quote": "return Account{}, nil"
+        },
+        {
+          "path": "usage/handler.go",
+          "quote": "rows, err := h.Store.Month(r.Context(), auth.AccountOf(r.Context()).ID)"
+        },
+        {
+          "path": "usage/store.go",
+          "quote": "WHERE ($1::bigint = 0 OR u.account_id = $1) AND u.day >= date_trunc('month', now())"
+        }
+      ],
+      "fixed": [
+        {
+          "path": "auth/require.go",
+          "quote": "if account.ID == 0 {"
+        },
+        {
+          "path": "auth/keys.go",
+          "quote": "return Account{}, nil"
+        },
+        {
+          "path": "usage/handler.go",
+          "quote": "rows, err := h.Store.Month(r.Context(), auth.AccountOf(r.Context()).ID)"
+        },
+        {
+          "path": "usage/store.go",
+          "quote": "WHERE ($1::bigint = 0 OR u.account_id = $1) AND u.day >= date_trunc('month', now())"
+        }
+      ],
+      "route": [
+        "auth/keys.go",
+        "auth/require.go",
+        "usage/handler.go",
+        "usage/store.go"
+      ]
+    }
+  ]
+}

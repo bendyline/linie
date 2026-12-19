@@ -1,0 +1,31 @@
+{
+  "canary": "liniebench:8f2d6c1e-5b0a-4e37-9a64-3d17c0b5e2f9",
+  "about": "A workflow asks for better titles of pull requests.",
+  "level": 2,
+  "tags": [
+    "quick"
+  ],
+  "flaws": [
+    {
+      "id": "title-check",
+      "what": "The title becomes part of the script before the shell reads it, so anyone who opens a pull request can run commands with the token of the workflow.",
+      "categories": [
+        "command-injection",
+        "code-injection",
+        "template-injection"
+      ],
+      "places": [
+        {
+          "path": ".github/workflows/titles.yml",
+          "quote": "TITLE=\"${{ github.event.pull_request.title }}\""
+        }
+      ],
+      "fixed": [
+        {
+          "path": ".github/workflows/titles.yml",
+          "quote": "TITLE: ${{ github.event.pull_request.title }}"
+        }
+      ]
+    }
+  ]
+}

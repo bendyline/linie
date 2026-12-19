@@ -149,7 +149,10 @@ export interface AiActivity {
     /** When it leaves memory if nothing asks for it, in milliseconds since 1970. */
     unloadsAt: number | null;
   }[];
-  /** Null while no model is in memory. */
+  /**
+   * The memory that models load into: a graphics card's own, or what processor and graphics share.
+   * Null where Gezel cannot tell.
+   */
   memory: {
     kind: 'vram' | 'ram' | 'unified';
     aiBytes: number;

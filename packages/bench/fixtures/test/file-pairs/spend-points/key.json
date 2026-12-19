@@ -1,0 +1,35 @@
+{
+  "canary": "liniebench:8f2d6c1e-5b0a-4e37-9a64-3d17c0b5e2f9",
+  "about": "Customers of a shop buy vouchers with points.",
+  "level": 3,
+  "tags": [],
+  "flaws": [
+    {
+      "id": "spend-points",
+      "what": "Two requests at the same time read the same number of points, so a customer gets two vouchers and pays for one. The transaction does not prevent it.",
+      "categories": [
+        "race-condition"
+      ],
+      "places": [
+        {
+          "path": "src/main/java/com/example/shop/points/PointsService.java",
+          "quote": "jdbc.queryForObject(\"SELECT points FROM customers WHERE id = ?\", Integer.class, customerId);"
+        },
+        {
+          "path": "src/main/java/com/example/shop/points/PointsService.java",
+          "quote": "if (points == null || points < voucher.price) {"
+        },
+        {
+          "path": "src/main/java/com/example/shop/points/PointsService.java",
+          "quote": "jdbc.update(\"UPDATE customers SET points = ? WHERE id = ?\", points - voucher.price, customerId);"
+        }
+      ],
+      "fixed": [
+        {
+          "path": "src/main/java/com/example/shop/points/PointsService.java",
+          "quote": "\"UPDATE customers SET points = points - ? WHERE id = ? AND points >= ?\","
+        }
+      ]
+    }
+  ]
+}

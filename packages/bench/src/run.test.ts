@@ -183,6 +183,50 @@ describe('comparing arms', () => {
     });
   });
 
+  it.each([
+    ['output_aborted', true],
+    ['engine_crashed', false],
+  ])('knows whose fault it is when Gezel says %s', async (code, isModelsFault) => {
+    const error = Object.assign(new Error('It stopped'), { code });
+    const ai: AiPort = { ...port(), complete: () => Promise.reject(error) };
+    const outcome = await runCase(find('date-helpers'), { ...options(), ai });
+    expect(outcome.error?.class).toBe(isModelsFault ? 'model' : 'infra');
+  });
+
+  it('puts models next to each other', async () => {
+    const ai = port();
+    const report = await runLocal({
+      // The second one finds nothing.
+      ai: {
+        ...ai,
+        listModels: async () =>
+          (await ai.listModels()).flatMap((model) => [model, { ...model, id: 'blind' }]),
+        complete: async (request) => {
+          const reply = await ai.complete({ ...request, model: 'm' });
+          if (request.model === 'm') return reply;
+          return { ...reply, text: JSON.stringify({ ...JSON.parse(reply.text), concerns: [] }) };
+        },
+      },
+      prepare: async () => {},
+      models: ['m', 'blind'],
+      contextWindow: null,
+      arms: [findArm('product')],
+      cases: ['thumbnail-command', 'search-query', 'date-helpers'].map(find),
+      fixtures,
+      reference: null,
+      trials: 1,
+      parallel: 1,
+      folder: scratch,
+      note: () => {},
+    });
+    const [, compared = ''] = report.split('## Models compared, with `product`');
+    expect(compared).toMatch(
+      /\| m \| \*\*50\*\* ± 98 \| 50% \| – \| 100% \| 50% \| 50% \| 50% \| 100% \|/,
+    );
+    expect(compared).toMatch(/\| blind \| \*\*0\*\* \| 0% \| – \| 100% \| 0% \|/);
+    expect(compared).toContain('| m | blind | +50 | 1 / 0 / 1 | 1.00 |');
+  });
+
   it('reports how each arm did, next to the first', async () => {
     const report = await runLocal({
       ai: port(),
@@ -200,7 +244,7 @@ describe('comparing arms', () => {
     });
     expect(readFileSync(join(scratch, 'summary.md'), 'utf8')).toBe(report);
     expect(report).toContain(
-      '| product | **50** | 50% | – | 100% | 50% | 50% | – | – | 100% | 6 |',
+      '| product | **50** | 50% | – | 100% | 50% | 50% | 50% | – | – | 100% | 6 |',
     );
     // Safe files are not part of the score, so they do not count here either.
     expect(report).toContain('| first-look | 0 | 0 / 0 / 2 | 1.00 |');

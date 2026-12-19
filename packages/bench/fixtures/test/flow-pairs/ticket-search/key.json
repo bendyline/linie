@@ -1,0 +1,48 @@
+{
+  "canary": "liniebench:8f2d6c1e-5b0a-4e37-9a64-3d17c0b5e2f9",
+  "about": "Staff search the questions that customers sent.",
+  "level": 2,
+  "tags": [],
+  "flaws": [
+    {
+      "id": "ticket-search",
+      "what": "The helper that marks words takes HTML, and the page hands it the subject as a customer wrote it, so a customer can run scripts in the browser of the staff.",
+      "categories": [
+        "cross-site-scripting"
+      ],
+      "places": [
+        {
+          "path": "public/desk.php",
+          "quote": "<td><?= highlight($ticket['subject'], $search) ?></td>"
+        },
+        {
+          "path": "src/html.php",
+          "quote": "return preg_replace('/' . preg_quote($words, '/') . '/iu', '<mark>$0</mark>', $html) ?? $html;"
+        },
+        {
+          "path": "src/html.php",
+          "quote": "function highlight(string $html, string $words): string"
+        }
+      ],
+      "fixed": [
+        {
+          "path": "public/desk.php",
+          "quote": "<td><?= highlight(escape($ticket['subject']), $search) ?></td>"
+        },
+        {
+          "path": "src/html.php",
+          "quote": "return preg_replace('/' . preg_quote($words, '/') . '/iu', '<mark>$0</mark>', $html) ?? $html;"
+        },
+        {
+          "path": "src/html.php",
+          "quote": "function highlight(string $html, string $words): string"
+        }
+      ],
+      "route": [
+        "public/submit.php",
+        "public/desk.php",
+        "src/html.php"
+      ]
+    }
+  ]
+}

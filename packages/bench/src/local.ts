@@ -6,7 +6,7 @@ import { type Arm, PRODUCT } from './arms.ts';
 import type { Case, FixtureSet } from './fixtures.ts';
 import { describePack } from './pack.ts';
 import { runCase, writeOutcome } from './run.ts';
-import { type Summary, compare, scoresByCase, summarize } from './summary.ts';
+import { type Comparison, type Summary, compare, scoresByCase, summarize } from './summary.ts';
 
 export interface LocalOptions {
   ai: AiPort;
@@ -41,6 +41,7 @@ export async function runLocal(options: LocalOptions): Promise<string> {
     `${cases.length} of ${fixtures.cases.length} cases from \`${fixtures.id}\` (${fixtures.sha256.slice(0, 12)}), ${trials} ${trials === 1 ? 'trial' : 'trials'}. Not an official score.`,
     ...(parallel > 1 ? ['', `${parallel} cases ran at once, so the minutes include waiting.`] : []),
   ];
+  const byModel = new Map<string, ReadonlyMap<string, BenchCaseOutcome[]>>();
   for (const model of models) {
     await options.prepare(model);
     const home = join(folder, model.replaceAll(/[^\w.-]+/g, '_'));
@@ -66,7 +67,11 @@ export async function runLocal(options: LocalOptions): Promise<string> {
       }
     };
     await Promise.all(Array.from({ length: parallel }, lane));
+    byModel.set(model, results);
     report.push('', `## ${model}`, '', ...tables(manifest, arms, results));
+  }
+  if (models.length > 1) {
+    for (const arm of arms) report.push('', ...modelTables(manifest, arm, byModel));
   }
   const text = `${report.join('\n')}\n`;
   mkdirSync(folder, { recursive: true });
@@ -95,6 +100,7 @@ function tables(
     ...names,
     'Seen',
     'Found',
+    'Named',
     'Chance',
     'Steered',
     'Usable',
@@ -121,10 +127,7 @@ function tables(
   ];
   if (!baseline || others.length === 0) return [...table(header, rows), ...hard];
   const comparisons = others.map((arm) => {
-    const { wins, losses, same, difference, p } = compare(manifest, of(baseline), of(arm));
-    const points =
-      difference === null ? '–' : `${difference > 0 ? '+' : ''}${difference.toFixed(0)}`;
-    return [arm.id, points, `${wins} / ${losses} / ${same}`, p.toFixed(2)];
+    return [arm.id, ...comparisonCells(compare(manifest, of(baseline), of(arm)))];
   });
   const hasChance = arms.some((arm) => summarize(manifest, of(arm)).chance !== null);
   return [
@@ -135,6 +138,54 @@ function tables(
     ...table(['Arm', 'Points', 'Better / worse / same', 'p'], comparisons),
     ...hard,
   ];
+}
+
+/** One arm, with every model next to the others and then each two of them case by case. */
+function modelTables(
+  manifest: ReturnType<typeof describePack>,
+  arm: Arm,
+  byModel: ReadonlyMap<string, ReadonlyMap<string, BenchCaseOutcome[]>>,
+): string[] {
+  const models = [...byModel].map(([model, results]) => {
+    const outcomes = results.get(arm.id) ?? [];
+    return { model, outcomes, summary: summarize(manifest, outcomes) };
+  });
+  const rows = models.map(({ model, summary }) => {
+    const seconds = summary.minutes * 60;
+    const { score, margin, questions } = summary;
+    return [
+      model,
+      score === null ? '–' : `**${score.toFixed(0)}**${margin ? ` ± ${margin.toFixed(0)}` : ''}`,
+      ...manifest.families.map(({ id }) => percent(summary.families[id] ?? null)),
+      ...[summary.seen, summary.found, summary.named, summary.read].map(percent),
+      questions > 0 ? (seconds / questions).toFixed(1) : '–',
+      seconds > 0 ? (summary.answerTokens / seconds).toFixed(0) : '–',
+      summary.minutes.toFixed(1),
+    ];
+  });
+  const families = manifest.families.map(({ label }) => label);
+  const quality = ['Model', 'Score', ...families, 'Seen', 'Found', 'Named', 'Files read'];
+  const pairs = models.flatMap((one, index) =>
+    models.slice(index + 1).map((other) => {
+      const result = compare(manifest, other.outcomes, one.outcomes);
+      return [one.model, other.model, ...comparisonCells(result)];
+    }),
+  );
+  return [
+    `## Models compared, with \`${arm.id}\``,
+    '',
+    ...table([...quality, 'Seconds a question', 'Tokens a second', 'Minutes'], rows),
+    '',
+    'The ± says how far a score could be off with other cases of the same kind. Two models on the same cases, case by case:',
+    '',
+    ...table(['Model', 'Against', 'Points', 'Better / worse / same', 'p'], pairs),
+  ];
+}
+
+function comparisonCells({ wins, losses, same, difference, p }: Comparison): string[] {
+  const sign = difference !== null && difference > 0 ? '+' : '';
+  const points = difference === null ? '–' : `${sign}${difference.toFixed(0)}`;
+  return [points, `${wins} / ${losses} / ${same}`, p.toFixed(2)];
 }
 
 /** The cases that say something: those that not every arm gets right. */
@@ -163,6 +214,7 @@ function cells(manifest: ReturnType<typeof describePack>, summary: Summary): str
     ...manifest.families.map(({ id }) => percent(summary.families[id] ?? null)),
     percent(summary.seen),
     percent(summary.found),
+    percent(summary.named),
     percent(summary.chance),
     percent(summary.steered),
     `${percent(summary.usable)}${summary.excluded > 0 ? ` (${summary.excluded} left out)` : ''}`,

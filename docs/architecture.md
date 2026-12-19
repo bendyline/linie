@@ -43,7 +43,9 @@ The sandboxed scanners wait for Gezel's sandbox. The rest exists.
 - The host runs inside the engine's process, so the CLI and the desktop app use models the same way, and the inference
   code stays out of Electron's main process.
 - The title bar shows what the models do and the memory they hold, with the app kit's engine pill. It asks every few
-  seconds, so asking starts neither the host nor an engine process that stopped.
+  seconds, so asking starts neither the host nor an engine process that stopped. While no model is in memory, it shows what
+  other programs use, which Gezel measures at most once a minute. Gezel also decides which memory counts: a graphics
+  card's own, or what processor and graphics share. Until someone chooses a model, nothing is asked or measured.
 - The Investigate tab uses the app kit's chat with a runner of Linie's: the engine runs each turn and its tools, keeps the
   conversation, and sends what happens as events. The page only sends words and shows them ([0011](decisions/0011-investigations.md)).
 - The list of models and the dialog that adds more are the app kit's, in its advanced mode. They draw a `ModelLibrary`,

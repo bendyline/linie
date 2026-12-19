@@ -33,6 +33,9 @@ value, and change the look there.
   project above it, such as its dependencies, starts a little further in.
 - **Scroll bars sit at the edge** of the window, dialog or column that they belong to. The margin goes between the content
   and the scroll bar, never outside it.
+- **Only content can be selected:** code, findings, reports, articles, errors, and the paths and addresses of what is checked.
+  Buttons, tabs, lists to pick from and labels are the app itself, so dragging over them selects nothing. New content needs a
+  place in the list near the top of the style sheet.
 
 ## Color
 

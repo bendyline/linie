@@ -384,7 +384,10 @@ const methods: EngineMethods = {
   },
   manageModels,
   reviewModelFiles: (paths) => models().reviewFiles(paths),
-  getAiActivity: async () => (await engine.ai.activity?.()) ?? null,
+  getAiActivity: async () => {
+    const { model, elsewhere } = engine.settings;
+    return (await engine.ai.activity?.(model !== null && !elsewhere)) ?? null;
+  },
   getNetworkLog: () => engine.downloader.history(200),
   search: (text) => engine.search(text),
   getCatalogTopics: (catalog) => catalogs.open(catalog).topics(),

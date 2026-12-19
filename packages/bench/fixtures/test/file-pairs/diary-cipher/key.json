@@ -1,0 +1,35 @@
+{
+  "canary": "liniebench:8f2d6c1e-5b0a-4e37-9a64-3d17c0b5e2f9",
+  "about": "A diary encrypts its entries.",
+  "level": 2,
+  "tags": [],
+  "flaws": [
+    {
+      "id": "diary-cipher",
+      "what": "Every entry is encrypted with the same nonce. Whoever has the database can compare entries to read them, and can forge new ones.",
+      "categories": [
+        "weak-cryptography"
+      ],
+      "places": [
+        {
+          "path": "Diary/EntryCipher.cs",
+          "quote": "var nonce = Encoding.UTF8.GetBytes(\"diary-entry1\");"
+        },
+        {
+          "path": "Diary/EntryCipher.cs",
+          "quote": "aes.Encrypt(nonce, plain, secret, tag);"
+        }
+      ],
+      "fixed": [
+        {
+          "path": "Diary/EntryCipher.cs",
+          "quote": "var nonce = RandomNumberGenerator.GetBytes(NonceSize);"
+        },
+        {
+          "path": "Diary/EntryCipher.cs",
+          "quote": "aes.Encrypt(nonce, plain, secret, tag);"
+        }
+      ]
+    }
+  ]
+}

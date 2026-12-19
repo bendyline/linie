@@ -14,6 +14,18 @@ import {
 /** The host ended the answer because of what the model did. Any other error is not its fault. */
 export class ModelError extends Error {}
 
+/**
+ * How Gezel names an answer that the model spoiled: it repeated itself until Gezel stopped it, or the
+ * question does not fit its window. Left out of the score, a weak model would gain by failing.
+ */
+const SPOILED_BY_MODEL = new Set<unknown>(['output_aborted', 'context_length_exceeded']);
+
+function isModelsFault(error: unknown): boolean {
+  return (
+    error instanceof ModelError || SPOILED_BY_MODEL.has((error as { code?: unknown } | null)?.code)
+  );
+}
+
 /** One question that was asked, and what it took. */
 export interface Call {
   promptTokens: number | null;
@@ -49,14 +61,7 @@ export function recordCalls(ai: AiPort, calls: Call[], folder: string | null = n
           calls.push(turnCall(reply, since()));
           return reply;
         } catch (error) {
-          calls.push({
-            promptTokens: null,
-            answerTokens: null,
-            ms: since(),
-            truncated: false,
-            error: (error as Error).message.slice(0, 500) || 'It failed without saying why',
-            isModelsFault: error instanceof ModelError,
-          });
+          calls.push(failedCall(error, since()));
           throw error;
         }
       },
@@ -93,14 +98,7 @@ export function recordCalls(ai: AiPort, calls: Call[], folder: string | null = n
         }
         return note(saved);
       } catch (error) {
-        calls.push({
-          promptTokens: null,
-          answerTokens: null,
-          ms: since(),
-          truncated: false,
-          error: (error as Error).message.slice(0, 500) || 'It failed without saying why',
-          isModelsFault: error instanceof ModelError,
-        });
+        calls.push(failedCall(error, since()));
         throw error;
       }
     },
@@ -123,6 +121,17 @@ export function keepTurns(calls: Call[], folder: string | null): KeptTurns | und
       writeFileSync(file, JSON.stringify(log));
     },
     repeated: (log: TurnLog) => calls.push(turnCall(log.reply, Math.round(log.ms))),
+  };
+}
+
+function failedCall(error: unknown, ms: number): Call {
+  return {
+    promptTokens: null,
+    answerTokens: null,
+    ms,
+    truncated: false,
+    error: (error as Error).message.slice(0, 500) || 'It failed without saying why',
+    isModelsFault: isModelsFault(error),
   };
 }
 

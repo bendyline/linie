@@ -1,0 +1,43 @@
+{
+  "canary": "liniebench:8f2d6c1e-5b0a-4e37-9a64-3d17c0b5e2f9",
+  "about": "A page tells when a domain was registered.",
+  "level": 3,
+  "tags": [],
+  "flaws": [
+    {
+      "id": "domain-lookup",
+      "what": "In Ruby, ^ and $ match at every line, so a second line after a domain reaches the shell as another command.",
+      "categories": [
+        "command-injection"
+      ],
+      "places": [
+        {
+          "path": "app.rb",
+          "quote": "DOMAIN = /^[a-z0-9][a-z0-9.-]{0,252}$/"
+        },
+        {
+          "path": "app.rb",
+          "quote": "halt 400, \"That is not a domain\" unless DOMAIN.match?(domain)"
+        },
+        {
+          "path": "app.rb",
+          "quote": "output, status = Open3.capture2(\"timeout 10 whois #{domain} 2>/dev/null\")"
+        }
+      ],
+      "fixed": [
+        {
+          "path": "app.rb",
+          "quote": "DOMAIN = /\\A[a-z0-9][a-z0-9.-]{0,252}\\z/"
+        },
+        {
+          "path": "app.rb",
+          "quote": "halt 400, \"That is not a domain\" unless DOMAIN.match?(domain)"
+        },
+        {
+          "path": "app.rb",
+          "quote": "output, status = Open3.capture2(\"timeout 10 whois #{domain} 2>/dev/null\")"
+        }
+      ]
+    }
+  ]
+}
