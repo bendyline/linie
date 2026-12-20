@@ -54,10 +54,17 @@ import type { KeptTurns } from './ai/research/turns.ts';
 import { DEFAULT_STRATEGY, type Strategy } from './ai/strategy.ts';
 import { decode } from './analyzers/analyze-content.ts';
 import { hideSecrets } from './analyzers/secrets.ts';
-import { assessCorpus } from './assessment.ts';
+import { ASSESSMENT_ANALYZERS, assessCorpus } from './assessment.ts';
 import { contentOf, contentRequest } from './content.ts';
 import { describeFile, listFiles } from './files.ts';
-import { collectFindings, compareFindings, packagesIn, stageOfTree } from './findings.ts';
+import {
+  BUILT_IN,
+  FILE_REVIEW,
+  collectFindings,
+  compareFindings,
+  packagesIn,
+  stageOfTree,
+} from './findings.ts';
 import {
   type PickedFile,
   advanceTurn,
@@ -69,12 +76,15 @@ import {
   readInvestigation,
   renameInvestigation,
   startInvestigation,
+  tellReviewBusy,
 } from './investigation.ts';
 import { Downloader } from './net/downloader.ts';
 import { artifactId } from './npm/collect.ts';
 import { readPackageLists } from './npm/dependencies.ts';
 import { LOCKFILE_NAMES, type LockedPackage, isPackageName, packageId } from './npm/lockfile.ts';
 import { fetchPackage } from './npm/registry.ts';
+import { RECHECK_ANALYZERS } from './recheck.ts';
+import { TURN } from './research.ts';
 import { type ReviewOptions, planReviews } from './review.ts';
 import { type ScanOptions, runScan } from './scan.ts';
 import { search } from './search.ts';
@@ -82,6 +92,13 @@ import { proofInstructions } from './site/ownership.ts';
 
 /** Files that a model reads in a scan of the core. Enough for the hotspots of most projects. */
 const CORE_FILES = 40;
+
+/**
+ * Where scans keep what they work out, and can work out again. What people did stays: what a
+ * conversation found, and their decisions about findings. So does what is known about downloaded
+ * npm packages.
+ */
+const SCAN_ANALYZERS = [BUILT_IN, FILE_REVIEW, ...ASSESSMENT_ANALYZERS, ...RECHECK_ANALYZERS, TURN];
 
 /** Answered at once by any model that runs, so it tests the engine and nothing else. */
 const CHECK_QUESTION: Omit<AiRequest, 'model' | 'signal'> = {
@@ -210,6 +227,11 @@ export class Engine {
   #chatsDone: PromiseWithResolvers<void> | null = null;
   /** Questions of reviews that wait for a conversation. */
   #waiting = 0;
+  /** Questions of reviews that a model answers now, by model. A conversation waits behind them. */
+  readonly #reviewQuestions = new Map<
+    string,
+    { count: number; answered: PromiseWithResolvers<void> }
+  >();
 
   constructor(options: EngineOptions = {}) {
     this.home = options.home ?? resolveLinieHome();
@@ -372,6 +394,16 @@ export class Engine {
   /** Keep which kind of scan the user chose for a corpus, to offer it first next time. */
   rememberScan(nameOrId: string, profile: ScanProfile): void {
     this.store.changeCorpusSettings(this.corpus(nameOrId).id, { scan: profile });
+  }
+
+  /**
+   * Forget what scans worked out about the files of a corpus, now and in its history, so that the
+   * next scan starts from nothing. Results belong to content, so other corpora with the same files
+   * lose them too. Refused while a scan of the corpus runs.
+   */
+  discardResults(nameOrId: string): void {
+    this.store.discardResults(this.corpus(nameOrId).id, SCAN_ANALYZERS);
+    this.#results.clear();
   }
 
   /** The corpus with what a project depends on, once Linie was asked to check that. */
@@ -689,6 +721,7 @@ export class Engine {
 
   async #ask(request: AiRequest, elsewhere: Elsewhere | null = null, isChat = false) {
     if (!isChat) await this.#yieldToChats(request.signal);
+    const answered = isChat ? null : this.#reviewAsks(request.model);
     const started = performance.now();
     this.usage.questions += 1;
     try {
@@ -699,12 +732,14 @@ export class Engine {
       this.usage.answerTokens += reply.tokens?.answer ?? 0;
       return reply;
     } finally {
+      answered?.();
       this.usage.seconds += (performance.now() - started) / 1000;
     }
   }
 
   async #turn(runTurn: NonNullable<AiPort['runTurn']>, request: TurnRequest, isChat = false) {
     if (!isChat) await this.#yieldToChats(request.signal);
+    const answered = isChat ? null : this.#reviewAsks(request.model);
     const started = performance.now();
     this.usage.questions += 1;
     this.usage.turns += 1;
@@ -714,8 +749,25 @@ export class Engine {
       this.usage.answerTokens += reply.tokens?.answer ?? 0;
       return reply;
     } finally {
+      answered?.();
       this.usage.seconds += (performance.now() - started) / 1000;
     }
+  }
+
+  /** Count a review's question while a model answers it. Call what this returns once it is answered. */
+  #reviewAsks(model: string): () => void {
+    const entry = this.#reviewQuestions.get(model) ?? {
+      count: 0,
+      answered: Promise.withResolvers<void>(),
+    };
+    this.#reviewQuestions.set(model, entry);
+    entry.count += 1;
+    return () => {
+      entry.count -= 1;
+      if (entry.count > 0) return;
+      this.#reviewQuestions.delete(model);
+      entry.answered.resolve();
+    };
   }
 
   /** The conversations about a project, the latest first. */
@@ -818,6 +870,12 @@ export class Engine {
       const runTurn = this.ai.runTurn?.bind(this.ai);
       if (!runTurn)
         throw new LinieError('This way of reaching models cannot run turns with tools.');
+      // Reviews ask nothing new now. What they asked already, the model answers first.
+      const tell = tellReviewBusy((event) => {
+        if (event.type === 'turn') chat.live = event.turn;
+        else if (chat.live) chat.live = advanceTurn(chat.live, event);
+        options.onEvent?.(event);
+      }, this.#reviewQuestions.get(model.id)?.answered.promise ?? null);
       return await askInInvestigation(this.store, corpus, snapshot, id, {
         question,
         attachments: options.attachments,
@@ -830,11 +888,7 @@ export class Engine {
           runTurn: (request) => this.#turn(runTurn, request, true),
         },
         findings: () => this.#result(corpus).findings,
-        onEvent: (event) => {
-          if (event.type === 'turn') chat.live = event.turn;
-          else if (chat.live) chat.live = advanceTurn(chat.live, event);
-          options.onEvent?.(event);
-        },
+        onEvent: tell,
       });
     } finally {
       this.#chats.delete(id);
@@ -942,13 +996,17 @@ export class Engine {
     return result;
   }
 
-  /** How every corpus stands, for an overview. */
+  /**
+   * How every corpus stands, for an overview. Work runs when its caller awaits it, so only that
+   * caller can fill in `progress`.
+   */
   summaries(): CorpusSummary[] {
     return this.store.listCorpora().map((corpus) => {
       const open: Record<Severity, number> = { info: 0, low: 0, medium: 0, high: 0, critical: 0 };
       const scan = this.store.latestScan(corpus.id);
+      const progress = null;
       if (!this.store.latestSnapshot(corpus.id)) {
-        return { corpus, files: null, checkedAt: null, scan, open, unchecked: 0 };
+        return { corpus, files: null, checkedAt: null, scan, open, unchecked: 0, progress };
       }
       const { snapshot, coverage, findings } = this.#result(corpus);
       for (const finding of findings) {
@@ -961,6 +1019,7 @@ export class Engine {
         scan,
         open,
         unchecked: coverage.pending + coverage.failed,
+        progress,
       };
     });
   }

@@ -4,13 +4,13 @@ Linie should leave Gezel a safer and more capable host for AI. Code that other a
 store stays here.
 
 Each item starts as a decision record in Gezel's `docs/decisions`, is then built and released in Gezel, and is then used
-by Linie. Only G-5, G-8, G-10, G-12, G-13 and G-16 to G-21 have been started.
+by Linie. Only G-1, G-5, G-8, G-10, G-12, G-13 and G-16 to G-21 have been started.
 
 | Id | Change | Why Linie needs it | Blocks |
 | --- | --- | --- | --- |
 | G-0 | Harden `security_scan`: run its scanners in a sandbox, without network, ignoring the project's own config | Nothing directly. It is an existing gap in Gezel, found while planning Linie. | — |
-| G-1 | Run any executable in the sandbox, as a small standalone package. Add filesystem limits on Linux, read limits on macOS, and CPU, memory and output limits. | Scanners and archive extractors | M5, M8 |
-| G-2 | Publish reusable pieces: archive guard and extraction, the guard against requests to private addresses, injection patterns, code pattern scan, large-file splitting, symbol extraction | Avoids copies in Linie | — |
+| G-1 | Run any executable in the sandbox, as a small standalone package. Add filesystem limits on Linux, read limits on macOS, and CPU, memory and output limits. Proposed in [0048](https://github.com/bendyline/gezel/blob/main/docs/decisions/0048-any-program-in-the-sandbox.md) in Gezel: a library that Linie calls in its own process, not a service. `runInSandbox` in `@bendyline/gezel-sandbox` is built for macOS and Linux in the Gezel checkout (`packages/sandbox`, with the `gezel-sandbox` helper), not released yet. Linux needs 6.2 or later, and the app must ship the helper and name it with `configureSandbox`. Windows refuses every run until its part is built. | Scanners and archive extractors | M5, M8 |
+| G-2 | Publish reusable pieces: archive guard and extraction, the guard against requests to private addresses, injection patterns, code pattern scan, large-file splitting, symbol extraction | Nothing. Linie has its own archive reader, address guard and checks, and keeps them: it owns its analyzers, as it will own its scanners. Gezel shares only the sandbox (G-1). | — |
 | G-3 | Run inference engines in the sandbox, with loopback networking only | Engines start unconfined today | — |
 | G-4 | A background lane for app requests, and a signal for when heavy work is welcome | Long scans must give way to the user's own work | — |
 | G-5 | Tool turns that end in schema-checked output and summarize long conversations | Simpler, longer investigations. Linie now uses turns ([0010](decisions/0010-research-turns-run-by-gezel.md)): a tool's `endTurn` ends one, and its tools record and check what the model finds, so a schema-checked ending is no longer needed. | — |

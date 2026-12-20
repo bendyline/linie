@@ -8,6 +8,7 @@ import type {
   LinieHost,
   Step,
 } from '@bendyline/linie';
+import { REVIEW_BUSY_PHASE } from '@bendyline/linie';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { AttachmentList } from './attachment-list.tsx';
@@ -139,6 +140,29 @@ describe('the runner', () => {
     );
     expect(await run.done).toEqual({ status: 'error', error: 'A model is answering already' });
     expect(listeners.size).toBe(0);
+  });
+
+  it('says while the turn waits for what a review asked first', async () => {
+    const { linie, emit } = fakeHost();
+    const events: ChatRunEvent[] = [];
+    const busy: boolean[] = [];
+    const run = createInvestigationRunner(linie, (now) => busy.push(now)).start(
+      { conversationId: ID, text: 'What happened?', attachments: [] },
+      (event) => events.push(event),
+    );
+    await Promise.resolve();
+    emit({ type: 'turn', turn: turn() });
+    emit({ type: 'progress', turnId: 'turn-1', phase: REVIEW_BUSY_PHASE, outputTokens: null });
+    emit({ type: 'progress', turnId: 'turn-1', phase: REVIEW_BUSY_PHASE, outputTokens: null });
+    expect(busy).toEqual([true]);
+    // In Gezel's words, the model is not free yet.
+    expect(events.at(-1)).toMatchObject({ progress: { phase: 'queued' } });
+    emit({ type: 'progress', turnId: 'turn-1', phase: 'prefill', outputTokens: null });
+    expect(busy).toEqual([true, false]);
+    emit({ type: 'progress', turnId: 'turn-1', phase: REVIEW_BUSY_PHASE, outputTokens: null });
+    emit({ type: 'turn', turn: turn({ status: 'done', answer: 'Done', finish: 'stop' }) });
+    await run.done;
+    expect(busy).toEqual([true, false, true, false]);
   });
 
   it('stops through the host, and leaves a turn running when the page goes', async () => {

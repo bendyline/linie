@@ -25,6 +25,8 @@ import { planReviews } from './review.ts';
 
 const STEP = 'ai-assessment-step';
 const RESULT = 'ai-assessment';
+/** Where an assessment keeps what it works out. */
+export const ASSESSMENT_ANALYZERS = [STEP, RESULT] as const;
 /** Enough to describe a large project, few enough to fit in one question. */
 const MAX_FILES = 400;
 const MAX_FOLDERS = 60;

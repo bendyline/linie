@@ -73,6 +73,7 @@ export function registerHostMethods(engine: EngineClient): void {
     removeCorpus: (corpusId) => engine.call('removeCorpus', corpusId),
     startScan: (corpusId, profile) => engine.call('startScan', corpusId, profile),
     rememberScan: (corpusId, profile) => engine.call('rememberScan', corpusId, profile),
+    discardResults: (corpusId) => engine.call('discardResults', corpusId),
     checkDependencies: (corpusId) => engine.call('checkDependencies', corpusId),
     assess: (corpusId) => engine.call('assess', corpusId),
     stopScan: (corpusId) => engine.call('stopScan', corpusId),

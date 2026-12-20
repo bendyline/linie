@@ -216,7 +216,7 @@ export function dependencyLines(
   checkedAs: string | null,
 ): string[] {
   const total = FILE_STAGES.reduce((sum, stage) => sum + stages[stage], 0);
-  const seen = stages.analyzed + stages.reviewed;
+  const seen = stages.reviewed + stages.unread + stages.analyzed;
   const serious = (packages ?? []).filter(
     ({ verdict }) => verdict === 'danger' || verdict === 'attention',
   ).length;

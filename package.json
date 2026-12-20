@@ -30,7 +30,9 @@
     "unlink:gezel": "node scripts/sibling-link.mjs unlink gezel",
     "link:squisq": "node scripts/sibling-link.mjs link squisq",
     "unlink:squisq": "node scripts/sibling-link.mjs unlink squisq",
-    "link:status": "node scripts/sibling-link.mjs status"
+    "link:status": "node scripts/sibling-link.mjs status",
+    "site:docs": "node scripts/site-docs.mjs",
+    "site:screenshots": "pnpm --filter linie-desktop exec playwright test --config playwright.screenshots.config.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "1.9.4",

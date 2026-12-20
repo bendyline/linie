@@ -51,7 +51,9 @@ export interface ScanProgress {
 export const FILE_STAGES = [
   /** The built-in checks and a model read it. */
   'reviewed',
-  /** Only the built-in checks read it. */
+  /** The built-in checks read it. It is worth a model's reading, which it has not had yet. */
+  'unread',
+  /** Only the built-in checks read it, and no model reads its kind. */
   'analyzed',
   'pending',
   /** Not text, so the text checks do not apply. */
@@ -63,18 +65,23 @@ export type FileStage = (typeof FILE_STAGES)[number];
 export type StageCounts = Record<FileStage, number>;
 
 export function noStages(): StageCounts {
-  return { reviewed: 0, analyzed: 0, pending: 0, binary: 0, 'too-large': 0, failed: 0 };
+  return { reviewed: 0, unread: 0, analyzed: 0, pending: 0, binary: 0, 'too-large': 0, failed: 0 };
 }
 
-/** The same numbers as `coverage` and `review`, with every file counted once. */
+/**
+ * The same numbers as `coverage` and `review`, with every file counted once. Before a model has
+ * answered for any file, nothing says which files it could read, so they all count as `analyzed`.
+ */
 export function stageCounts({
   coverage,
   review,
 }: Pick<ScanResult, 'coverage' | 'review'>): StageCounts {
   const reviewed = review?.reviewed ?? 0;
+  const unread = review ? review.eligible - reviewed : 0;
   return {
     reviewed,
-    analyzed: coverage.analyzed - reviewed,
+    unread,
+    analyzed: coverage.analyzed - reviewed - unread,
     pending: coverage.pending,
     binary: coverage.binary,
     'too-large': coverage.tooLarge,

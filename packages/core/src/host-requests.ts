@@ -30,6 +30,7 @@ export const HOST_REQUESTS = {
   removeCorpus: z.tuple([CorpusId]),
   startScan: z.tuple([CorpusId, ScanProfileSchema]),
   rememberScan: z.tuple([CorpusId, ScanProfileSchema]),
+  discardResults: z.tuple([CorpusId]),
   checkDependencies: z.tuple([CorpusId]),
   assess: z.tuple([CorpusId]),
   stopScan: z.tuple([CorpusId]),

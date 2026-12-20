@@ -37,6 +37,8 @@ interface RunningScan {
   ended: Promise<void>;
   /** Started by the schedule, so it must stop when its time is over. */
   unattended: boolean;
+  /** The latest, also when the window has not heard it yet. */
+  progress(): ScanProgress;
 }
 const watchers = new Map<string, FolderWatcher>();
 
@@ -84,6 +86,9 @@ function isBusy(corpusId: string): boolean {
   return project !== undefined && running.has(project.id);
 }
 
+/** Progress can come far more often than a window needs it. */
+const PROGRESS_EVERY_MS = 100;
+
 /** Work on a corpus in the background, one thing at a time. */
 function start(
   corpusId: string,
@@ -92,14 +97,26 @@ function start(
   work: (job: Job) => Promise<unknown>,
 ): void {
   if (isBusy(corpusId)) return;
-  // At once, because a model can take a while to get ready.
-  emit({ type: 'progress', corpusId, progress: { stage, done: 0, total: null } });
   const stop = new AbortController();
-  let lastProgress = 0;
-  const onProgress = (progress: ScanProgress) => {
-    if (Date.now() - lastProgress < 100) return;
-    lastProgress = Date.now();
+  let progress: ScanProgress = { stage, done: 0, total: null };
+  let sentAt = 0;
+  let later: NodeJS.Timeout | undefined;
+  let isOver = false;
+  const sendProgress = () => {
+    later = undefined;
+    sentAt = Date.now();
     emit({ type: 'progress', corpusId, progress });
+  };
+  // At once, because a model can take a while to get ready.
+  sendProgress();
+  // The latest always goes out, if a little later: a model may then say nothing for minutes.
+  const onProgress = (next: ScanProgress) => {
+    if (isOver) return;
+    progress = next;
+    if (later) return;
+    const wait = sentAt + PROGRESS_EVERY_MS - Date.now();
+    if (wait <= 0) sendProgress();
+    else later = setTimeout(sendProgress, wait);
   };
   const ended = work({ signal: stop.signal, onProgress })
     .then(
@@ -107,11 +124,14 @@ function start(
       (error: Error) => (stop.signal.aborted ? null : error.message),
     )
     .then((error) => {
+      // Nothing may follow the end, or the window would think the work goes on.
+      isOver = true;
+      clearTimeout(later);
       running.delete(corpusId);
       emit({ type: 'changed', corpusId, error });
       if (!error && !stop.signal.aborted) followDependencies(corpusId);
     });
-  running.set(corpusId, { stop, ended, unattended });
+  running.set(corpusId, { stop, ended, unattended, progress: () => progress });
 }
 
 const UNATTENDED_MINUTES = 30;
@@ -317,7 +337,12 @@ const investigationReport = (
 };
 
 const methods: EngineMethods = {
-  listCorpora: () => engine.summaries(),
+  // A window that reloads or opens again has missed the progress so far.
+  listCorpora: () =>
+    engine.summaries().map((summary) => ({
+      ...summary,
+      progress: running.get(summary.corpus.id)?.progress() ?? null,
+    })),
   addFolder: (path) => {
     const corpus = engine.corpusOrFolder(path);
     watchCorpora();
@@ -350,6 +375,11 @@ const methods: EngineMethods = {
   },
   rememberScan: (corpusId, profile) => {
     engine.rememberScan(corpusId, profile);
+    emit({ type: 'changed', corpusId, error: null });
+  },
+  discardResults: (corpusId) => {
+    assertIdle(corpusId);
+    engine.discardResults(corpusId);
     emit({ type: 'changed', corpusId, error: null });
   },
   checkDependencies: (corpusId) => {

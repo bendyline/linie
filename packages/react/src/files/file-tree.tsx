@@ -1,7 +1,15 @@
-import { type FileStatus, printable } from '@bendyline/linie';
+import { type FileReviewStatus, type FileStatus, printable } from '@bendyline/linie';
 import { type KeyboardEvent, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { amount } from '../text.ts';
-import { type Counts, type Row, type TreeNode, foldersAbove, visibleRows } from './tree-model.ts';
+import {
+  type Counts,
+  type Depth,
+  type Row,
+  type TreeNode,
+  foldersAbove,
+  isUnchecked,
+  visibleRows,
+} from './tree-model.ts';
 
 /** Only the rows on screen are drawn, so all must have this height. */
 const ROW_HEIGHT = 26;
@@ -147,6 +155,7 @@ export function FileTree({ root, showAll, selected, onSelect }: FileTreeProps) {
               <span aria-hidden="true">{node.file ? '' : isOpen(node.path) ? '▾' : '▸'}</span>
               <span className="linie-name">{printable(node.name)}</span>
               <Marks node={node} />
+              <Light node={node} />
             </div>
           );
         })}
@@ -161,11 +170,12 @@ const GROUPS: readonly [keyof Counts, string][] = [
   ['low', 'low'],
 ];
 
-/** How many findings a file or folder has, and whether it was checked at all. */
-function Marks({ node: { counts, unchecked, file } }: { node: TreeNode }) {
-  const note = file
-    ? STATUS_NOTES[file.status]
-    : unchecked > 0 && `${amount(unchecked, 'file')} not checked`;
+/**
+ * How many findings a file or folder has. The light says whether it was checked, except for a file
+ * that nothing can read, which has none and says why here.
+ */
+function Marks({ node: { counts, file } }: { node: TreeNode }) {
+  const note = file && !isUnchecked(file) && STATUS_NOTES[file.status];
   return (
     <>
       {GROUPS.filter(([group]) => counts[group] > 0).map(([group, name]) => (
@@ -179,9 +189,59 @@ function Marks({ node: { counts, unchecked, file } }: { node: TreeNode }) {
       ))}
       {note && (
         <span className="linie-count" title={note}>
-          {unchecked > 0 ? '?' : '–'}
+          –
         </span>
       )}
     </>
   );
+}
+
+/**
+ * How far Linie has looked, as a light that fills up: hollow, half when the built-in checks read
+ * it, and whole when a model read it too. A row without a light keeps its place, so that the
+ * lights stand in one column.
+ */
+function Light({ node }: { node: TreeNode }) {
+  const { depth } = node;
+  if (!depth) return <span className="linie-light" />;
+  const note = lightNote(node, depth);
+  return (
+    <span
+      className={`linie-light linie-light-${depth}`}
+      role="img"
+      aria-label={note}
+      title={note}
+    />
+  );
+}
+
+const NOT_READ_BECAUSE: Partial<Record<NonNullable<FileReviewStatus>, string>> = {
+  skipped: 'AI skipped it, as it is too long or minified',
+  failed: 'AI gave no usable answer, and tries again next time',
+};
+
+export function lightNote(
+  { file, unchecked, looked: { checked, read, unread } }: TreeNode,
+  depth: NonNullable<Depth>,
+): string {
+  if (file) {
+    if (depth === 'none') return STATUS_NOTES[file.status] ?? 'Not checked';
+    if (depth === 'read') return 'Checked and read by AI';
+    if (file.review === null) return 'Checked. AI does not read this kind of file';
+    const reason = NOT_READ_BECAUSE[file.review];
+    return reason ? `Checked. ${reason}` : 'Checked, not read by AI yet';
+  }
+  if (depth === 'none') {
+    return checked === 0
+      ? 'Not checked'
+      : `Partly checked. ${amount(unchecked, 'file')} not checked`;
+  }
+  if (depth === 'read' && checked === read) return 'All checked and read by AI';
+  if (depth === 'read') return `All checked. AI read all ${amount(read, 'file')} of kinds it reads`;
+  if (read + unread === 0) return 'All checked. AI does not read these kinds of files';
+  // A folder inside holds back a folder in which a model read everything that it could.
+  if (unread === 0) {
+    return `All checked. AI read all ${amount(read, 'file')} of kinds it reads, but some folders inside have none`;
+  }
+  return `All checked. AI read ${read.toLocaleString()} of ${amount(read + unread, 'file')}`;
 }

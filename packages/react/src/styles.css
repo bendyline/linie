@@ -29,12 +29,18 @@
   --linie-stone-rough: light-dark(#6694a4, #44778a);
   --linie-stone-aside: light-dark(#b3afa3, #50595d);
   --linie-gap: light-dark(#6f7b7f, #80919a);
+  /* The ground below the wall, the packages that a project stands on. Light tan, with the same steps. */
+  --linie-earth: light-dark(#a98557, #dcc59c);
+  --linie-earth-rough: light-dark(#ccb48c, #9c8664);
+  --linie-earth-gap: light-dark(#a08a6a, #8c7c62);
   --linie-failed: light-dark(#a8321f, #ff9c87);
   /* Linie is built from blocks, and blocks have square corners. */
   --linie-radius: 0;
   --linie-sidebar: 16rem;
   /* Around the page. The search field in the title bar starts where the page does. */
   --linie-margin: 1.25rem;
+  /* Under the title bar, which already sets the page apart. */
+  --linie-top: 0.75rem;
   --linie-font: "Hanken Grotesk", system-ui, sans-serif;
   /* The editor's own menus and buttons. */
   --squisq-ux-font: var(--linie-font);
@@ -329,7 +335,8 @@ pre {
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
-  padding: 1rem 0.75rem;
+  /* The text of the first button starts level with the page: the rest is its padding and border. */
+  padding: calc(var(--linie-top) - 0.3rem - 1px) 0.75rem 1rem;
   overflow-y: auto;
   border-right: 1px solid var(--linie-line);
   background: var(--linie-panel);
@@ -399,7 +406,7 @@ pre {
   display: flex;
   flex-direction: column;
   min-width: 0;
-  padding: var(--linie-margin);
+  padding: var(--linie-top) var(--linie-margin) var(--linie-margin);
   overflow-y: auto;
 }
 
@@ -466,16 +473,16 @@ pre {
   --gk-surface-selected: var(--linie-chosen);
   flex: 1;
   min-height: 0;
-  margin: calc(-1 * var(--linie-margin));
+  margin: calc(-1 * var(--linie-top)) calc(-1 * var(--linie-margin)) calc(-1 * var(--linie-margin));
 }
 
 /* Its first column starts where other pages do. Each column scrolls at its own edge. */
 .linie-catalog .gk-viewer-topics {
-  padding: var(--linie-margin) 0.75rem var(--linie-margin) var(--linie-margin);
+  padding: var(--linie-top) 0.75rem var(--linie-margin) var(--linie-margin);
 }
 
 .linie-catalog .gk-viewer-documents {
-  padding: var(--linie-margin) 0 0 0.5rem;
+  padding: var(--linie-top) 0 0 0.5rem;
 }
 
 .linie-catalog .gk-viewer-scroll {
@@ -483,7 +490,7 @@ pre {
 }
 
 .linie-catalog .gk-viewer-article {
-  padding-block: var(--linie-margin);
+  padding-block: var(--linie-top) var(--linie-margin);
 }
 
 /* Long addresses and names of functions break rather than make the page scroll sideways. */
@@ -672,6 +679,22 @@ pre {
   min-width: 0;
 }
 
+/* The buttons, and below them in words what goes on now. */
+.linie-doing {
+  display: grid;
+  justify-items: end;
+}
+
+.linie-now {
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
+
+.linie-now > span {
+  display: block;
+  margin-top: 0.4rem;
+}
+
 /* One bar for all that can be done here. The lines between its parts are gaps, so they also fit when it wraps. */
 .linie-actions {
   position: relative;
@@ -753,6 +776,15 @@ pre {
 
 .linie-actions .linie-menu button:is(:hover, :focus-visible) {
   background: var(--linie-chosen);
+}
+
+/* Sets apart what is not a way to scan, such as starting over. */
+.linie-menu hr {
+  height: 0.4rem;
+  margin: 0;
+  border: solid var(--linie-line);
+  border-width: 1px 0;
+  background: var(--linie-panel);
 }
 
 .linie-menu small {
@@ -856,8 +888,20 @@ pre {
   transition: background-color 0.4s;
 }
 
-.linie-wall > span + span > :is(:first-child, :last-child) {
+.linie-wall .linie-wall-half {
   flex: 1 1 0;
+}
+
+/*
+ * With fewer files than blocks, a block keeps the size that it has in a whole wall, with its 24
+ * blocks and 23 joints a course, and the wall ends early.
+ */
+.linie-wall-short > span > span {
+  flex: 0 0 calc((100% - 23 * 3px) / 24);
+}
+
+.linie-wall-short .linie-wall-half {
+  flex: 0 0 calc((100% - 23 * 3px) / 48 - 1.5px);
 }
 
 /*
@@ -868,6 +912,7 @@ pre {
   box-shadow: inset 0 0 0 1px var(--linie-gap);
 }
 
+.linie-wall-unread,
 .linie-wall-analyzed {
   background: var(--linie-stone-rough)
     repeating-linear-gradient(
@@ -875,6 +920,11 @@ pre {
       transparent 0 3px,
       color-mix(in srgb, var(--linie-page) 38%, transparent) 3px 4px
     );
+}
+
+/* Once a model reads files, the ones that no model reads go no further, so they lose the blue. */
+.linie-wall-by-model .linie-wall-analyzed {
+  background-color: var(--linie-stone-aside);
 }
 
 .linie-wall-reviewed {
@@ -953,16 +1003,37 @@ pre {
   height: 4px;
 }
 
-/* What a project stands on: one course of long stones, a little apart from its wall. */
+/*
+ * What a project stands on: the ground, a little apart from its wall. Its blocks are small square
+ * clods of earth, with the same looks as the stones above in tan instead of blue.
+ */
+.linie-ground {
+  --linie-stone: var(--linie-earth);
+  --linie-stone-rough: var(--linie-earth-rough);
+  --linie-gap: var(--linie-earth-gap);
+}
+
+/* Its labels say it in words alone. */
+.linie-ground .linie-wall-labels li > span {
+  display: none;
+}
+
 .linie-wall-foundation {
   margin-top: 0.5rem;
 }
 
 .linie-wall-foundation > span {
-  height: 18px;
+  align-items: start;
+  height: auto;
+}
+
+.linie-wall-foundation > span > span {
+  flex: 1 1 0;
+  aspect-ratio: 1;
 }
 
 /* Too low for a texture. */
+.linie-wall-small .linie-wall-unread,
 .linie-wall-small .linie-wall-analyzed {
   background: var(--linie-stone-rough);
 }
@@ -1114,6 +1185,32 @@ ul.linie-pane,
   font-size: 0.75rem;
   line-height: 1.3rem;
   text-align: center;
+}
+
+/*
+ * A status light, one of the few round things. It fills up with the stones of the wall: hollow,
+ * then half full of rough stone for the built-in checks, then full of smooth stone once a model
+ * read it too.
+ */
+.linie-light {
+  width: 0.625rem;
+  height: 0.625rem;
+  flex: none;
+  margin-left: 0.1rem;
+  border-radius: 50%;
+}
+
+.linie-light-none {
+  box-shadow: inset 0 0 0 1px var(--linie-gap);
+}
+
+.linie-light-checked {
+  background: linear-gradient(to right, var(--linie-stone-rough) 50%, transparent 50%);
+  box-shadow: inset 0 0 0 1px var(--linie-stone-rough);
+}
+
+.linie-light-read {
+  background: var(--linie-stone);
 }
 
 .linie-file-name {

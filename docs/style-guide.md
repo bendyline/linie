@@ -18,7 +18,8 @@ value, and change the look there.
   the mouse lights up. Buttons that stand apart are for separate things.
 - **A button that can do one thing in several ways is split.** The main part says what it does and does it. The narrow part
   beside it opens a list of the ways, each with what it means, what it costs and what it sends. Choosing one does it at once,
-  and the button keeps the choice. The chosen one has a thicker piece of line, as a tab has.
+  and the button keeps the choice. The chosen one has a thicker piece of line, as a tab has. Something that is not a way,
+  such as starting over, comes last, below a band. It asks first, and the button does not keep it.
 - **Parts from elsewhere follow the same rule.** Set the tokens of Gezel's app kit and squisq. Where a part has no token for
   its corners, as with the search box in the file viewer, override it.
 - **Few things are round:** what the system draws, such as radio buttons and scroll bars, a status light, a spinner, and the
@@ -45,6 +46,7 @@ value for both with `light-dark()`.
 | Color | Means |
 | --- | --- |
 | Blue | Linie itself: the title bar, the main button, what is chosen or has the focus, finished work |
+| Tan | The ground below the wall: the packages that a project depends on |
 | Red | A serious finding, or something that failed |
 | Amber | A medium finding |
 | Gray | Everything else, including low findings |
@@ -61,12 +63,15 @@ such as a date or a path under a name, is smaller and gray.
 ## Progress
 
 Work on files is a brick wall that Linie builds while it checks, at the top of the Findings tab and as wide as the page. A
-line of text below it says what goes on. The closer Linie has looked at a file, the more solid its block:
+line of text below it sums up the last check. What goes on now is said in words below the buttons at the top of the page, a
+line for the project and one for what it depends on, so it shows on every tab. The closer Linie has looked at a file, the more
+solid its block:
 
 | Block | Files |
 | --- | --- |
 | Hollow | Not checked yet |
-| Rough and pale blue | Read by the built-in checks only |
+| Rough and pale blue | Read by the built-in checks only. Once a model reads files, only those it has yet to read |
+| Rough and gray | Read by the built-in checks, and of a kind that no model reads. Only once a model reads files |
 | Smooth and strong blue, with an edge that catches the light | Also read by a model |
 | Gray | Not text, so only recorded |
 | Gray stripes | Too large to check |
@@ -80,10 +85,14 @@ line of text below it says what goes on. The closer Linie has looked at a file, 
   many files.
 - **Labels stand below their blocks**, with the number of files. A label without enough room moves aside, so each one
   starts with a sample of its block.
-- **A project stands on what it depends on.** Below its wall lies a foundation of twelve long stones, with the same looks and
-  labels. It counts packages, because the number of their files is not known before they are downloaded. A package is only as
-  far as its file that is furthest behind.
+- **A project stands on what it depends on.** Below its wall lies the ground: one course of small square clods, two below
+  each block, with the same looks and labels in light tan instead of blue. It counts packages, because the number of their files is not known before they are downloaded. A package is only as
+  far as its file that is furthest behind. The Dependencies tab shows the ground alone, above its list.
 - **A list has a small wall** for the current step alone. A model may have to read only a few files out of thousands.
+- **The file tree has a status light** beside each name, in one column. It fills with the same stones: hollow, half full of
+  rough stone after the built-in checks, and full of smooth stone once a model read it too. A folder is only as far as its file
+  furthest behind, and never fuller than a folder inside it. Files of a kind that no model reads do not hold back the folder
+  they are in, unless it holds nothing else. Files that nothing can read have no light, and keep its place empty.
 
 A download has a plain bar.
 

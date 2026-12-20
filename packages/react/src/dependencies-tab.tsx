@@ -14,7 +14,7 @@ export interface DependenciesTabProps {
 export function DependenciesTab({ dependencies, isBusy, onCheck, onOpen }: DependenciesTabProps) {
   const { corpusId, checkedAt, packages, stages, unread } = dependencies;
   const total = FILE_STAGES.reduce((sum, stage) => sum + stages[stage], 0);
-  const known = stages.analyzed + stages.reviewed;
+  const known = stages.reviewed + stages.unread + stages.analyzed;
   return (
     <section className="linie-dependencies" aria-label="Dependencies">
       {total > 0 && !packages && (

@@ -9,7 +9,8 @@ import { placeOf } from './analyzers/file-kind.ts';
 import { contentOf, contentRequest } from './content.ts';
 import { ASSESSMENT, builtInKey, newestReview, placeIn } from './findings.ts';
 
-const TURN = 'ai-turn';
+/** Where the turns of research for an assessment are kept. */
+export const TURN = 'ai-turn';
 /** Turns are found by what they asked, so this changes only if the way they are kept does. */
 const TURN_VERSION = '1';
 

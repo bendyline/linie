@@ -94,7 +94,7 @@ describe('what a project depends on', () => {
     expect(scan).toMatchObject({ corpusId: id, profile: 'light', state: 'done' });
 
     const found = dependencies(id);
-    expect(found?.stages).toEqual(stages({ analyzed: 2 }));
+    expect(found?.stages).toEqual(stages({ unread: 2 }));
     expect(found?.packages?.map(({ name, verdict }) => [name, verdict])).toEqual([
       ['thief', 'attention'],
       ['plain', 'ok'],
@@ -118,7 +118,7 @@ describe('what a project depends on', () => {
     expect(seen).toEqual([...own, ...others]);
     expect(own.every(({ packages }) => packages === undefined)).toBe(true);
     expect(others[0]).toMatchObject({ stage: 'downloading', total: 2 });
-    expect(others.at(-1)?.packages).toEqual(stages({ analyzed: 1, failed: 1 }));
+    expect(others.at(-1)?.packages).toEqual(stages({ unread: 1, failed: 1 }));
     expect(dependencies(id)?.stages).toEqual(others.at(-1)?.packages);
   });
 
@@ -149,7 +149,7 @@ describe('what a project depends on', () => {
       ['site/package-lock.json', 'It gives another hash than an ear'],
       ['tools/uv.lock', 'Linie cannot check Python package'],
     ]);
-    expect(dependencies(id)?.stages).toEqual(stages({ analyzed: 1 }));
+    expect(dependencies(id)?.stages).toEqual(stages({ unread: 1 }));
   });
 
   it('is said to be unknown when there is no lockfile', async () => {
@@ -197,7 +197,7 @@ describe('what a project depends on', () => {
     project('app', 'plain@1.0.0', '@scope/tool@3.0.0');
     await engine.scan(id);
     expect(engine.haveDependenciesChanged(id)).toBe(true);
-    expect(dependencies(id)?.stages).toEqual(stages({ analyzed: 1, pending: 1 }));
+    expect(dependencies(id)?.stages).toEqual(stages({ unread: 1, pending: 1 }));
     expect(dependencies(id)?.packages).toHaveLength(1);
 
     // A failed attempt counts, or a computer without a network would try for ever.
@@ -217,7 +217,7 @@ describe('what Linie learns about a package', () => {
     await engine.scan(second);
     expect(dependencies(second)).toMatchObject({
       corpusId: null,
-      stages: stages({ analyzed: 1, pending: 1 }),
+      stages: stages({ unread: 1, pending: 1 }),
     });
     await engine.scan(second, { dependencies: true });
     expect(downloads()).toHaveLength(2);

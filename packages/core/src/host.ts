@@ -38,6 +38,7 @@ export const HOST_CHANNELS = {
   removeCorpus: 'corpus:remove',
   startScan: 'scan:start',
   rememberScan: 'scan:remember',
+  discardResults: 'scan:discard',
   checkDependencies: 'scan:dependencies',
   assess: 'scan:assess',
   stopScan: 'scan:stop',
@@ -90,6 +91,11 @@ export interface CorpusSummary {
   open: Record<Severity, number>;
   /** Files without a result, which must not be taken for clean ones. */
   unchecked: number;
+  /**
+   * How far the work on it is that runs now, or null when none does. Only the process that runs
+   * it knows, so a window that opened during a scan still learns about it.
+   */
+  progress: ScanProgress | null;
 }
 
 export type Decision = Pick<Triage, 'state' | 'note'>;
@@ -165,7 +171,7 @@ export interface AiActivity {
 
 export type HostEvent =
   | { type: 'progress'; corpusId: string; progress: ScanProgress }
-  /** A scan ended, or something about the corpus changed. Load it again. */
+  /** A scan ended, or something about the corpus changed. Load it again: that says if work goes on. */
   | { type: 'changed'; corpusId: string; error: string | null }
   /** What Gezel's app kit calls a change of the library. The UI parses it with the kit. */
   | { type: 'models'; change: unknown }
@@ -196,6 +202,12 @@ export interface LinieHost {
   startScan(corpusId: string, profile: ScanProfile): Promise<void>;
   /** Keep which kind of scan the user chose for this corpus. It starts nothing. */
   rememberScan(corpusId: string, profile: ScanProfile): Promise<void>;
+  /**
+   * Forget what earlier scans worked out about the files of this corpus, so that the next scan
+   * starts from nothing. Decisions about findings and what conversations found stay. Results belong
+   * to content, so other corpora with the same files lose them too. Refused while it is busy.
+   */
+  discardResults(corpusId: string): Promise<void>;
   /**
    * Also run the fixed checks on every package that a project depends on. From then on, Linie
    * keeps up with them. Their names go to npm and OSV.

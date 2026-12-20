@@ -51,6 +51,8 @@ The sandboxed scanners wait for Gezel's sandbox. The rest exists.
 - The list of models and the dialog that adds more are the app kit's, in its advanced mode. They draw a `ModelLibrary`,
   which the engine makes from the private host's models. One IPC channel, `model:manage`, carries it: main checks each
   request, and the page parses each answer with the kit.
+- The dialog says who made each model and links to its license on Hugging Face. Main opens a link in the browser only
+  when it leads to `https://huggingface.co/`. The window itself still loads nothing from the network.
 - The library owns its downloads, so they go on without the window. The first model that is added becomes the chosen one,
   unless it is not on this computer.
 - `AiModel.elsewhere` says who gets what such a model reads. The main process asks the user before one is chosen, and only its

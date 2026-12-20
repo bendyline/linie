@@ -390,7 +390,8 @@ test('shows in the title bar what AI holds in memory', async () => {
       totalBytes: 24 * gigabyte,
     },
   });
-  // While nothing happens, the pill looks only every five seconds.
+  // While nothing happens, the pill looks only every five seconds. It names what
+  // everything else holds too, so the share of AI reads in context.
   const name = 'AI: working, using about 8.0 GB of 24 GB, and everything else 9.0 GB';
   await expect(pill).toHaveAccessibleName(name, { timeout: 15_000 });
   await pill.click();
@@ -623,6 +624,27 @@ test('shows every file with what is known about it', async () => {
   if (process.env.LINIE_SCREENSHOTS) {
     await page.screenshot({ path: join(process.env.LINIE_SCREENSHOTS, 'findings-view.png') });
   }
+
+  // Starting over forgets what was found until a scan works it out again. Linie asks first.
+  const asked = page.evaluate(
+    () =>
+      new Promise<string>((resolve) => {
+        const ask = globalThis.confirm;
+        globalThis.confirm = (question) => {
+          globalThis.confirm = ask;
+          resolve(String(question));
+          return true;
+        };
+      }),
+  );
+  await page.getByRole('button', { name: 'Choose a scan' }).click();
+  await page.getByRole('menuitem', { name: /^Discard previous scan results/ }).click();
+  expect(await asked).toContain('Other projects with the same files lose those results too.');
+  await expect(stages.getByRole('listitem')).toHaveText(['5 not checked yet']);
+  await expect(page.getByText('No findings here.')).toBeVisible();
+  // It is not a way to scan, so the button keeps the last one.
+  await page.getByRole('button', { name: 'Scan: Checks only' }).click();
+  await expect(stages.getByRole('listitem')).toHaveText(['4 checked', '1 not text, only recorded']);
   page.off('console', listen);
   page.off('pageerror', fail);
   expect(complaints).toEqual([]);

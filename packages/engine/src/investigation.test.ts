@@ -4,7 +4,9 @@ import { dirname, join } from 'node:path';
 import {
   INVESTIGATION_LIMITS,
   type InvestigationEvent,
+  type InvestigationTurn,
   InvestigationTurnSchema,
+  REVIEW_BUSY_PHASE,
 } from '@bendyline/linie';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
@@ -18,6 +20,7 @@ import type {
 import { CHAT_SYSTEM } from './ai/research/chat.ts';
 import { INVESTIGATION } from './findings.ts';
 import { Engine } from './index.ts';
+import { tellReviewBusy } from './investigation.ts';
 import { makeTar } from './npm/fake-registry.ts';
 import { exportInvestigationReport } from './report/index.ts';
 
@@ -62,12 +65,15 @@ class FakeAi implements AiPort {
   readonly asked: string[] = [];
   scripts: Script[] = [];
   verdict = 'real';
+  /** Questions wait for this before they are answered. */
+  hold: Promise<void> | null = null;
 
   listModels = async () => [MODEL];
   prepareModel = async () => {};
   close = async () => {};
   complete = async ({ prompt }: AiRequest) => {
     this.asked.push(prompt);
+    if (this.hold) await this.hold;
     if (prompt.includes('Task: check a claim')) {
       const answer = {
         entryQuote: ROUTE,
@@ -462,6 +468,38 @@ describe('a conversation', () => {
     expect(() => engine.startInvestigation('shop', { path: '/etc/passwd' })).toThrow('has no file');
     expect(() => engine.startInvestigation('shop', { finding: 'nope' })).toThrow('has no finding');
   });
+
+  it('tells the model about the finding it is about, and shows the code around it', async () => {
+    write('shop/src/admin.js', 'const isAdmin = false; /* \u202e } if (isAdmin) { \u2066 */\n');
+    await engine.scan('shop');
+    const finding = engine
+      .result('shop')
+      .findings.find(({ rule }) => rule === 'unicode/bidi-control');
+    expect(finding).toBeDefined();
+    const { id } = engine.startInvestigation('shop', { finding: finding?.fingerprint as string });
+    ai.scripts = [async () => 'It hides code.'];
+    await ask(id, 'Is this real?');
+    const context = ai.turns[0]?.context ?? '';
+    expect(context).toContain(
+      'The person started this conversation about this finding. One of Linie’s fixed checks reported it.',
+    );
+    expect(context).toContain('Where: src/admin.js:1');
+    expect(context).toContain('Rule: unicode/bidi-control');
+    expect(context).toContain('\\u{202e} } if (isAdmin) { \\u{2066}');
+    expect(context).toContain('The finding points at line 1.');
+    expect(context).toContain('1: const isAdmin = false;');
+    expect(context).toContain('This is what Linie knows about its file.');
+  });
+
+  it('tells the model about the file it is about, with its first lines', async () => {
+    const { id } = engine.startInvestigation('shop', { path: 'src/routes.js' });
+    ai.scripts = [async () => 'It routes.'];
+    await ask(id, 'What does it do?');
+    const context = ai.turns[0]?.context ?? '';
+    expect(context).toContain('The person started this conversation about this file.');
+    expect(context).toContain('Path: src/routes.js');
+    expect(context).toContain(`2: ${ROUTE}`);
+  });
 });
 
 describe('attachments in the store', () => {
@@ -481,6 +519,111 @@ describe('attachments in the store', () => {
     engine.store.removeCorpus(engine.corpus('shop').id);
     expect(engine.store.getContent(hash)).toBeNull();
     expect(() => engine.investigation(two.id)).toThrow('no such investigation');
+  });
+});
+
+describe('a question behind a review', () => {
+  const turn = (status: InvestigationTurn['status']) =>
+    ({ id: 'turn-1', status }) as InvestigationTurn;
+  const progress = (phase: string): InvestigationEvent => ({
+    type: 'progress',
+    turnId: 'turn-1',
+    phase,
+    outputTokens: null,
+  });
+  const text: InvestigationEvent = { type: 'text', turnId: 'turn-1', text: 'Hi' };
+
+  it('is told nothing more when no review asked anything', () => {
+    const events: InvestigationEvent[] = [];
+    const tell = tellReviewBusy((event) => events.push(event), null);
+    tell({ type: 'turn', turn: turn('answering') });
+    tell(progress('queued'));
+    expect(events).toEqual([{ type: 'turn', turn: turn('answering') }, progress('queued')]);
+  });
+
+  it('is told that it waits, until the model starts on it', () => {
+    const events: InvestigationEvent[] = [];
+    const tell = tellReviewBusy((event) => events.push(event), new Promise(() => undefined));
+    tell({ type: 'turn', turn: turn('answering') });
+    tell(progress('queued'));
+    tell(progress('prefill'));
+    tell(progress('queued'));
+    tell(text);
+    expect(events.slice(1)).toEqual([
+      progress(REVIEW_BUSY_PHASE),
+      progress(REVIEW_BUSY_PHASE),
+      progress('prefill'),
+      progress('queued'),
+      text,
+    ]);
+  });
+
+  it('is told when the review is answered, unless its turn is over', async () => {
+    const events: InvestigationEvent[] = [];
+    let answered = () => {};
+    const tell = tellReviewBusy(
+      (event) => events.push(event),
+      new Promise<void>((resolve) => {
+        answered = resolve;
+      }),
+    );
+    tell({ type: 'turn', turn: turn('answering') });
+    answered();
+    await vi.waitFor(() => expect(events.at(-1)).toEqual(progress('starting')));
+    tell(progress('queued'));
+    expect(events.at(-1)).toEqual(progress('queued'));
+
+    const late: InvestigationEvent[] = [];
+    let lateAnswer = () => {};
+    const tellLate = tellReviewBusy(
+      (event) => late.push(event),
+      new Promise<void>((resolve) => {
+        lateAnswer = resolve;
+      }),
+    );
+    tellLate({ type: 'turn', turn: turn('answering') });
+    tellLate({ type: 'turn', turn: turn('done') });
+    lateAnswer();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(late.map((event) => (event.type === 'progress' ? event.phase : event.type))).toEqual([
+      'turn',
+      REVIEW_BUSY_PHASE,
+      'turn',
+    ]);
+  });
+
+  it('waits for what the review asked of the same model, as the engine tells it', async () => {
+    let release = () => {};
+    ai.hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const assessing = engine.assess('shop', { model: MODEL.id }).catch(() => null);
+    await vi.waitFor(() => expect(ai.asked).toHaveLength(1));
+
+    const { id } = engine.startInvestigation('shop');
+    let answer = () => {};
+    ai.scripts = [
+      async () => {
+        await new Promise<void>((resolve) => {
+          answer = resolve;
+        });
+        return 'Done.';
+      },
+    ];
+    const events: InvestigationEvent[] = [];
+    const answering = ask(id, 'Anything?', events);
+    const phases = () =>
+      events.flatMap((event) => (event.type === 'progress' ? [event.phase] : []));
+    await vi.waitFor(() => expect(ai.turns).toHaveLength(1));
+    expect(phases()).toEqual([REVIEW_BUSY_PHASE]);
+
+    ai.hold = null;
+    release();
+    await vi.waitFor(() => expect(phases()).toEqual([REVIEW_BUSY_PHASE, 'starting']));
+    answer();
+    await answering;
+    await assessing;
   });
 });
 

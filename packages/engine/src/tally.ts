@@ -12,7 +12,7 @@ import { isReviewable } from './ai/priority.ts';
 import type { FileAnalysis } from './analyzers/analyze-content.ts';
 import { type FileKind, fileKind } from './analyzers/file-kind.ts';
 import { builtInKey, newestReview } from './findings.ts';
-import { type PackageFiles, noFiles, packageOf, stageOfPackage } from './npm/stage.ts';
+import { packageOf, stageOfPackage } from './npm/stage.ts';
 
 /** Files with the same content, which get their results together. */
 interface Group {
@@ -25,7 +25,7 @@ interface Group {
 }
 
 interface Package {
-  files: PackageFiles;
+  files: StageCounts;
   stage: FileStage;
 }
 
@@ -59,7 +59,7 @@ export class Tally {
       group.files += 1;
       if (!holdsPackages(source)) continue;
       const id = packageOf(file.path);
-      const item = packages.get(id) ?? { files: noFiles(), stage: 'pending' };
+      const item = packages.get(id) ?? { files: noStages(), stage: 'pending' };
       packages.set(id, item);
       group.packages.set(item, (group.packages.get(item) ?? 0) + 1);
     }
@@ -116,13 +116,11 @@ export class Tally {
   #add(group: Group, sign: 1 | -1): void {
     const stage = stageOf(group);
     this.#counts[stage] += sign * group.files;
-    for (const [{ files }, amount] of group.packages) {
-      files[stage] += sign * amount;
-      if (stage === 'analyzed' && isReviewable(group.kind)) files.unread += sign * amount;
-    }
+    for (const [{ files }, amount] of group.packages) files[stage] += sign * amount;
   }
 }
 
-function stageOf({ checks, isReviewed }: Group): FileStage {
-  return checks === 'analyzed' && isReviewed ? 'reviewed' : checks;
+function stageOf({ kind, checks, isReviewed }: Group): FileStage {
+  if (checks !== 'analyzed' || !isReviewable(kind)) return checks;
+  return isReviewed ? 'reviewed' : 'unread';
 }

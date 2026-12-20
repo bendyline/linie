@@ -10,6 +10,7 @@ import {
 } from '@bendyline/linie';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AddDialog } from './add-dialog.tsx';
+import { busyAfter } from './busy.ts';
 import { CatalogPage } from './catalog-page.tsx';
 import { CorpusView } from './corpus-view.tsx';
 import { ErrorMessage } from './error-message.tsx';
@@ -60,8 +61,19 @@ export function LinieApp({ host, appInfo }: LinieAppProps) {
       setError((problem as Error).message);
     }
   }, []);
+  /** Counts questions to the host and events, so that an answer is known to be older than an event. */
+  const ticks = useRef(0);
+  /** When the window last heard of each corpus. */
+  const heard = useRef(new Map<string, number>());
   const reload = useCallback(
-    () => attempt(async () => setCorpora(await host.listCorpora())),
+    () =>
+      attempt(async () => {
+        const asked = ++ticks.current;
+        const loaded = await host.listCorpora();
+        setCorpora(loaded);
+        // The window may have missed the start of work that runs, such as when it reloaded.
+        setProgress((current) => busyAfter(current, loaded, asked, heard.current));
+      }),
     [attempt, host],
   );
 
@@ -69,12 +81,7 @@ export function LinieApp({ host, appInfo }: LinieAppProps) {
     void reload();
     return host.onEvent((event) => {
       if (!('corpusId' in event)) return;
-      setProgress((current) => {
-        const next = new Map(current);
-        if (event.type === 'progress') next.set(event.corpusId, event.progress);
-        else next.delete(event.corpusId);
-        return next;
-      });
+      heard.current.set(event.corpusId, ++ticks.current);
       setFailures((current) => {
         const next = new Map(current);
         next.delete(event.corpusId);
@@ -82,6 +89,7 @@ export function LinieApp({ host, appInfo }: LinieAppProps) {
         return next;
       });
       if (event.type === 'progress') {
+        setProgress((current) => new Map(current).set(event.corpusId, event.progress));
         const { stage, part } = event.progress;
         const step = `${part} ${stage}`;
         const before = steps.current.get(event.corpusId);
@@ -89,6 +97,8 @@ export function LinieApp({ host, appInfo }: LinieAppProps) {
         // A model can take days, so do not wait for the end.
         if (before !== undefined && before !== step) void reload();
       } else {
+        // The end of a scan, or a change during one, such as a decision about a finding. Loading
+        // again says which.
         steps.current.delete(event.corpusId);
         void reload();
       }

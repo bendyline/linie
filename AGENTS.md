@@ -46,6 +46,8 @@ Reading git state is fine.
 | `pnpm link:gezel`, `pnpm link:squisq` | Use a built sibling checkout instead of the npm release. Undo with `unlink:`. |
 | `pnpm build:help` | Rebuilds the help catalog from `packages/desktop/help/content`. Needs a built `../gezel`. |
 | `pnpm link:status` | Shows which packages come from a sibling checkout |
+| `pnpm site:docs` | Publishes `docs/` and the help articles as pages into a checkout of `linie-site` beside this one. `--check` writes nothing. |
+| `pnpm site:screenshots` | Takes the pictures of the app for the website's home page. Run `pnpm build` first. |
 
 ## Layout
 

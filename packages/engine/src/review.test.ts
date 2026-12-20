@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { type ScanProgress, stageCounts } from '@bendyline/linie';
+import { type ScanProgress, noStages, stageCounts } from '@bendyline/linie';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { type AiPort, type AiRequest, StrategySchema } from './ai/index.ts';
 import { Engine, type EngineScanOptions } from './index.ts';
@@ -116,13 +116,14 @@ describe('a scan with a model', () => {
     await scan({ onProgress });
     expect(seen.filter((text) => !text.startsWith('checking'))).toEqual([
       'reading: ',
-      'reviewing: 4 analyzed, 1 binary',
+      // A model does not read the notes.
+      'reviewing: 3 unread, 1 analyzed, 1 binary',
       // Files with the same content are read once, and one without an answer was not read.
-      'reviewing: 2 reviewed, 2 analyzed, 1 binary',
-      'rechecking: 2 reviewed, 2 analyzed, 1 binary',
+      'reviewing: 2 reviewed, 1 unread, 1 analyzed, 1 binary',
+      'rechecking: 2 reviewed, 1 unread, 1 analyzed, 1 binary',
     ]);
     expect(seen).toContain('checking: 5 pending');
-    const expected = { reviewed: 2, analyzed: 2, pending: 0, binary: 1, 'too-large': 0, failed: 0 };
+    const expected = { ...noStages(), reviewed: 2, unread: 1, analyzed: 1, binary: 1 };
     expect(stageCounts(engine.result('app'))).toEqual(expected);
 
     // Files that were read before are so from the start, and a changed one starts over.
@@ -130,10 +131,14 @@ describe('a scan with a model', () => {
     write({ 'a.js': '2' });
     await engine.scan('app', { onProgress });
     expect(seen.slice(1)).toEqual([
-      'checking: 1 reviewed, 2 analyzed, 1 pending, 1 binary',
-      'checking: 1 reviewed, 3 analyzed, 1 binary',
+      'checking: 1 reviewed, 1 unread, 1 analyzed, 1 pending, 1 binary',
+      'checking: 1 reviewed, 2 unread, 1 analyzed, 1 binary',
     ]);
-    expect(stageCounts(engine.result('app'))).toMatchObject({ reviewed: 1, analyzed: 3 });
+    expect(stageCounts(engine.result('app'))).toMatchObject({
+      reviewed: 1,
+      unread: 2,
+      analyzed: 1,
+    });
   });
 
   it('counts what it asked, and takes another strategy for a new question', async () => {
@@ -236,6 +241,34 @@ describe('a scan with a model', () => {
     await expect(scan()).rejects.toThrow('connection refused');
     expect(engine.store.latestScan(engine.corpus('app').id)?.state).toBe('stopped');
     expect(engine.result('app').review?.failed).toBe(2);
+  });
+
+  it('stops every lane when it gives up, also one that waits for an answer', async () => {
+    write(Object.fromEntries(Array.from({ length: 10 }, (_, n) => [`f${n}.js`, `f(${n})`])));
+    ai.parallel = 3;
+    const answer = ai.complete;
+    let asked = 0;
+    let slow: AbortSignal | undefined;
+    ai.complete = async (request: AiRequest) => {
+      asked += 1;
+      if (asked > 1) throw new Error('grammar support is not installed');
+      // The first answer comes after the others failed, unless the question is taken back.
+      slow = request.signal;
+      await new Promise((resolve, reject) => {
+        setTimeout(resolve, 50);
+        request.signal?.addEventListener('abort', () => reject(request.signal?.reason));
+      });
+      return answer(request);
+    };
+    await expect(scan()).rejects.toThrow('grammar support is not installed');
+    const { id } = engine.corpus('app');
+    const { done } = engine.store.latestScan(id) ?? {};
+    // Nothing goes on asking, nor counts on, for the scan that stopped.
+    const before = asked;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(asked).toBe(before);
+    expect(engine.store.latestScan(id)).toMatchObject({ state: 'stopped', done });
+    expect(slow?.aborted).toBe(true);
   });
 
   it('treats a stored answer in an outdated shape as no answer', async () => {

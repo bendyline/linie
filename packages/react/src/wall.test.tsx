@@ -2,11 +2,13 @@ import { type ScanProgress, noStages } from '@bendyline/linie';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import {
+  Ground,
   StepWall,
   Wall,
   type WallProps,
   layBlocks,
   nextBlock,
+  wallFor,
   wallOfFiles,
   wallOfStep,
 } from './wall.tsx';
@@ -40,6 +42,8 @@ describe('layBlocks', () => {
   it('is never whole while something is missing', () => {
     expect(wall({ analyzed: 89_999, pending: 1 })).toBe('47 analyzed, 1 pending');
     expect(wall({ reviewed: 89_999, analyzed: 1 })).toBe('47 reviewed, 1 analyzed');
+    // A file that a model has yet to read is a gap too.
+    expect(wall({ reviewed: 89_999, unread: 1 })).toBe('47 reviewed, 1 unread');
     expect(wall({ analyzed: 89_998, pending: 1, failed: 1 })).toBe(
       '46 analyzed, 1 pending, 1 failed',
     );
@@ -70,6 +74,18 @@ describe('layBlocks', () => {
   });
 });
 
+describe('wallFor', () => {
+  it('counts half a block as one, but never gives one file only half', () => {
+    expect(wallFor(1)).toEqual([1]);
+    expect(wallFor(2)).toEqual([0.5, 1]);
+    expect(wallFor(5)).toEqual([0.5, 1, 1, 1, 1]);
+    expect(wallFor(48)).toHaveLength(48);
+    expect(wallFor(48).at(-1)).toBe(0.5);
+    expect(wallFor(49)).toHaveLength(49);
+    expect(wallFor(90_000)).toBe(wallFor(49));
+  });
+});
+
 describe('nextBlock', () => {
   const at = (progress: ScanProgress) => {
     const work = wallOfFiles(progress, null) ?? wallOfStep(progress);
@@ -77,7 +93,7 @@ describe('nextBlock', () => {
   };
 
   it('fills the block after the ones that the step makes', () => {
-    const files = { ...noStages(), reviewed: 12, analyzed: 33, pending: 55 };
+    const files = { ...noStages(), reviewed: 12, unread: 33, pending: 55 };
     const close = (value: number) => expect.closeTo(value, 5);
     const step = { done: 1, total: 2, files };
     expect(at({ ...step, stage: 'reviewing' })).toEqual({ place: 1, share: close(0.2) });
@@ -88,7 +104,7 @@ describe('nextBlock', () => {
 
   it('fills half a block twice as fast', () => {
     const fill = (reviewed: number) => {
-      const files = { ...noStages(), reviewed, analyzed: 40 - reviewed };
+      const files = { ...noStages(), reviewed, unread: 40 - reviewed };
       const work = wallOfFiles({ stage: 'reviewing', done: 1, total: 2, files }, null);
       const widths = [0.5, 1, 0.5, 2];
       return work && nextBlock(work, layBlocks(work, widths), widths);
@@ -131,7 +147,7 @@ describe('the wall', () => {
 
   /** How full each block is and its classes, from left to right. */
   const coursesOf = (reviewed: number, total: number) => {
-    const files = { ...noStages(), reviewed, analyzed: total - reviewed };
+    const files = { ...noStages(), reviewed, unread: total - reviewed };
     const progress = { stage: 'reviewing', done: reviewed, total, files } as const;
     const html = renderToStaticMarkup(<Wall progress={progress} counts={null} />);
     const [upper = [], lower = []] = html
@@ -148,9 +164,63 @@ describe('the wall', () => {
     expect(upper).toHaveLength(24);
     expect(lower).toHaveLength(25);
     expect(lower[0]?.[2]).toContain('linie-wall-next');
+    expect(lower[0]?.[2]).toContain('linie-wall-half');
     expect(lower[0]?.[1]).toBe('50');
     const others = [...upper, ...lower.slice(1)].map(([, , names]) => names);
-    expect(new Set(others)).toEqual(new Set(['linie-wall-analyzed']));
+    expect(new Set(others)).toEqual(
+      new Set(['linie-wall-unread', 'linie-wall-unread linie-wall-half']),
+    );
+    // Only the ends of the lower course are halves.
+    expect(lower.at(-1)?.[2]).toContain('linie-wall-half');
+    expect(others.filter((names) => names?.includes('half'))).toHaveLength(1);
+  });
+
+  it('has a block for each file when there are fewer files than blocks', () => {
+    const blocksOf = (analyzed: number, pending = 0) => {
+      const counts = { ...noStages(), analyzed, pending };
+      const html = renderToStaticMarkup(<Wall progress={null} counts={counts} />);
+      const wall = html.slice(0, html.indexOf('<ul'));
+      return {
+        isShort: wall.includes('linie-wall-short'),
+        blocks: wall.match(/class="linie-wall-(analyzed|pending)[^"]*"/g) ?? [],
+      };
+    };
+    const five = blocksOf(3, 2);
+    expect(five.isShort).toBe(true);
+    expect(five.blocks).toEqual([
+      // The upper course first, then the lower one that starts with half a block.
+      'class="linie-wall-analyzed"',
+      'class="linie-wall-pending"',
+      'class="linie-wall-analyzed linie-wall-half"',
+      'class="linie-wall-analyzed"',
+      'class="linie-wall-pending"',
+    ]);
+    // A single file is a whole block.
+    expect(blocksOf(1).blocks).toEqual(['class="linie-wall-analyzed"']);
+    expect(blocksOf(48)).toMatchObject({ isShort: true, blocks: { length: 48 } });
+    expect(blocksOf(49)).toMatchObject({ isShort: false, blocks: { length: 49 } });
+    expect(blocksOf(5_000)).toMatchObject({ isShort: false, blocks: { length: 49 } });
+  });
+
+  it('lays a block for each file of a short wall', () => {
+    const files = { ...noStages(), reviewed: 2, unread: 3 };
+    const progress = { stage: 'reviewing', done: 2, total: 5, files } as const;
+    const html = renderToStaticMarkup(<Wall progress={progress} counts={null} />);
+    expect(html.match(/linie-wall-reviewed/g)).toHaveLength(2 + 1);
+    // The next file has not begun, though half a block came before it.
+    expect(html).toContain('style="--fill:0%" class="linie-wall-unread linie-wall-next');
+  });
+
+  it('keeps the labels of a short wall below it', () => {
+    const counts = { ...noStages(), analyzed: 3, pending: 2 };
+    const html = renderToStaticMarkup(<Wall progress={null} counts={counts} />);
+    const growth = [...html.matchAll(/flex-grow:([\d.]+)/g)].map(([, share]) => Number(share));
+    expect(growth).toEqual([2.5 / 48, 2 / 48]);
+    const whole = renderToStaticMarkup(
+      <Wall progress={null} counts={{ ...counts, analyzed: 300 }} />,
+    );
+    const shares = [...whole.matchAll(/flex-grow:([\d.]+)/g)].map(([, share]) => Number(share));
+    expect(shares.reduce((all, share) => all + share)).toBeCloseTo(1);
   });
 
   it('lays a block as soon as the two below it are there, and no sooner', () => {
@@ -170,13 +240,30 @@ describe('the wall', () => {
   });
 
   it('says in words what the blocks show', () => {
-    expect(textOf({ progress: null, counts: { ...FILES, analyzed: 1200 } })).toBe(
-      `|10| read by AI|${(1200).toLocaleString()}| checked, not read by AI|60| not checked yet|9| not text, only recorded|1| could not be checked|`,
+    expect(textOf({ progress: null, counts: { ...FILES, unread: 1200, analyzed: 300 } })).toBe(
+      `|10| read by AI|${(1200).toLocaleString()}| checked, not read by AI yet|300| checked, not worth reading by AI|60| not checked yet|9| not text, only recorded|1| could not be checked|`,
     );
   });
 
   it('does not mention AI when no model read anything', () => {
-    expect(textOf({ progress: null, counts: { ...noStages(), analyzed: 2 } })).toBe('|2| checked|');
+    const counts = { ...noStages(), unread: 3, analyzed: 2 };
+    expect(textOf({ progress: null, counts })).toBe('|5| checked|');
+    expect(renderToStaticMarkup(<Wall progress={null} counts={counts} />)).not.toContain(
+      'linie-wall-unread',
+    );
+  });
+
+  it('sets apart what a model may read from what it never does, once one reads', () => {
+    const counts = { ...noStages(), unread: 3, analyzed: 2 };
+    const markup = (props: WallProps) => renderToStaticMarkup(<Wall {...props} />);
+    // The files that no model reads go no further, so they lose the blue of work in progress.
+    expect(markup({ progress: null, counts }).match(/linie-wall-by-model/g)).toBeNull();
+    const after = markup({ progress: null, counts: { ...counts, reviewed: 1 } });
+    expect(after.match(/linie-wall-by-model/g)).toHaveLength(2);
+    // From the moment a model starts, even before its first answer.
+    const progress = { stage: 'reviewing', done: 0, total: 3, files: counts } as const;
+    const text = textOf({ progress, counts: null });
+    expect(text).toBe('|3| checked, not read by AI yet|2| checked, not worth reading by AI|');
   });
 
   it('stands on the packages that the project depends on', () => {
@@ -187,7 +274,7 @@ describe('the wall', () => {
     );
     const html = renderToStaticMarkup(<Wall progress={null} counts={counts} packages={packages} />);
     const below = html.slice(html.indexOf('linie-wall-foundation'), html.lastIndexOf('<ul'));
-    expect(below.match(/class="linie-wall-(analyzed|pending)"/g)).toHaveLength(12);
+    expect(below.match(/class="linie-wall-(analyzed|pending)"/g)).toHaveLength(48);
     // Without packages there is nothing below it.
     const alone = renderToStaticMarkup(<Wall progress={null} counts={counts} packages={null} />);
     expect(alone).not.toContain('foundation');
@@ -206,10 +293,41 @@ describe('the wall', () => {
     const files = { ...noStages(), analyzed: 90, pending: 10 };
     expect(halves({ ...step, files })).toEqual([true, false]);
     expect(halves({ ...step, files, packages, part: 'dependencies' })).toEqual([false, true]);
+    // A check of only the packages can run next to a scan of the project.
+    const both = renderToStaticMarkup(
+      <Wall
+        progress={{ ...step, files }}
+        packagesProgress={{ ...step, packages, part: 'dependencies' }}
+        counts={counts}
+        packages={packages}
+      />,
+    );
+    const at = both.indexOf('linie-wall-foundation');
+    expect(
+      [both.slice(0, at), both.slice(at)].map((half) => half.includes('linie-wall-next')),
+    ).toEqual([true, true]);
     // The files of the packages are not files of the project.
     const props = { counts, packages, progress: { ...step, files, packages } };
     const text = textOf({ ...props, progress: { ...props.progress, part: 'dependencies' } });
     expect(text).toContain('|5| files checked|5| files not checked yet|6| packages checked');
+  });
+
+  it('shows the ground alone, with a scan only while that works on it', () => {
+    const packages = { ...noStages(), analyzed: 6, pending: 6 };
+    const html = renderToStaticMarkup(<Ground progress={null} packages={packages} />);
+    expect(html).toContain('linie-ground');
+    expect(html).toContain('<strong>6</strong> packages checked');
+    const blocks = html.slice(0, html.indexOf('<ul'));
+    expect(blocks.match(/class="linie-wall-(analyzed|pending)"/g)).toHaveLength(48);
+    const step = { stage: 'checking', done: 1, total: 2, packages } as const;
+    const working = (progress: ScanProgress) =>
+      renderToStaticMarkup(<Ground progress={progress} packages={packages} />).includes(
+        'linie-wall-next',
+      );
+    expect(working({ ...step, part: 'dependencies' })).toBe(true);
+    expect(working(step)).toBe(false);
+    expect(renderToStaticMarkup(<Ground progress={null} packages={noStages()} />)).toBe('');
+    expect(renderToStaticMarkup(<Ground progress={null} packages={null} />)).toBe('');
   });
 
   it('says nothing about files before it knows them', () => {
@@ -222,11 +340,11 @@ describe('the wall', () => {
   });
 
   it('shows the step in a list, however few files it is about', () => {
-    const files = { ...noStages(), reviewed: 20, analyzed: 9_980 };
+    const files = { ...noStages(), reviewed: 20, unread: 9_980 };
     const html = renderToStaticMarkup(
       <StepWall progress={{ stage: 'reviewing', done: 20, total: 40, files }} />,
     );
     expect(html.match(/linie-wall-reviewed/g)).toHaveLength(8);
-    expect(html.match(/linie-wall-analyzed/g)).toHaveLength(8);
+    expect(html.match(/linie-wall-unread/g)).toHaveLength(8);
   });
 });

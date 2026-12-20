@@ -2,11 +2,14 @@ import type {
   Corpus,
   FileDetails,
   FileReviewDetails,
+  FileReviewStatus,
   FileStatus,
   FileSummary,
   Snapshot,
 } from '@bendyline/linie';
 import type { ContentStore, SnapshotFile } from '@bendyline/linie-store';
+import type { FileReview } from './ai/file-review.ts';
+import { isReviewable } from './ai/priority.ts';
 import { type FileAnalysis, decode } from './analyzers/analyze-content.ts';
 import { fileKind, placeOf } from './analyzers/file-kind.ts';
 import { contentOf, contentRequest } from './content.ts';
@@ -15,13 +18,23 @@ import { builtInKey, newestReview, placeIn } from './findings.ts';
 /** More than anyone reads, and enough to slow the app down. */
 const MAX_SHOWN_CHARS = 2_000_000;
 
-/** Every file in a snapshot and how its checks went. */
+/** Every file in a snapshot, how its checks went, and whether a model read it. */
 export function listFiles(store: ContentStore, snapshot: Snapshot): FileSummary[] {
-  return [...store.listFiles(snapshot.root)].map((file) => ({
-    path: file.path,
-    status: statusOf(file, analysisOf(store, file)),
-  }));
+  // Files with the same content share one review.
+  const reviews = new Map<string, FileReview['status'] | undefined>();
+  const reviewOf = (file: SnapshotFile, status: FileStatus): FileReviewStatus => {
+    if (!CAN_BE_REVIEWED.has(status) || !isReviewable(fileKind(file.path))) return null;
+    if (!reviews.has(file.hash)) reviews.set(file.hash, newestReview(store, file.hash)?.status);
+    return reviews.get(file.hash) ?? 'unread';
+  };
+  return [...store.listFiles(snapshot.root)].map((file) => {
+    const status = statusOf(file, analysisOf(store, file));
+    return { path: file.path, status, review: reviewOf(file, status) };
+  });
 }
+
+/** A model reads only what the built-in checks could read. The others may get there. */
+const CAN_BE_REVIEWED: ReadonlySet<FileStatus> = new Set(['analyzed', 'pending', 'failed']);
 
 /**
  * Everything known about one file. The path comes from the UI, so it only

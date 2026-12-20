@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { RENDERER_URL, isLocalUrl, isTrustedRendererUrl } from './renderer-origin.ts';
+import {
+  RENDERER_URL,
+  isBrowserLink,
+  isLocalUrl,
+  isTrustedRendererUrl,
+} from './renderer-origin.ts';
 
 describe('isTrustedRendererUrl', () => {
   it('accepts the page Linie loads', () => {
@@ -33,4 +38,24 @@ describe('isLocalUrl', () => {
       expect(isLocalUrl(url)).toBe(false);
     },
   );
+});
+
+describe('isBrowserLink', () => {
+  it('opens a page on Hugging Face', () => {
+    expect(isBrowserLink('https://huggingface.co/Qwen/Qwen3.8-27B')).toBe(true);
+  });
+
+  it.each([
+    'http://huggingface.co/Qwen/Qwen3.8-27B',
+    'https://huggingface.co.example.com/',
+    'https://evil.example/huggingface.co/',
+    'https://user@huggingface.co/',
+    'https://huggingface.co:8443/',
+    'javascript:alert(1)',
+    'file:///etc/passwd',
+    `https://huggingface.co/${'a'.repeat(2048)}`,
+    'not a url',
+  ])('refuses %s', (url) => {
+    expect(isBrowserLink(url)).toBe(false);
+  });
 });

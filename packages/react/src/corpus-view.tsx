@@ -25,7 +25,7 @@ import { ReportTab } from './report-tab.tsx';
 import { ScanButton, firstChoice, scanChoices } from './scan-button.tsx';
 import type { Target } from './search.tsx';
 import { ago, amount, progressText } from './text.ts';
-import { Wall } from './wall.tsx';
+import { Ground, Wall } from './wall.tsx';
 
 type Tab =
   | 'Packages'
@@ -108,11 +108,19 @@ export function CorpusView({
     setTab('Findings');
   }, []);
   const findingsAdded = useCallback(() => setChanges((count) => count + 1), []);
-  const work = progress ?? (partProgress && { ...partProgress, part: 'dependencies' as const });
+  // What goes on now: a scan of the project, which can also be busy with what it depends on, and a
+  // check of what it depends on that runs on its own.
+  const doing = [
+    progress,
+    progress?.part ? null : partProgress && { ...partProgress, part: 'dependencies' as const },
+  ].filter((step) => step !== null);
+  const forFiles = doing.find(({ part }) => !part) ?? null;
+  const forPackages = doing.find(({ part }) => part) ?? null;
   // A scan that ends is ahead of the result until that is loaded again.
   const latest = useRef<Pick<ScanProgress, 'files' | 'packages'>>({});
-  if (work?.part) latest.current.packages = work.packages;
-  else if (work) latest.current.files = work.files;
+  if (forFiles) latest.current.files = forFiles.files;
+  if (forPackages) latest.current.packages = forPackages.packages;
+  const packages = latest.current.packages ?? result?.dependencies?.stages ?? null;
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: `summary` is new after every scan and decision, `changes` after other changes
   useEffect(() => {
@@ -138,6 +146,12 @@ export function CorpusView({
     await attempt(() => host.rememberScan(corpus.id, profile));
     await scan(profile);
   };
+  const discard = () =>
+    attempt(async () => {
+      const question = `Discard what earlier scans found in ${printable(corpus.name)}? Its files count as not checked until you scan again. Your decisions about findings, and what conversations found, stay. Other projects with the same files lose those results too.`;
+      if (!window.confirm(question)) return;
+      await host.discardResults(corpus.id);
+    });
   const decide = (fingerprint: string, decision: Decision | null) =>
     attempt(() => host.decideFinding(corpus.id, fingerprint, decision));
   const remove = () =>
@@ -155,30 +169,39 @@ export function CorpusView({
           <h1>{printable(corpus.name)}</h1>
           <p>{printable(describeSource(corpus.source))}</p>
         </div>
-        {/* biome-ignore lint/a11y/useSemanticElements: a fieldset is for parts of a form */}
-        <div className="linie-actions" role="group" aria-label="Actions">
-          {progress ? (
-            <button type="button" onClick={() => attempt(() => host.stopScan(corpus.id))}>
-              Stop
+        <div className="linie-doing">
+          {/* biome-ignore lint/a11y/useSemanticElements: a fieldset is for parts of a form */}
+          <div className="linie-actions" role="group" aria-label="Actions">
+            {progress ? (
+              <button type="button" onClick={() => attempt(() => host.stopScan(corpus.id))}>
+                Stop
+              </button>
+            ) : (
+              <>
+                <ScanButton
+                  choices={choices}
+                  chosen={firstChoice(corpus, choices, hasModel)}
+                  onScan={scan}
+                  onChoose={choose}
+                  onDiscard={result ? discard : undefined}
+                />
+                {result && !isNpm && (
+                  <button type="button" onClick={() => withModel(() => host.assess(corpus.id))}>
+                    Assess as a whole
+                  </button>
+                )}
+              </>
+            )}
+            <button type="button" onClick={remove}>
+              Remove
             </button>
-          ) : (
-            <>
-              <ScanButton
-                choices={choices}
-                chosen={firstChoice(corpus, choices, hasModel)}
-                onScan={scan}
-                onChoose={choose}
-              />
-              {result && !isNpm && (
-                <button type="button" onClick={() => withModel(() => host.assess(corpus.id))}>
-                  Assess as a whole
-                </button>
-              )}
-            </>
-          )}
-          <button type="button" onClick={remove}>
-            Remove
-          </button>
+          </div>
+          {/* What goes on now, in words, below the button that stops it. */}
+          <output className="linie-now">
+            {doing.map((step) => (
+              <span key={step.part ?? 'project'}>{progressText(step)}</span>
+            ))}
+          </output>
         </div>
       </header>
 
@@ -204,13 +227,16 @@ export function CorpusView({
       {(tab === 'Findings' || summary.files === null) && (
         <>
           <Wall
-            progress={work}
+            progress={forFiles}
+            packagesProgress={forPackages}
             counts={latest.current.files ?? (result && stageCounts(result))}
-            packages={latest.current.packages ?? result?.dependencies?.stages ?? null}
+            packages={packages}
           />
-          <output className="linie-status">
-            {work ? progressText(work) : result ? standing(result) : 'Not checked yet'}
-          </output>
+          {(result || doing.length === 0) && (
+            <output className="linie-status">
+              {result ? standing(result) : 'Not checked yet'}
+            </output>
+          )}
         </>
       )}
       {result?.packages && tab === 'Packages' && <PackagesTab packages={result.packages} />}
@@ -218,12 +244,16 @@ export function CorpusView({
         <FindingsTab host={host} result={result} first={firstFinding} onDecide={decide} />
       )}
       {result?.dependencies && tab === 'Dependencies' && (
-        <DependenciesTab
-          dependencies={result.dependencies}
-          isBusy={work !== null}
-          onCheck={() => attempt(() => host.checkDependencies(corpus.id))}
-          onOpen={(corpusId) => onOpen({ corpusId })}
-        />
+        <>
+          {/* Before the first check, the whole wall above stands on them already. */}
+          {summary.files !== null && <Ground progress={forPackages} packages={packages} />}
+          <DependenciesTab
+            dependencies={result.dependencies}
+            isBusy={doing.length > 0}
+            onCheck={() => attempt(() => host.checkDependencies(corpus.id))}
+            onOpen={(corpusId) => onOpen({ corpusId })}
+          />
+        </>
       )}
       {result && tab === 'Files' && (
         <FilesTab

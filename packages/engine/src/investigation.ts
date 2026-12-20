@@ -16,6 +16,7 @@ import {
   type Issue,
   LinieError,
   REMEDIATION_SECTIONS,
+  REVIEW_BUSY_PHASE,
   type RemediationSection,
   SEVERITIES,
   type Snapshot,
@@ -26,8 +27,9 @@ import type { ContentStore } from '@bendyline/linie-store';
 import { z } from 'zod';
 import type { AiPort, TurnMessage } from './ai/port.ts';
 import type { Reference } from './ai/reference.ts';
+import { caseFile } from './ai/research/case-file.ts';
 import { type ChatTurn, chatContext, runChatTurn } from './ai/research/chat.ts';
-import type { AttachedFiles, ResearchFile } from './ai/research/project.ts';
+import type { AttachedFiles, ResearchFile, ResearchProject } from './ai/research/project.ts';
 import { Desk, type Verdict, judgeEach } from './ai/research/turns.ts';
 import { DEFAULT_STRATEGY } from './ai/strategy.ts';
 import { decode } from './analyzers/analyze-content.ts';
@@ -404,7 +406,7 @@ export async function askInInvestigation(
       project,
       attached: attachedFiles(store, investigation.attachments),
       question,
-      context: chatContext(factsFor(store, corpus, snapshot, investigation, findings)),
+      context: chatContext(factsFor(store, corpus, snapshot, investigation, project, findings)),
       history: historyOf(store, id),
       conversationId: id,
       earlierNotes: investigation.notes.length,
@@ -475,6 +477,56 @@ export async function askInInvestigation(
   emit({ type: 'turn', turn });
   emit({ type: 'changed' });
   return turn;
+}
+
+/** Gezel's phases that still mean a question waits for the model to be free. */
+const STILL_WAITING = new Set(['starting', 'queued']);
+
+/**
+ * Passes on what happens in a turn, and says while it is so that the model
+ * still answers what a review asked before the turn began, so the person's
+ * question waits behind it. That stops once the review's questions are
+ * answered, or once the model works on this turn.
+ */
+export function tellReviewBusy(
+  emit: (event: InvestigationEvent) => void,
+  /** Settles when the review's questions are answered. Null when it asked none. */
+  reviewAnswered: Promise<void> | null,
+): (event: InvestigationEvent) => void {
+  let waiting = reviewAnswered !== null;
+  let turnId: string | null = null;
+  const busy = (id: string): InvestigationEvent => ({
+    type: 'progress',
+    turnId: id,
+    phase: REVIEW_BUSY_PHASE,
+    outputTokens: null,
+  });
+  void reviewAnswered?.then(() => {
+    if (!waiting) return;
+    waiting = false;
+    if (turnId) emit({ type: 'progress', turnId, phase: 'starting', outputTokens: null });
+  });
+  return (event) => {
+    if (event.type === 'turn') {
+      turnId ??= event.turn.id;
+      emit(event);
+      if (event.turn.status !== 'answering') waiting = false;
+      else if (waiting) emit(busy(event.turn.id));
+      return;
+    }
+    if (waiting && event.type === 'progress' && STILL_WAITING.has(event.phase)) {
+      return emit(busy(event.turnId));
+    }
+    if (
+      event.type === 'progress' ||
+      event.type === 'text' ||
+      event.type === 'reasoning' ||
+      event.type === 'step'
+    ) {
+      waiting = false;
+    }
+    emit(event);
+  };
 }
 
 /**
@@ -682,6 +734,7 @@ function factsFor(
   corpus: Corpus,
   snapshot: Snapshot,
   investigation: Investigation,
+  project: ResearchProject,
   findings: readonly Finding[],
 ) {
   const open = Object.fromEntries(SEVERITIES.map((severity) => [severity, 0]));
@@ -709,12 +762,7 @@ function factsFor(
       .filter(({ hash }) => hash !== null)
       .map(({ name, lines, warnings }) => ({ name, lines, warnings })),
     notes: investigation.notes,
-    about:
-      about === null
-        ? null
-        : about.kind === 'file'
-          ? `The file ${about.path}`
-          : `The finding "${about.title}" at ${about.path}:${about.line}`,
+    about: about ? caseFile(about, project, findings) : [],
     changed,
   };
 }

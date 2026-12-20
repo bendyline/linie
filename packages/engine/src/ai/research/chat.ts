@@ -3,6 +3,7 @@ import { LinieError, type Step, type TurnWindow } from '@bendyline/linie';
 import { fence } from '../ask.ts';
 import type { AiPort, TurnEvent, TurnMessage, TurnReply, TurnTool, TurnToolCall } from '../port.ts';
 import { OPTIONAL_TOOLS } from '../strategy.ts';
+import type { CasePart } from './case-file.ts';
 import type { AttachedFiles, ResearchProject } from './project.ts';
 import { TurnState, researchTools } from './tools.ts';
 
@@ -207,8 +208,8 @@ export interface ChatFacts {
   open: Record<string, number>;
   attachments: readonly { name: string; lines: number | null; warnings: readonly string[] }[];
   notes: readonly { text: string; paths: readonly string[] }[];
-  /** What the conversation is about. */
-  about: string | null;
+  /** What the conversation is about, from `caseFile`. Empty when it is about the whole project. */
+  about: readonly CasePart[];
   /** Files that changed since the last answer, or null when nothing did. */
   changed: { files: readonly string[]; more: number } | null;
 }
@@ -232,8 +233,8 @@ export function chatContext(facts: ChatFacts): string {
       ),
     ),
   ];
-  if (facts.about) {
-    parts.push(fence(at, 'The person started this conversation about this.', facts.about));
+  for (const { introduction, text } of facts.about) {
+    parts.push(text === null ? introduction : fence(at, introduction, text));
   }
   if (facts.overview) {
     parts.push(

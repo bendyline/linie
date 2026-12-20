@@ -102,12 +102,21 @@ test('shows what a project depends on as a part of it', async () => {
     const choice = (name: RegExp) => menu.getByRole('menuitemradio', { name });
     await expect(main.getByRole('button', { name: 'Scan: Project' })).toBeVisible();
     await opener.press('ArrowDown');
-    await expect(menu.locator('strong')).toHaveText(['Core', 'Project', 'Full', 'Checks only']);
+    await expect(menu.locator('strong')).toHaveText([
+      'Core',
+      'Project',
+      'Full',
+      'Checks only',
+      'Discard previous scan results',
+    ]);
     await expect(choice(/^Full/)).toContainText('the 7 npm packages it depends on');
     await expect(choice(/^Project/)).toBeFocused();
     await picture('scan-menu');
     await page.keyboard.press('End');
+    await expect(menu.getByRole('menuitem', { name: /^Discard previous/ })).toBeFocused();
+    await page.keyboard.press('ArrowUp');
     await expect(choice(/^Checks only/)).toBeFocused();
+    await page.keyboard.press('End');
     await page.keyboard.press('ArrowDown');
     await expect(choice(/^Core/)).toBeFocused();
     await page.keyboard.press('Escape');

@@ -44,6 +44,7 @@ export interface EngineMethods {
   removeCorpus(corpusId: string): Promise<void>;
   startScan(corpusId: string, profile: ScanProfile): void;
   rememberScan(corpusId: string, profile: ScanProfile): void;
+  discardResults(corpusId: string): void;
   checkDependencies(corpusId: string): void;
   assess(corpusId: string): void;
   stopScan(corpusId: string): void;

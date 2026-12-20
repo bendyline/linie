@@ -16,7 +16,8 @@ have more false alarms, so you choose them in the list. Linie tells you when the
 
 **At least** hides everything below a severity.
 
-A finding can be one of two kinds. Fixed checks look for known patterns and always give the same answer. A model gives
+A finding can be one of two kinds. Fixed checks look for [known patterns](built-in-checks.md) and always give the same
+answer. A model gives
 [findings of its own](ai-findings.md), which can be wrong.
 
 When you know what to do about a finding, put it in a [report](reports.md) or [dismiss](dismissing.md) it.

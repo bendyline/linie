@@ -66,10 +66,15 @@ export interface ScanButtonProps {
   onScan(profile: ScanProfile): void;
   /** Do something else, and remember that. */
   onChoose(profile: ScanProfile): void;
+  /** Forget what earlier scans found. Without it, the list does not offer that. */
+  onDiscard?: (() => void) | undefined;
 }
 
-/** Two buttons in one: scan as last time, or open the list of scans and pick another. */
-export function ScanButton({ choices, chosen, onScan, onChoose }: ScanButtonProps) {
+/**
+ * Two buttons in one: scan as last time, or open the list of scans and pick another. Below them, set
+ * apart, the list can also start over.
+ */
+export function ScanButton({ choices, chosen, onScan, onChoose, onDiscard }: ScanButtonProps) {
   const [isOpen, setIsOpen] = useState(false);
   const menu = useRef<HTMLDivElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
@@ -158,6 +163,26 @@ export function ScanButton({ choices, chosen, onScan, onChoose }: ScanButtonProp
               <small>{choice.text}</small>
             </button>
           ))}
+          {onDiscard && (
+            <>
+              <hr />
+              <button
+                type="button"
+                role="menuitem"
+                tabIndex={-1}
+                onClick={() => {
+                  setIsOpen(false);
+                  onDiscard();
+                }}
+              >
+                <strong>Discard previous scan results</strong>
+                <small>
+                  Linie forgets what it found and worked out, so the next scan does all of it again.
+                  Your decisions about findings stay.
+                </small>
+              </button>
+            </>
+          )}
         </div>
       )}
     </div>

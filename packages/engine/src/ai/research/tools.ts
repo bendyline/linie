@@ -94,7 +94,8 @@ const PAGE_LINES = 150;
 const PAGE_FILES = 50;
 const PAGE_MATCHES = 40;
 const PAGE_FINDINGS = 40;
-const MAX_LINE_CHARS = 400;
+/** A line longer than this is shortened, by the tools and in a case file. */
+export const MAX_LINE_CHARS = 400;
 const MAX_SHOWN_LINE = 200;
 const ARTICLE_PART_CHARS = 6_000;
 const MAX_REFERENCE_HITS = 8;
@@ -885,7 +886,8 @@ function describeBriefly(file: ResearchFile, findings: number): string {
   return `${file.path} - ${facts.join('; ')}`;
 }
 
-function describeFinding(finding: Finding): string {
+/** A finding in a line, as the tools list it. */
+export function describeFinding(finding: Finding): string {
   const by = isFromModel(finding) ? 'a model, not confirmed' : 'a fixed check';
   const prevented = finding.perhapsPreventedBy
     ? `; perhaps prevented by ${finding.perhapsPreventedBy.path}:${finding.perhapsPreventedBy.line}`
@@ -893,7 +895,8 @@ function describeFinding(finding: Finding): string {
   return `- ${finding.path}:${finding.line} ${finding.severity} ${finding.rule}: ${finding.title} (by ${by}${prevented})`;
 }
 
-function bySeverity(a: Finding, b: Finding): number {
+/** The most serious first, then by place. */
+export function bySeverity(a: Finding, b: Finding): number {
   return (
     severityRank(b.severity) - severityRank(a.severity) ||
     (a.path < b.path ? -1 : a.path > b.path ? 1 : a.line - b.line)
@@ -922,7 +925,8 @@ function list(paths: readonly string[]): string {
   return paths.length > 15 ? `${shown} and ${paths.length - 15} more` : shown;
 }
 
-function cutLine(line: string, most: number): string {
+/** A line shortened to `most` characters, saying how many more it has. */
+export function cutLine(line: string, most: number): string {
   return line.length > most
     ? `${line.slice(0, most)}… [${line.length - most} more characters]`
     : line;

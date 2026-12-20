@@ -14,7 +14,8 @@
     "packages/*/src/**/*.test.ts",
     "packages/*/src/**/*.test.tsx",
     "packages/desktop/*.config.ts",
-    "packages/desktop/e2e/**/*.ts"
+    "packages/desktop/e2e/**/*.ts",
+    "packages/desktop/screenshots/**/*.ts"
   ],
   "references": [
     { "path": "packages/core" },

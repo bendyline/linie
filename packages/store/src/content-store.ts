@@ -518,6 +518,36 @@ export class ContentStore {
     return row ? JSON.parse(row.value as string) : undefined;
   }
 
+  /**
+   * Forget what some analyzers said about a corpus: about every file, link and folder in any of its
+   * snapshots, and about each snapshot as a whole. Results belong to content, so a corpus with the
+   * same content loses them too. Refused while a scan of the corpus runs. Returns how many went.
+   */
+  discardResults(corpusId: string, analyzers: readonly string[]): number {
+    return transaction(this.#db, () => {
+      const running = this.#db
+        .prepare("SELECT 1 FROM scans WHERE corpus_id = ? AND state = 'running' AND updated_at > ?")
+        .get(corpusId, Date.now() - SCAN_DEAD_AFTER_MS);
+      if (running) throw new LinieError('A scan of this corpus is running');
+      const { changes } = this.#db
+        .prepare(
+          `WITH RECURSIVE reach (kind, hash) AS (
+             SELECT 'folder', root FROM snapshots WHERE corpus_id = ?
+             UNION
+             SELECT entry.value ->> 0, entry.value ->> 1
+             FROM reach
+             JOIN trees ON reach.kind = 'folder' AND trees.hash = reach.hash
+             JOIN json_each(trees.entries) AS entry
+           )
+           DELETE FROM results
+           WHERE analyzer IN (SELECT value FROM json_each(?))
+             AND subject IN (SELECT hash FROM reach)`,
+        )
+        .run(corpusId, JSON.stringify(analyzers));
+      return Number(changes);
+    });
+  }
+
   /** Save results together, which is far faster than one at a time. */
   putResults(results: readonly { key: ResultKey; value: unknown }[]): void {
     const now = Date.now();

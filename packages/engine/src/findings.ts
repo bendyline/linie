@@ -15,9 +15,11 @@ import {
   type ReviewCoverage,
   type ScanResult,
   type Snapshot,
+  type StageCounts,
   type Triage,
   holdsPackages,
   isFromModel,
+  noStages,
   severityRank,
 } from '@bendyline/linie';
 import type { ContentStore, SnapshotFile } from '@bendyline/linie-store';
@@ -30,11 +32,11 @@ import { BUILT_IN_VERSION } from './analyzers/version.ts';
 import { latestAssessment } from './assessment.ts';
 import { notesOf } from './notes.ts';
 import { readRecord } from './npm/record.ts';
-import { type PackageFiles, noFiles, packageOf, stageOfPackage } from './npm/stage.ts';
+import { packageOf, stageOfPackage } from './npm/stage.ts';
 import { latestRecheck } from './recheck.ts';
 import { OTHER_SERVERS } from './site/crawl.ts';
 
-const BUILT_IN = 'built-in';
+export const BUILT_IN = 'built-in';
 export const FILE_REVIEW = 'ai-file-review';
 /** The analyzer of the findings that an assessment adds. */
 export const ASSESSMENT = 'ai-assessment';
@@ -120,14 +122,14 @@ export function collectFindings(
   };
 
   const investigated: Finding[] = [];
-  const inPackages = new Map<string, PackageFiles>();
+  const inPackages = new Map<string, StageCounts>();
   for (const file of store.listFiles(snapshot.root)) {
     if (file.kind !== 'file') continue;
     coverage.files += 1;
     const analysis = store.getResult(builtInKey(file)) as FileAnalysis | undefined;
     if (holdsPackages(source)) {
       const id = packageOf(file.path);
-      const files = inPackages.get(id) ?? noFiles();
+      const files = inPackages.get(id) ?? noStages();
       inPackages.set(id, files);
       countFile(store, file, analysis, files);
     }
@@ -173,20 +175,18 @@ function countFile(
   store: ContentStore,
   file: SnapshotFile,
   analysis: FileAnalysis | undefined,
-  files: PackageFiles,
+  files: StageCounts,
 ): void {
-  const canBeRead = analysis?.status === 'analyzed' && isReviewable(fileKind(file.path));
-  if (canBeRead && newestReview(store, file.hash)?.status === 'reviewed') {
-    files.reviewed += 1;
+  if (analysis?.status === 'analyzed' && isReviewable(fileKind(file.path))) {
+    files[newestReview(store, file.hash)?.status === 'reviewed' ? 'reviewed' : 'unread'] += 1;
     return;
   }
   files[analysis?.status ?? 'pending'] += 1;
-  if (canBeRead) files.unread += 1;
 }
 
 /** How far Linie is with a package it once downloaded, whatever project that was for. */
 export function stageOfTree(store: ContentStore, tree: string): FileStage {
-  const files = noFiles();
+  const files = noStages();
   for (const file of store.listFiles(tree)) {
     if (file.kind !== 'file') continue;
     const analysis = store.getResult(builtInKey(file)) as FileAnalysis | undefined;
@@ -443,7 +443,7 @@ function packageHealth(
   packages: readonly PackageTree[],
   findings: readonly Finding[],
   snapshot: Snapshot,
-  inPackages: ReadonlyMap<string, PackageFiles>,
+  inPackages: ReadonlyMap<string, StageCounts>,
 ): PackageHealth[] {
   const missing = new Map(
     snapshot.omissions
@@ -473,7 +473,7 @@ function packageHealth(
                   ? 'look'
                   : 'ok',
         reasons: [...new Set([...own.map(({ title }) => title), ...(problem ? [problem] : [])])],
-        stage: stageOfPackage(inPackages.get(id) ?? noFiles()),
+        stage: stageOfPackage(inPackages.get(id) ?? noStages()),
       };
     })
     .sort(

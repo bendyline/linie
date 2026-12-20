@@ -58,6 +58,10 @@ export async function reviewFiles(
   };
   report();
 
+  // A lane that gives up stops the others, also in the middle of a question.
+  const stop = new AbortController();
+  const signal = options.signal ? AbortSignal.any([options.signal, stop.signal]) : stop.signal;
+
   const reviewOne = async (job: Job): Promise<void> => {
     const whole = read(store, corpus, job);
     // Before anything else, so that a quotation of the model still matches.
@@ -72,16 +76,19 @@ export async function reviewFiles(
         path: job.path,
         text: content,
         known: job.analysis.findings,
-        signal: options.signal,
+        signal,
         strategy: review.strategy,
         reference: review.reference,
         seed: review.seed,
       });
       failures = 0;
     } catch (error) {
-      options.signal?.throwIfAborted();
+      signal.throwIfAborted();
       failures += 1;
-      if (failures >= MAX_FAILURES_IN_A_ROW) throw error;
+      if (failures >= MAX_FAILURES_IN_A_ROW) {
+        stop.abort(error);
+        throw error;
+      }
       value = { status: 'failed', reason: (error as Error).message };
     }
     store.putResults([{ key: job.key, value }]);
@@ -93,13 +100,21 @@ export async function reviewFiles(
   // Each lane takes the next best file, so the order holds even when lanes differ in speed.
   const queue = jobs.values();
   const lane = async () => {
-    for (const job of queue) {
-      if (Date.now() >= deadline || failures >= MAX_FAILURES_IN_A_ROW) return;
-      options.signal?.throwIfAborted();
-      await reviewOne(job);
+    try {
+      for (const job of queue) {
+        if (Date.now() >= deadline) return;
+        signal.throwIfAborted();
+        await reviewOne(job);
+      }
+    } catch (error) {
+      stop.abort(error);
+      throw error;
     }
   };
-  await Promise.all(Array.from({ length: review.ai.parallel }, lane));
+  // Every lane has ended before the scan does, so none goes on reading for a scan that stopped.
+  await Promise.allSettled(Array.from({ length: review.ai.parallel }, lane));
+  options.signal?.throwIfAborted();
+  stop.signal.throwIfAborted();
 }
 
 /** The files still to review, best first, and all files worth reviewing in the same order. */

@@ -7,10 +7,18 @@ import type { Capability, Place } from './finding.ts';
  */
 export type FileStatus = 'analyzed' | 'binary' | 'too-large' | 'failed' | 'pending' | 'link';
 
+/**
+ * Whether a model read a file. Null when no model will: Linie has no model read files of its kind,
+ * or the built-in checks could not read it either. `unread` is still to come. A model `skipped` one
+ * that is too long or minified, and one that `failed` is tried again.
+ */
+export type FileReviewStatus = 'reviewed' | 'unread' | 'skipped' | 'failed' | null;
+
 /** One file in a snapshot, for lists. */
 export interface FileSummary {
   path: string;
   status: FileStatus;
+  review: FileReviewStatus;
 }
 
 /** What a model said when it read a file. Its words are untrusted text. */

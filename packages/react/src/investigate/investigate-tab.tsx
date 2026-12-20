@@ -83,7 +83,9 @@ export function InvestigateTab({
   onFindingsAdded,
 }: InvestigateTabProps) {
   const corpusId = result.corpus.id;
-  const runner = useMemo(() => createInvestigationRunner(host), [host]);
+  /** The model still answers what a review asked before this question. */
+  const [reviewBusy, setReviewBusy] = useState(false);
+  const runner = useMemo(() => createInvestigationRunner(host, setReviewBusy), [host]);
   const store = useMemo(() => createInvestigationStore(host, corpusId), [host, corpusId]);
   const library = useMemo(() => createHostLibrary(host), [host]);
   const session = useChatSession({ runner, store });
@@ -336,7 +338,13 @@ export function InvestigateTab({
                 </button>
               </p>
             )}
-            {running && scanning && (
+            {running && reviewBusy && (
+              <p className="linie-quiet">
+                The model is still answering a question that the review of this project asked before
+                yours. Yours goes next, and the review waits until it is answered.
+              </p>
+            )}
+            {running && scanning && !reviewBusy && (
               <p className="linie-quiet">
                 The review of this project waits while the model answers.
               </p>

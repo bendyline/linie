@@ -11,10 +11,16 @@ import {
   powerMonitor,
   protocol,
   session,
+  shell,
 } from 'electron';
 import { EngineClient } from './engine-client.ts';
 import { registerHostMethods } from './host-methods.ts';
-import { RENDERER_URL, isLocalUrl, isTrustedRendererUrl } from './renderer-origin.ts';
+import {
+  RENDERER_URL,
+  isBrowserLink,
+  isLocalUrl,
+  isTrustedRendererUrl,
+} from './renderer-origin.ts';
 import { serveRenderer } from './renderer-protocol.ts';
 
 const RENDERER_ROOT = join(import.meta.dirname, '..', 'renderer');
@@ -135,7 +141,13 @@ function reloadOnRebuild(window: BrowserWindow): void {
 }
 
 app.on('web-contents-created', (_event, contents) => {
-  contents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  contents.setWindowOpenHandler(({ url }) => {
+    // A model's license on Hugging Face opens in the browser. Linie itself opens no other window.
+    if (isTrustedRendererUrl(contents.getURL()) && isBrowserLink(url)) {
+      shell.openExternal(url).catch(() => {});
+    }
+    return { action: 'deny' };
+  });
   contents.on('will-attach-webview', (event) => event.preventDefault());
   contents.on('will-frame-navigate', (event) => {
     if (!isTrustedRendererUrl(event.url)) event.preventDefault();

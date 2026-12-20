@@ -45,7 +45,7 @@ const rules = () => engine.result('app packages').findings.map((finding) => find
 describe('a project with a lockfile', () => {
   it('gives an ordinary package a clean bill of health', async () => {
     registry.set('@scope/tool', { '2.0.0': PLAIN });
-    const fine = { verdict: 'ok', reasons: [], stage: 'analyzed' };
+    const fine = { verdict: 'ok', reasons: [], stage: 'unread' };
     expect(await check('plain@1.0.0', '@scope/tool@2.0.0')).toEqual({
       'plain@1.0.0': { ...fine, name: 'plain', version: '1.0.0' },
       '@scope/tool@2.0.0': { ...fine, name: '@scope/tool', version: '2.0.0' },

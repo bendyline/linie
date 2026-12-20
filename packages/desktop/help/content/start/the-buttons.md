@@ -3,7 +3,7 @@ id: the-buttons
 title: Scan and assess
 summary: What the buttons do, and how long they take.
 order: 13
-aliases: [scan, core, full, checks only, check now, review with AI, assess]
+aliases: [scan, core, full, checks only, check now, review with AI, assess, discard, start over]
 ---
 
 ## Scan
@@ -24,6 +24,14 @@ The button does what you chose last for this project. Use the arrow next to it t
 - **Full** is there when the project depends on packages. **Checks only** includes them once you had Linie check the
   [dependencies](../checks/npm-packages.md).
 - For anything but a folder, **All files** takes the place of **Project**.
+
+## Start over
+
+**Discard previous scan results**, at the bottom of the same list, makes Linie forget what it found and worked out about the
+files of this project, also in its history, so that the next scan does it all again. Until then, its files count as not
+checked. Your decisions about findings stay, and so does what conversations found.
+
+Linie keeps results by the content of a file, so another project with exactly the same file loses that file's results too.
 
 ## Assess as a whole
 

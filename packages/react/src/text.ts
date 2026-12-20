@@ -17,7 +17,7 @@ function stepText({ stage, done, total }: ScanProgress): string {
   const verb = {
     downloading: 'Getting packages',
     checking: 'Checking files',
-    reviewing: 'Reviewing files with a model',
+    reviewing: 'Reviewing files with AI',
     rechecking: 'Looking again with the files around',
     assessing: 'Assessing the project',
   }[stage];

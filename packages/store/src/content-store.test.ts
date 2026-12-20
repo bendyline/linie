@@ -359,6 +359,56 @@ describe('investigations', () => {
   });
 });
 
+describe('discardResults', () => {
+  it('forgets what some analyzers said about all that a corpus held, wherever else it is', async () => {
+    const otherFolder = join(scratch, 'other');
+    write({ 'src/old': 'gone since', shared: 'same' });
+    write({ shared: 'same', theirs: 'only there' }, otherFolder);
+    const corpus = addCorpus();
+    const other = addCorpus(otherFolder);
+    const first = await store.snapshotFolder(corpus);
+    unlinkSync(join(folder, 'src/old'));
+    write({ 'src/new': 'new' });
+    const { snapshot } = await store.snapshotFolder(corpus);
+    const theirs = await store.snapshotFolder(other);
+
+    const hashes = (root: string) =>
+      Object.fromEntries([...store.listFiles(root)].map((file) => [file.path, file.hash]));
+    const { 'src/old': old = '' } = hashes(first.snapshot.root);
+    const { 'src/new': added = '', shared = '' } = hashes(snapshot.root);
+    const { theirs: only = '' } = hashes(theirs.snapshot.root);
+    const key = (subject: string, analyzer = 'checks') => ({
+      subject,
+      analyzer,
+      version: '1',
+      settings: '',
+    });
+    const subjects = [old, added, shared, only, snapshot.root, theirs.snapshot.root];
+    store.putResults([
+      ...subjects.map((subject) => ({ key: key(subject), value: 1 })),
+      { key: key(added, 'conversation'), value: 1 },
+    ]);
+
+    expect(store.discardResults(corpus.id, ['checks', 'unused'])).toBe(4);
+    // Earlier snapshots, the snapshot as a whole, and content that another corpus shares.
+    for (const subject of [old, added, shared, snapshot.root]) {
+      expect(store.getResult(key(subject))).toBeUndefined();
+    }
+    expect(store.getResult(key(added, 'conversation'))).toBe(1);
+    expect(store.getResult(key(only))).toBe(1);
+    expect(store.getResult(key(theirs.snapshot.root))).toBe(1);
+    expect(paths(snapshot.root)).toEqual(['shared', 'src/new']);
+  });
+
+  it('is refused while a scan of the corpus runs', () => {
+    const corpus = addCorpus();
+    const scan = store.startScan(corpus.id, 'light');
+    expect(() => store.discardResults(corpus.id, ['checks'])).toThrow('is running');
+    store.updateScan(scan.id, { state: 'done' });
+    expect(store.discardResults(corpus.id, ['checks'])).toBe(0);
+  });
+});
+
 describe('results', () => {
   it('are reused only for the same analysis', () => {
     const key = { subject: 'h', analyzer: 'secrets', version: '1', settings: 'rules-1' };

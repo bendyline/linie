@@ -187,7 +187,11 @@ test('asks before files go to a model that is not on this computer', async () =>
     await adding.getByRole('tab', { name: 'Command lines' }).click();
     const found = adding.getByRole('listitem');
     await expect(found.filter({ hasText: 'Claude Code' })).toContainText('is not installed');
-    await expect(found.filter({ hasText: 'Codex' })).toContainText('is not installed');
+    // Gezel also looks in /usr/local/bin and /opt/homebrew/bin, which an empty
+    // PATH does not hide, so Codex may be found there, without a sign-in.
+    await expect(found.filter({ hasText: 'Codex' })).toContainText(
+      /is not installed|You are not signed in to Codex/,
+    );
     await picture('command-lines');
     await adding.getByRole('button', { name: 'Done' }).click();
     await settings.getByRole('button', { name: 'Done' }).click();

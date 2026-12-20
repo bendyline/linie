@@ -7,6 +7,8 @@ import { type AssessCorpusOptions, gather, newestResult, rememberIn } from './as
 
 const STEP = 'ai-recheck-step';
 const RESULT = 'ai-recheck';
+/** Where a second look keeps what it works out. */
+export const RECHECK_ANALYZERS = [STEP, RESULT] as const;
 /** Reading all files of a very large project to see what they import would take too long. */
 const MAX_FILES = 2_000;
 const ResultSchema = z.strictObject({ model: z.string(), prevented: z.array(PreventedSchema) });

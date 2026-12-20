@@ -265,6 +265,12 @@ export const InvestigationSummarySchema = z.strictObject({
 });
 export type InvestigationSummary = z.infer<typeof InvestigationSummarySchema>;
 
+/**
+ * The phase of a turn whose question waits while the model answers what a
+ * review of the project asked before. Linie's own; the other phases are Gezel's.
+ */
+export const REVIEW_BUSY_PHASE = 'review-busy';
+
 /** What happens in an investigation while a turn runs, as the app tells the UI. */
 export type InvestigationEvent =
   /** A turn started or ended: the whole turn, as it stands. */
