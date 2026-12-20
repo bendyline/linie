@@ -6,7 +6,7 @@ import { type FixtureSet, TASK_IDS, type TaskId } from './fixtures.ts';
  * The benchmark's own version. Raise the middle number when a change to cases,
  * prompts or scoring makes earlier scores no longer comparable.
  */
-export const PACK_VERSION = '0.2.0';
+export const PACK_VERSION = '0.3.0';
 /** Of Gezel's contract. Version 2 has arms. */
 export const PACK_SCHEMA_VERSION = 2;
 

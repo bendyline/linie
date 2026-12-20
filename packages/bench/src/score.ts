@@ -7,7 +7,7 @@ const LINE_SLACK = 3;
 const MAX_FALSE_ALARMS = 4;
 
 export type Reported = Pick<Finding, 'path' | 'line' | 'rule'> &
-  Partial<Pick<Finding, 'evidence' | 'perhapsPreventedBy'>>;
+  Partial<Pick<Finding, 'title' | 'evidence' | 'perhapsPreventedBy'>>;
 
 export interface PairScore {
   /** 0 to 1. Needs both: the flaw found, and the fixed version left alone. */
@@ -43,20 +43,25 @@ export function scorePair(
   inFlawed: readonly Reported[],
   inFixed: readonly Reported[],
 ): PairScore {
-  const isFlaw = (flaw: Flaw) => isNear(files, flaw.places);
-  /** The same claim about the fixed version. Something else that is wrong near it is no repeat. */
+  const isFlaw = (flaw: Flaw) => {
+    const isHere = isNear(files, flaw.places);
+    return (finding: Reported) => isHere(finding) && !isOther(flaw, finding);
+  };
+  /**
+   * The same claim about the fixed version, so in the place that was fixed. Of the claims with a
+   * fitting name that models made elsewhere in the file, nearly all were about something else.
+   */
   const isRepeat = (flaw: Flaw) => {
     const isHere = isNear(fixed ?? {}, flaw.fixed);
-    const paths = new Set([...flaw.places, ...flaw.fixed].map((place) => place.path));
     // Models do not always give a flaw its right name, but they give it the same one twice. With
     // the right name there, anything else they say about the place is another claim.
     const here = inFlawed.filter(isFlaw(flaw));
     const named = here.filter((finding) => isCalled(flaw, finding));
     const names = new Set((named.length > 0 ? named : here).map((finding) => finding.rule));
     return (finding: Reported) =>
-      (isHere(finding) && (names.has(finding.rule) || isCalled(flaw, finding))) ||
-      // `other` fits anything, so elsewhere it says nothing about being the same problem.
-      (paths.has(finding.path) && isCalled(flaw, finding) && finding.rule !== 'ai/other');
+      isHere(finding) &&
+      !isOther(flaw, finding) &&
+      (names.has(finding.rule) || isCalled(flaw, finding));
   };
   const share = (test: (flaw: Flaw) => boolean) => flaws.filter(test).length / flaws.length;
 
@@ -180,6 +185,12 @@ function couldBeCalled(flaw: Flaw, claim: Reported): boolean {
 
 function isCalled(flaw: Flaw, { rule }: Reported): boolean {
   return flaw.categories.some((name) => rule === `ai/${name}`);
+}
+
+/** Whether it is about a weakness in the same lines that the key sets apart from the flaw. */
+function isOther({ others = [] }: Flaw, { title = '' }: Reported): boolean {
+  const said = title.toLowerCase();
+  return others.some((words) => said.includes(words));
 }
 
 function isNear(files: Files, places: readonly Place[]): (finding: Reported) => boolean {

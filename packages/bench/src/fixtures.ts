@@ -34,6 +34,12 @@ const FlawSchema = z.strictObject({
   places: z.array(PlaceSchema).min(1),
   /** Where the fixed version does the same thing safely. */
   fixed: z.array(PlaceSchema).min(1),
+  /**
+   * Other weaknesses that one can see in the same lines and that the fix does not touch, by words
+   * that only the title of a claim about them has. Such a claim neither finds the flaw nor repeats
+   * it. A way around the fix does not belong here: that says the flaw is still there.
+   */
+  others: z.array(z.string().min(5).toLowerCase()).min(1).optional(),
   /** The files that the data passes through, in order. */
   route: z.array(z.string()).min(2).optional(),
 });

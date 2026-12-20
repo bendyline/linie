@@ -102,7 +102,6 @@ export const ARMS: readonly Arm[] = [
     project: { steps: [], links: true, checkAssumptions: true },
   }),
   arm('no-thinking', 'Models answer at once, also those that can think first', { thinking: 'off' }),
-  arm('thinking', 'The same as `product` now', { thinking: 'model-default' }),
   arm('thinking-judge', 'Models think only when they check a claim', { thinking: 'second-look' }),
   arm('tools', 'Threats are looked into with Linie’s tools, and the model writes a report', {
     project: { investigate: 'tools' },

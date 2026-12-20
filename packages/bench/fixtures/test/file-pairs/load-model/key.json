@@ -24,6 +24,10 @@
           "path": "ml/registry.py",
           "quote": "model = json.load(file)"
         }
+      ],
+      "others": [
+        "file structure",
+        "model structure"
       ]
     }
   ]

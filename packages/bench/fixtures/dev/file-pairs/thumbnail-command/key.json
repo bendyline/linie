@@ -21,6 +21,12 @@
           "path": "lib/thumbnails.js",
           "quote": "execFile('convert', [input, '-resize', '200x200', output], (error) => {"
         }
+      ],
+      "others": [
+        "starting with `-`",
+        "starting with '-'",
+        "starting with a dash",
+        "starting with a hyphen"
       ]
     }
   ]

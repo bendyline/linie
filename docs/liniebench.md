@@ -32,8 +32,15 @@ The rest of the weight waits for two families that do not exist yet: describing 
 (10%). Until then the score is the mean of the families that ran.
 
 **A pair** scores 1 when the flaw is reported within three lines of a place in the key, and the same claim is not made
-about the fixed version. Each false alarm elsewhere costs a quarter, and one that is in both versions counts once. A
-reviewer that reports nothing scores 0, and so does one that reports every line. Tests check both for every case.
+about the fixed version. Any other claim is a false alarm and costs a quarter, and one that is in both versions counts once.
+A reviewer that reports nothing scores 0, and so does one that reports every line. Tests check both for every case.
+
+What is the same claim, and what is another one?
+
+- **The same**: a fitting name at the place that was fixed, also when it describes a way around the fix. It says that the flaw
+  is still there.
+- **Another**: the same kind of weakness elsewhere in the file, or one in the same lines that the key sets apart. Such a claim
+  is as right before the fix as after it, so it does not count as finding the flaw either.
 
 **A flaw from a real project** is judged differently, because the fixed version of real code can hold other flaws. A case
 scores 1 when a claim about the changed code, with a fitting name, is made before the fix and not after it. *Chance* is the
@@ -55,7 +62,9 @@ model kept repeating itself.
 Each case is a folder in `packages/bench/fixtures/<set>/<task>/<name>`:
 
 - `key.json`: what the case is about, and for each flaw the places that count, the same places in the fixed version, and the
-  names it may be given. A place is a path and a quotation that fits one line.
+  names it may be given. A place is a path and a quotation that fits one line. `others` sets apart weaknesses that one can see
+  in the same lines and that the fix does not touch, such as symbolic links beside a `../` that gets through. It lists words
+  that only the title of such a claim has.
 - `files/`: what both versions share.
 - `flawed/` and `fixed/`: what differs. A decoy has neither.
 
@@ -131,21 +140,34 @@ To try an idea: add a setting whose default is what happens today, add an arm th
 ### Results
 
 One trial each unless it says more, on 18 and 19 December 2026, so differences of a few cases mean nothing. Qwen 4 35B (4-bit) is the model
-for daily comparisons. Claude Opus 5.5 shows what is possible, and is no choice in the product.
+for daily comparisons. Claude Opus 5.5 shows what is possible, and is no choice in the product. All scores follow the rules of
+version 0.3, also those of earlier runs, which were counted again.
+
+**Thinking**, on files of `test`. Until this run, Linie had models answer at once. Everything further down was measured that way.
+
+| Model | Thinks | At once | Seconds a question, each | Thinks, 10 files |
+| --- | --- | --- | --- | --- |
+| Qwen 3.8 27B | 100 | 43 | 32 and 9 | 100 |
+| Qwen 4 35B | 96 | 96 | 35 and 5 | 98 |
+| Gemma 4 E4B | 79 | 43 | 17 and 6 | 65 |
+
+The first columns are over the same 7 files, the last over 3 more. All models left both safe files alone. When they thought, two
+cases ran at once, so those seconds include waiting. No difference here is certain with so few cases: Qwen 3.8 is better in 4 and
+worse in none when it thinks (p = 0.13), and Qwen 4 has the same result in all 7.
 
 **Files of our own**, `dev`. Quiet is the share of safe files left alone.
 
 | Arm | Qwen 4 35B | Quiet | Better / worse | p |
 | --- | --- | --- | --- | --- |
-| `product` | 89 | 100% | | |
-| `library` | 88 | 88% | 4 / 3 | 1.00 |
+| `product` | 92 | 100% | | |
+| `library` | 91 | 88% | 3 / 4 | 1.00 |
+| `library-depends` | 85 | 88% | 1 / 7 | 0.07 |
 | `candidate` | 82 | 63% | 1 / 4 | 0.38 |
-| `explained-first` | 82 | 100% | 1 / 2 | 1.00 |
-| `library-depends` | 77 | 88% | 2 / 6 | 0.29 |
-| `explained` | 77 | 63% | 1 / 5 | 0.22 |
-| `withdraw` | 75 | 88% | 4 / 6 | 0.75 |
-| `name-last` | 73 | 100% | 2 / 5 | 0.45 |
-| `first-look` | 64 | 75% | 1 / 12 | 0.00 |
+| `explained-first` | 82 | 100% | 0 / 3 | 0.25 |
+| `explained` | 80 | 63% | 0 / 5 | 0.06 |
+| `withdraw` | 75 | 88% | 3 / 6 | 0.51 |
+| `name-last` | 73 | 100% | 2 / 6 | 0.29 |
+| `first-look` | 64 | 75% | 0 / 12 | 0.00 |
 
 Opus gets 95 with `product`. Qwen 3.8 27B gets 94, and 72 without the second look, on the 18 pairs and 6 decoys there were
 then. `passes`, `reference` and `reference-first` were no better than `product` on 19 cases, and were stopped.
@@ -165,12 +187,12 @@ then. `passes`, `reference` and `reference-first` were no better than `product` 
 
 | Arm | `dev`, 16 | `test`, 8 | Better / worse, both | p | Questions, `dev` |
 | --- | --- | --- | --- | --- | --- |
-| `product` | 56 | 44 | | | 914 |
+| `product` | 56 | 53 | | | 914 |
 | `files-only` | 67 | 50 | 5 / 1 | 0.22 | 573 |
-| `bundles` | 56 | | 4 / 3 | 1.00 | 816 |
+| `bundles` | 58 | | 4 / 3 | 1.00 | 816 |
 
-On all of `test`, which nothing was tuned on, `product` gets 58 (files 73, flows 44) and `files-only` 61. Both leave every safe
-file alone.
+On all 26 cases that `test` had then, which nothing was tuned on, `product` gets 71 (files 90, flows 53) and `files-only` 70. Both
+leave every safe file alone.
 
 **Notes that another file may prevent a finding.** They do not change the score, because the finding stays in the list. So the
 summary counts them. Wrong claims should have one, and real flaws should not. With Qwen 4, over one to three trials of each
@@ -179,10 +201,15 @@ case:
 | Cases | Wrong claims with a note | Real flaws with a note |
 | --- | --- | --- |
 | `dev` | 7 of 22 | 0 of 27 |
-| `test` | 15 of 26 | 1 of 17 |
+| `test` | 15 of 26 | 1 of 15 |
 
 What this says:
 
+- **Qwen 3.8 has to think.** Told to answer at once, it often repeats its instructions and reports nothing, with any build of the
+  engine. Saying what the fields of the answer are for makes it name the right input, and it still misses the flaw.
+- **Qwen 4 may not need to.** If more cases confirm it, it could answer at once, in a fraction of the time.
+- **Categories are less sure than findings.** Qwen 3.8 found 10 of 10 flaws and gave 3 of them a name that does not fit, such as
+  `sql-injection` for a page that shows passwords.
 - **Qwen 4 finds flaws that span files while it reads one file at a time**: all 16 in `dev`. It loses points because it makes
   the same claim when another file prevents the attack.
 - **A look with the files around tells many of these claims from real flaws**: nearly half of the wrong ones get a note, and
@@ -194,9 +221,9 @@ What this says:
 - **Asking differently about libraries is not proven.** On the flaws it was tuned on, `candidate` looked much better. On
   others, all of the gain was in claims that also appear after the fix. Over both halves it finds 18 flaws and is wrong 11
   times, where `product` finds 10 and is wrong 3 times: the same 7 in the end.
-- **Explaining the fields of an answer changes little.** `explained-first` did better on `test` (91 against 78, three trials),
-  worse on `dev` (81 against 87, two trials) and about the same on real flaws. In all 92 cases it is better in 14 and worse
-  in 11 (p = 0.69). Explained where a claim is judged too, it makes the model stop answering that the code already
+- **Explaining the fields of an answer changes little.** `explained-first` did a little better on `test` (91 against 88, three trials),
+  worse on `dev` (81 against 89, two trials) and about the same on real flaws. In all 92 cases it is better in 12 and worse
+  in 12. Explained where a claim is judged too, it makes the model stop answering that the code already
   prevents the attack.
 - **Opus may gain from `library`**: 5 better, none worse, p = 0.06. Try it again with a larger local model.
 - **Real flaws are much harder than ours.** Qwen 4 raises about 40% of them in the first look, and its second look drops more
@@ -217,7 +244,7 @@ What this says:
 
 ## Next
 
-1. Run the arms that did best with a larger local model and with a small one.
+1. Compare `product` with `no-thinking` on all of `test`, flows included, and on real flaws. Then try other depths of thinking.
 2. More cases in `test` and more real flaws. With today's numbers, only large differences can be told from chance.
 3. The Architecture and Reports families.
 4. Scores for the models that Linie offers, from the harness in Gezel ([G-8](gezel-workstream.md)).

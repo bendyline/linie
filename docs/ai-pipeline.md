@@ -60,7 +60,7 @@ HIGH  Fetches any address
   ([0004](decisions/0004-ai-cannot-clear-findings.md)).
 - The note goes when either of the two files changes, until a model has looked again.
 
-In [Liniebench](liniebench.md#results), with Qwen 4 35B, 22 of 48 wrong claims got a note, and 1 of 44 real flaws. Reviews of
+In [Liniebench](liniebench.md#results), with Qwen 4 35B, 22 of 48 wrong claims got a note, and 1 of 42 real flaws. Reviews of
 those projects took about a sixth longer. `{"recheck": "off"}` in a `--strategy` file leaves the step out.
 
 ## The ladder
@@ -91,7 +91,7 @@ Not at finding flaws. On 24 projects with a flaw that spans files, with Qwen 4 3
 | | Score | Questions |
 | --- | --- | --- |
 | Review each file | 61 | 727 |
-| Then climb the whole ladder | 52 | 1,239 |
+| Then climb the whole ladder | 55 | 1,239 |
 
 The score counts finding the flaw and leaving the fixed version alone. The model already finds nearly every one of these flaws
 when it reads the files one at a time, so the ladder can only add false claims. With such a small number of projects, chance

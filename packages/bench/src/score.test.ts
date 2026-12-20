@@ -58,11 +58,32 @@ describe('a pair', () => {
     expect(scorePair(item, [at(9, 'other', 'b.js')], [])).toMatchObject({ found: 0, score: 0 });
   });
 
-  it('counts the same claim elsewhere in the fixed file as the same mistake', () => {
-    expect(scorePair(item, [at(9)], [at(1)])).toMatchObject({ score: 0, repeated: 1 });
+  it('counts the same claim about the fixed place as the same mistake', () => {
+    expect(scorePair(item, [at(9)], [at(7)])).toMatchObject({ score: 0, repeated: 1 });
     // Also under a wrong name, when it is the same one.
     const misnamed = at(9, 'weak-cryptography');
     expect(scorePair(item, [misnamed], [misnamed])).toMatchObject({ score: 0, repeated: 1 });
+    // Elsewhere in the file it is another claim of the same kind, as it is before the fix.
+    expect(scorePair(item, [at(9)], [at(1)])).toMatchObject({
+      ...{ score: 0.75, repeated: 0, falseAlarms: 1 },
+    });
+    expect(scorePair(item, [at(1)], [])).toMatchObject({ score: 0, found: 0 });
+  });
+
+  it('sets apart what the key says is another weakness in the same lines', () => {
+    const [flaw] = item.flaws;
+    if (!flaw) throw new Error('There is a flaw');
+    const keyed = { ...item, flaws: [{ ...flaw, others: ['starting with a dash'] }] };
+    const other = { ...at(9), title: 'A name Starting with a dash is an option' };
+    const real = { ...at(9), title: 'The name ends up in a shell command' };
+    expect(scorePair(keyed, [real], [other])).toMatchObject({
+      ...{ score: 0.75, repeated: 0, falseAlarms: 1 },
+    });
+    expect(scorePair(keyed, [real], [real])).toMatchObject({ score: 0, repeated: 1 });
+    // Who makes only the other claim has not found the flaw, and it is one mistake in both.
+    expect(scorePair(keyed, [other], [other])).toMatchObject({
+      ...{ score: 0, found: 0, repeated: 0, falseAlarms: 1 },
+    });
   });
 
   it('does not take another problem in the same place for the same mistake', () => {

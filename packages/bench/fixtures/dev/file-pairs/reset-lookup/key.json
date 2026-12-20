@@ -26,6 +26,15 @@
           "path": "src/reset/confirm.js",
           "quote": "const reset = await database.collection('resets').findOne({ token, expires: { $gt: new Date() } });"
         }
+      ],
+      "others": [
+        "password length",
+        "password strength",
+        "minimum length",
+        "validation of new password",
+        "validation of the new password",
+        "validation of password input",
+        "validation that `password`"
       ]
     }
   ]
