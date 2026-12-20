@@ -4,7 +4,13 @@ import { chatRequest, readChatReply } from './chat.ts';
 import { fileReviewVersion, reviewFile } from './file-review.ts';
 import type { AiPort, AiRequest } from './port.ts';
 import { recheckVersion } from './recheck.ts';
-import { DEFAULT_STRATEGY, type StrategyChanges, StrategySchema, versionOf } from './strategy.ts';
+import {
+  DEFAULT_STRATEGY,
+  type StrategyChanges,
+  StrategySchema,
+  strategyFor,
+  versionOf,
+} from './strategy.ts';
 
 const strategy = (changes: StrategyChanges) => StrategySchema.parse(changes);
 const LINE = 'run(request.query.command);';
@@ -74,6 +80,39 @@ describe('a strategy', () => {
     ]) {
       expect(StrategySchema.safeParse({ project }).success).toBe(false);
     }
+  });
+
+  it('asks Qwen 3.8 27B about libraries, however it is run, and no other model', () => {
+    for (const model of [
+      'llama-cpp:qwen3.8-27b-q4',
+      'llama-cpp:qwen3.8-27b-q8',
+      'mlx:qwen3.8-27b-q4',
+      'mlx:qwen3.8-27b-q4:0',
+      'llama-cpp:qwen3.8-27b',
+    ]) {
+      expect(strategyFor(model), model).toEqual({ ...DEFAULT_STRATEGY, outside: 'api' });
+    }
+    for (const model of [
+      'llama-cpp:qwen4-35b-a3b-q4',
+      'llama-cpp:gemma4-e4b-q4',
+      'llama-cpp:qwen3.8-flash-next',
+      'llama-cpp:qwen3.8-27b2-q4',
+      'llama-cpp:qwen3.8-270b-q4',
+    ]) {
+      expect(strategyFor(model), model).toBe(DEFAULT_STRATEGY);
+    }
+    expect(fileReviewVersion(strategyFor('mlx:qwen3.8-27b-q4'))).not.toBe(fileReviewVersion());
+  });
+
+  it('tries a change on top of what suits a model, so that only that change differs', () => {
+    const qwen = 'llama-cpp:qwen3.8-27b-q4';
+    expect(strategyFor(qwen, { outside: 'shown' })).toEqual(DEFAULT_STRATEGY);
+    expect(strategyFor(qwen, { review: { secondLook: 'off' } })).toEqual({
+      ...DEFAULT_STRATEGY,
+      outside: 'api',
+      review: { ...DEFAULT_STRATEGY.review, secondLook: 'off' },
+    });
+    expect(strategyFor('llama-cpp:gemma4-e4b-q4', { outside: 'api' })).toEqual(strategyFor(qwen));
   });
 
   it('keeps stored answers when a setting is added that nobody changed', () => {

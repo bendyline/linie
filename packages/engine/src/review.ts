@@ -4,7 +4,7 @@ import { type FileReview, fileReviewVersion, reviewFile } from './ai/file-review
 import type { AiPort } from './ai/port.ts';
 import { type Candidate, isReviewable, reviewPriority } from './ai/priority.ts';
 import type { Reference } from './ai/reference.ts';
-import { DEFAULT_STRATEGY, type Strategy } from './ai/strategy.ts';
+import { type Strategy, strategyFor } from './ai/strategy.ts';
 import { type FileAnalysis, decode } from './analyzers/analyze-content.ts';
 import { fileKind, placeOf } from './analyzers/file-kind.ts';
 import { contentOf, contentRequest } from './content.ts';
@@ -125,7 +125,7 @@ export function planReviews(
   {
     model,
     maxFiles,
-    strategy = DEFAULT_STRATEGY,
+    strategy = strategyFor(model),
     reference,
   }: Pick<ReviewOptions, 'model' | 'maxFiles' | 'strategy' | 'reference'>,
 ): { jobs: Job[]; total: number; order: string[] } {

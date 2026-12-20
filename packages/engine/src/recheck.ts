@@ -2,7 +2,7 @@ import type { Corpus, Snapshot } from '@bendyline/linie';
 import type { ContentStore } from '@bendyline/linie-store';
 import { z } from 'zod';
 import { type Prevented, PreventedSchema, recheckFindings, recheckVersion } from './ai/recheck.ts';
-import { DEFAULT_STRATEGY } from './ai/strategy.ts';
+import { strategyFor } from './ai/strategy.ts';
 import { type AssessCorpusOptions, gather, newestResult, rememberIn } from './assessment.ts';
 
 const STEP = 'ai-recheck-step';
@@ -20,7 +20,7 @@ export async function recheckCorpus(
   snapshot: Snapshot,
   options: AssessCorpusOptions,
 ): Promise<void> {
-  const { ai, model, signal, seed, strategy = DEFAULT_STRATEGY, reference = null } = options;
+  const { ai, model, signal, seed, strategy = strategyFor(model), reference = null } = options;
   const version = recheckVersion(strategy, reference);
   const { material } = gather(store, corpus, snapshot, {
     ...{ model, strategy, reference, maxFiles: MAX_FILES },

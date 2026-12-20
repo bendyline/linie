@@ -18,7 +18,12 @@ import {
   severityRank,
 } from '@bendyline/linie';
 import { Engine } from '@bendyline/linie-engine';
-import { type AiPort, type Strategy, StrategySchema } from '@bendyline/linie-engine/ai';
+import {
+  type AiPort,
+  type StrategyChanges,
+  StrategySchema,
+  strategyFor,
+} from '@bendyline/linie-engine/ai';
 import {
   REPORT_FORMATS,
   REPORT_TYPES,
@@ -173,7 +178,7 @@ export function createProgram(options: CliOptions = {}): Command {
           dependencies: flags.dependencies,
           model: flags.model,
           minutes: flags.minutes,
-          strategy: flags.strategy,
+          strategy: strategyIn(engine, flags),
           signal: options.signal,
           onProgress: (state) => progress(progressText(state)),
         });
@@ -224,10 +229,10 @@ export function createProgram(options: CliOptions = {}): Command {
     .addOption(strategyOption())
     .addHelpText('after', STRATEGY_HELP)
     .action(
-      run(async (engine, name: string, flags: { model?: string; strategy?: Strategy }) => {
+      run(async (engine, name: string, flags: StrategyFlags) => {
         const assessment = await engine.assess(name, {
           model: flags.model,
-          strategy: flags.strategy,
+          strategy: strategyIn(engine, flags),
           signal: options.signal,
           onProgress: (state) => progress(progressText(state)),
         });
@@ -823,7 +828,12 @@ interface ScanFlags {
   dependencies?: true;
   model?: string;
   minutes?: number;
-  strategy?: Strategy;
+  strategy?: StrategyChanges;
+}
+
+interface StrategyFlags {
+  model?: string;
+  strategy?: StrategyChanges;
 }
 
 interface InvestigateFlags {
@@ -873,8 +883,9 @@ Scans with --profile light, and npm, release, site and compare, use no model.`;
 const MAX_STRATEGY_BYTES = 64 * 1024;
 const STRATEGY_HELP = `
 A strategy changes how the model is questioned, to try something out. The file is JSON,
-such as {"review": {"secondLook": "off"}}. Reports show the newest answers, whatever the
-strategy. Set LINIE_HOME to another folder to keep an experiment apart.`;
+such as {"review": {"secondLook": "off"}}, and changes only what it names in the way Linie
+asks that model. Reports show the newest answers, whatever the strategy. Set LINIE_HOME to
+another folder to keep an experiment apart.`;
 
 function strategyOption(): Option {
   return new Option(
@@ -883,7 +894,12 @@ function strategyOption(): Option {
   ).argParser(readStrategy);
 }
 
-function readStrategy(file: string): Strategy {
+/** What a strategy file changes, on top of the way Linie asks the model that will answer. */
+function strategyIn(engine: Engine, { model, strategy }: StrategyFlags) {
+  return strategy && strategyFor(model ?? engine.settings.model ?? '', strategy);
+}
+
+function readStrategy(file: string): StrategyChanges {
   const path = resolve(file);
   let json: unknown;
   try {
@@ -893,7 +909,8 @@ function readStrategy(file: string): Strategy {
     throw new InvalidArgumentError(`Cannot read ${path}. ${(error as Error).message}`);
   }
   const strategy = StrategySchema.safeParse(json);
-  if (strategy.success) return strategy.data;
+  // Only what it names, so that the rest is what suits the model.
+  if (strategy.success) return json as StrategyChanges;
   const [issue] = strategy.error.issues;
   throw new InvalidArgumentError(
     `${path} is not a strategy. ${issue?.path.join('.') ?? ''} ${issue?.message ?? ''}`,

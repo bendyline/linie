@@ -15,20 +15,28 @@ const MODEL = {
   recommended: true,
   toolTurns: true,
 };
+/** A model that Linie asks in another way than the rest. */
+const QWEN = 'test:qwen3.8-27b-q4';
 
 /** Reviews files by a rule of its own: a line with `BAD` is a problem. */
 class FakeAi implements AiPort {
   parallel = 1;
   readonly paths: string[] = [];
   readonly prepared: string[] = [];
+  readonly prompts: string[] = [];
   answer: (path: string) => string | null = () => null;
 
-  listModels = async () => [MODEL, { ...MODEL, id: 'test:missing', installed: false }];
+  listModels = async () => [
+    MODEL,
+    { ...MODEL, id: 'test:missing', installed: false },
+    { ...MODEL, id: QWEN, name: 'Qwen 3.8', recommended: false },
+  ];
   prepareModel = async (id: string) => {
     this.prepared.push(id);
   };
   close = async () => {};
   complete = async ({ prompt }: AiRequest) => {
+    this.prompts.push(prompt);
     if (prompt.includes('Task: check a claim')) {
       const second = { entryQuote: 'BAD', protectionQuote: 'none', reason: '', verdict: 'real' };
       const entry = /^\d+: (.*BAD.*)$/m.exec(prompt)?.[1];
@@ -152,6 +160,24 @@ describe('a scan with a model', () => {
     await scan({ strategy: StrategySchema.parse({ review: { secondLook: 'off' } }) });
     expect(engine.usage.questions).toBe(3);
     expect(engine.result('app').findings).toMatchObject([{ confidence: 'low' }]);
+  });
+
+  it('asks each model in the way that suits it, and counts what is left the same way', async () => {
+    write({ 'api.js': '// BAD' });
+    const aboutLibraries = () =>
+      ai.prompts.filter((text) => /(belong to|code of) a library/.test(text));
+    await engine.scan('app');
+    engine.settings = { ...engine.settings, model: QWEN };
+    expect(engine.filesToReview('app')).toBe(1);
+    await scan({ model: QWEN });
+    // The first look and the second.
+    expect(aboutLibraries()).toHaveLength(2);
+    expect(engine.filesToReview('app')).toBe(0);
+
+    ai.prompts.length = 0;
+    await scan();
+    expect(ai.prompts).not.toHaveLength(0);
+    expect(aboutLibraries()).toEqual([]);
   });
 
   it('uses no model unless asked', async () => {

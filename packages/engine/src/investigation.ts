@@ -31,7 +31,7 @@ import { caseFile } from './ai/research/case-file.ts';
 import { type ChatTurn, chatContext, runChatTurn } from './ai/research/chat.ts';
 import type { AttachedFiles, ResearchFile, ResearchProject } from './ai/research/project.ts';
 import { Desk, type Verdict, judgeEach } from './ai/research/turns.ts';
-import { DEFAULT_STRATEGY } from './ai/strategy.ts';
+import { strategyFor } from './ai/strategy.ts';
 import { decode } from './analyzers/analyze-content.ts';
 import { fileKind } from './analyzers/file-kind.ts';
 import { checkInjection } from './analyzers/injection.ts';
@@ -460,7 +460,7 @@ export async function askInInvestigation(
     turn.notes = state.notes.map(({ text, paths }) => ({ text, paths: [...paths] }));
     turn.sections = REMEDIATION_SECTIONS.filter((name) => state.sections.has(name));
     turn.issues = await judgeIssues(store, {
-      asker: { ai, model, strategy: DEFAULT_STRATEGY, reference, signal },
+      asker: { ai, model, strategy: strategyFor(model), reference, signal },
       desk: new Desk(project),
       issues: state.issues,
       findings: options.findings,

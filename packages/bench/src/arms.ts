@@ -6,6 +6,7 @@ import {
   type Strategy,
   type StrategyChanges,
   StrategySchema,
+  strategyFor,
 } from '@bendyline/linie-engine/ai';
 
 import type { Case } from './fixtures.ts';
@@ -21,7 +22,11 @@ export type Oracle = 'threat' | 'files' | 'hypothesis' | 'architecture';
 export interface Arm {
   id: string;
   label: string;
-  strategy: Strategy;
+  /**
+   * What it changes in how the product questions a model, which is not the same for every model.
+   * So each arm differs from `product` in one thing, whichever model it runs with.
+   */
+  changes: StrategyChanges;
   /** Whether a whole-project assessment follows the review of each file. */
   assess: boolean;
   oracle?: Oracle | undefined;
@@ -31,7 +36,13 @@ export interface Arm {
 export const PRODUCT = 'product';
 
 function arm(id: string, label: string, changes: StrategyChanges = {}, assess = true): Arm {
-  return { id, label, strategy: StrategySchema.parse(changes), assess };
+  StrategySchema.parse(changes); // A mistake shows when the benchmark starts.
+  return { id, label, changes, assess };
+}
+
+/** How an arm questions a model. */
+export function strategyOf(arm: Arm, model: string): Strategy {
+  return strategyFor(model, arm.changes);
 }
 
 function oracle(id: string, label: string, kind: Oracle, changes: StrategyChanges = {}): Arm {
@@ -67,6 +78,9 @@ export const ARMS: readonly Arm[] = [
     review: { secondLook: 'off' },
   }),
   arm('library', 'What a library is handed counts as data from outside', { outside: 'api' }),
+  arm('shown', 'Only what the code gets from users and networks counts as data from outside', {
+    outside: 'shown',
+  }),
   arm('depends', 'A weakness that needs a careless caller is kept, with low confidence', {
     dependent: 'keep',
   }),

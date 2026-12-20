@@ -52,7 +52,7 @@ import { createGezelPort } from './ai/gezel.ts';
 import type { AiPort, AiRequest, PrepareOptions, TurnRequest } from './ai/port.ts';
 import type { Reference } from './ai/reference.ts';
 import type { KeptTurns } from './ai/research/turns.ts';
-import { DEFAULT_STRATEGY, type Strategy } from './ai/strategy.ts';
+import { type Strategy, strategyFor } from './ai/strategy.ts';
 import { decode } from './analyzers/analyze-content.ts';
 import { hideSecrets } from './analyzers/secrets.ts';
 import { ASSESSMENT_ANALYZERS, assessCorpus } from './assessment.ts';
@@ -143,7 +143,7 @@ export interface EngineScanOptions extends Pick<ScanOptions, 'signal' | 'onProgr
   model?: string | undefined;
   /** Stop reviewing after this long. The next scan continues. */
   minutes?: number | undefined;
-  /** How to question the model. Only experiments and the benchmark change it. */
+  /** How to question the model, if not as suits it. Only experiments and the benchmark set it. */
   strategy?: Strategy | undefined;
 }
 
@@ -618,12 +618,12 @@ export class Engine {
   }
 
   async #reviewOptions(profile: ScanProfile, options: EngineScanOptions): Promise<ReviewOptions> {
-    const { strategy = DEFAULT_STRATEGY } = options;
+    const model = await this.#readyModel(options.model, options.signal);
+    const { strategy = strategyFor(model.id) } = options;
     const reference = this.#reference();
     if (strategy.reference !== 'none' && !reference) {
       throw new LinieError('This strategy needs the security reference, which is not here');
     }
-    const model = await this.#readyModel(options.model, options.signal);
     const { elsewhere = null } = model;
     // One elsewhere answers with text only (decision 0012).
     const runTurn = elsewhere ? undefined : this.ai.runTurn?.bind(this.ai);

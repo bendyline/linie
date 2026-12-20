@@ -1,10 +1,11 @@
 import { hash } from 'node:crypto';
+import { modelLabel } from '@bendyline/linie';
 import { z } from 'zod';
 
 /**
  * How Linie puts questions to a model: how much it shows at once, how often it
- * asks, and which steps it takes. People use the default. The benchmark tries
- * others, and a better one becomes the default.
+ * asks, and which steps it takes. People use the default, or what suits their
+ * model better. The benchmark tries others, and a better one becomes the default.
  */
 export const ASSESS_STEPS = ['overview', 'dataFlows', 'access'] as const;
 export type AssessStep = (typeof ASSESS_STEPS)[number];
@@ -126,6 +127,32 @@ export type Strategy = z.infer<typeof StrategySchema>;
 export type StrategyChanges = z.input<typeof StrategySchema>;
 
 export const DEFAULT_STRATEGY: Strategy = StrategySchema.parse({});
+
+/**
+ * Models that do better when they are asked another way, however they are run and quantized. Each
+ * change was measured with Liniebench on real code it was not tuned on: see docs/liniebench.md.
+ */
+const MODEL_STRATEGIES: readonly { model: RegExp; changes: StrategyChanges }[] = [
+  // Qwen 3.8 27B found 12 of 55 real flaws instead of 3, and left the safe files alone. On `test`
+  // it did better on 4 cases and worse on 5.
+  { model: /^qwen3\.8-27b($|[-:])/, changes: { outside: 'api' } },
+];
+
+/**
+ * How Linie questions a model when nobody chose a strategy. The benchmark tries `changes` to
+ * that, so what it compares differs from what people get in one thing, whatever the model.
+ */
+export function strategyFor(model: string, changes: StrategyChanges = {}): Strategy {
+  const suits = MODEL_STRATEGIES.find((entry) => entry.model.test(modelLabel(model)))?.changes;
+  if (!suits && Object.keys(changes).length === 0) return DEFAULT_STRATEGY;
+  const base = suits ?? {};
+  return StrategySchema.parse({
+    ...base,
+    ...changes,
+    review: { ...base.review, ...changes.review },
+    project: { ...base.project, ...changes.project },
+  });
+}
 
 /**
  * A version for answers, from everything that shapes them. Settings count only

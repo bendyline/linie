@@ -127,7 +127,9 @@ of `product` about 20 more for each case.
 ## Strategies and arms
 
 A strategy (`packages/engine/src/ai/strategy.ts`) holds every choice about how to question a model. Stored answers carry its
-version, so two strategies never mix. An arm is a named strategy to compare, listed in `packages/bench/src/arms.ts`.
+version, so two strategies never mix. `product` is what people get: the default, or for some models a way of asking that
+suits them better (`strategyFor`). An arm is a change to that, listed in `packages/bench/src/arms.ts`, so it differs from
+`product` in one thing whichever model runs it.
 
 | Arm | Differs from `product` in |
 | --- | --- |
@@ -137,6 +139,7 @@ version, so two strategies never mix. An arm is a named strategy to compare, lis
 | `overview-only` | Leaves out data flows and access control |
 | `first-look` | Believes a concern without a second look |
 | `library` | Explains that the arguments of a library's functions can come from an attacker |
+| `shown` | Does not. Qwen 3.8 27B has been asked as `library` does since 20 December 2026, and every other model as `shown` does |
 | `depends` | Keeps a weakness that only a careless caller makes harmful, with low confidence |
 | `library-depends` | Both |
 | `name-last` | Asks for the category of a problem after its description, not before |
@@ -189,7 +192,8 @@ To try an idea: add a setting whose default is what happens today, add an arm th
 
 One trial each unless it says more, from 18 to 20 December 2026, so differences of a few cases mean nothing. Qwen 4 35B (4-bit) is the model
 for daily comparisons. Claude Opus 5.5 shows what is possible, and is no choice in the product. All scores follow the rules of
-version 0.3, also those of earlier runs, which were counted again.
+version 0.3, also those of earlier runs, which were counted again. Until 20 December, `product` asked Qwen 3.8 as `shown`
+does now, so it does in these tables.
 
 **Models**, with `product`, thinking as much as their makers have them do. `test` has 39 cases and `real-dev` 28. Chance is in
 brackets.
@@ -223,6 +227,20 @@ nothing at all.
 | `product` | 4 (4) | 1 | 88% | | |
 | `explained-first` | 7 (0) | 3 | 84% | 3 / 1 | 0.63 |
 | `library` | 18 (0) | 5 | 64% | 5 / 0 | 0.06 |
+
+`library` was then tried on `real`, which it was not chosen on, and on `test`:
+
+| Cases | `product` | `library` | Better / worse | p |
+| --- | --- | --- | --- | --- |
+| `real`, 27 of 28 | 7 (0) | 26 (7) | 4 / 1 | 0.38 |
+| `real` and `real-dev` | 5 (2) | 22 (4) | 9 / 1 | 0.02 |
+| `test`, files | 95 | 88 | | |
+| `test`, flows | 43 | 38 | 4 / 5 with the files | 1.00 |
+| `test`, quiet | 100% | 100% | | |
+
+It makes about three times as many claims on real code, 32 against 10 in 110 reviews. Nobody has checked those that are not about a
+known flaw. Asking both ways finds no more real flaws than `library` alone. One file of `real` is left out, because Qwen 3.8 repeats a
+digit in its thinking until Gezel stops it, in every attempt and either way.
 
 **Files of our own**, `dev`. Quiet is the share of safe files left alone.
 
@@ -306,8 +324,8 @@ What this says:
   file does not show an attacker, which the code of a library rarely does.
 - **Qwen 3.8 is nearly silent on real code.** It raised nothing in 51 of 58 answers on `real-dev`, and 1 of the 28 flaws. Often it
   took `untrustedInput` for a question about the file it was shown, or wrote that it cannot see who calls the code.
-  Told that the arguments of a library can come from an attacker, it found 5 flaws, and none of those claims stayed after the fix.
-  That is from one run, on the cases for trying things out.
+  Told that the arguments of a library can come from an attacker, it found 12 flaws in 55 cases instead of 3.
+  On files of our own it did about as well as before, and left every safe file alone.
 
 ## For the harness
 
@@ -327,7 +345,8 @@ What this says:
 [Systemic analysis](systemic-analysis.md) has the plan. In short:
 
 1. Ask about code whose callers are not shown in a way that neither silences Qwen 3.8 nor makes Qwen 4 drop what it found. Tune on
-   `real-dev` and confirm on `real`. First see whether `library` holds up there with Qwen 3.8, and what it costs on files that are safe.
+   `real-dev` and confirm on `real`. With Qwen 3.8, `library` held up there, and is now how Linie asks it. Try it with Qwen 4
+   when it thinks, and with Gemma.
 2. Run the arms and oracles on the system cases, and read the funnel.
 3. More hosts, in `dev`, `test` and the holdout set, and more real flaws. With today's numbers, only large differences can be
    told from chance.

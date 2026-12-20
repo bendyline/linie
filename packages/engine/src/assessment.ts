@@ -22,7 +22,7 @@ import type { ProjectFile, ProjectMaterial } from './ai/material.ts';
 import type { AiPort } from './ai/port.ts';
 import type { Reference } from './ai/reference.ts';
 import type { KeptTurns } from './ai/research/turns.ts';
-import { DEFAULT_STRATEGY, type Strategy } from './ai/strategy.ts';
+import { type Strategy, strategyFor } from './ai/strategy.ts';
 import { type FileAnalysis, decode } from './analyzers/analyze-content.ts';
 import { fileKind, placeOf } from './analyzers/file-kind.ts';
 import { contentOf, contentRequest } from './content.ts';
@@ -64,7 +64,7 @@ export async function assessCorpus(
   snapshot: Snapshot,
   options: AssessCorpusOptions,
 ): Promise<Assessment> {
-  const { ai, model, signal, seed, strategy = DEFAULT_STRATEGY, reference = null } = options;
+  const { ai, model, signal, seed, strategy = strategyFor(model), reference = null } = options;
   const given = options.given && GivenSchema.parse(options.given);
   // What it was handed shapes the answers as much as the questions do.
   const asked = assessmentVersion(strategy, reference);

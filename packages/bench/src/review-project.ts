@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path';
 import type { ScanResult } from '@bendyline/linie';
 import { Engine } from '@bendyline/linie-engine';
 import type { AiPort, Given, KeptTurns, Reference } from '@bendyline/linie-engine/ai';
-import type { Arm } from './arms.ts';
+import { type Arm, strategyOf } from './arms.ts';
 import type { Files } from './fixtures.ts';
 
 export interface ReviewOptions {
@@ -30,7 +30,7 @@ export interface Reviewed extends ScanResult {
 /** Review files as the product does, in a data folder that nothing else has touched. */
 export async function reviewProject(files: Files, options: ReviewOptions): Promise<Reviewed> {
   const { ai, model, seed, arm, assess, reference, turns, given } = options;
-  const { strategy } = arm;
+  const strategy = strategyOf(arm, model);
   const scratch = mkdtempSync(join(tmpdir(), 'liniebench-'));
   const folder = join(scratch, 'project');
   for (const [path, text] of Object.entries(files)) {

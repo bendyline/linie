@@ -36,6 +36,9 @@ Other details:
   side by side. A mixture-of-experts model gains much from that, a dense one little.
 - Long files are split into overlapping parts. Minified and very long files are skipped, and counted.
 - An answer is stored by file content, question and model. Changing the question or the model asks again.
+- A model may be asked a little differently where [Liniebench](liniebench.md#results) showed that it does better. Qwen 3.8 27B
+  is told that the arguments of a library's functions can come from an attacker. It then found 12 of 55 real flaws instead of
+  3, and left the safe files alone.
 - Files are read in order of [priority](scan-pipeline.md#priority). A scan can stop at any file and continue later.
 
 ## Looking again with the files around

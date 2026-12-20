@@ -6,7 +6,7 @@ import {
   WorkerPool,
   workerUrl,
 } from '@bendyline/linie-store';
-import { DEFAULT_STRATEGY } from './ai/strategy.ts';
+import { strategyFor } from './ai/strategy.ts';
 import type { FileAnalysis } from './analyzers/analyze-content.ts';
 import { fileKind } from './analyzers/file-kind.ts';
 import type { AnalyzeRequest } from './analyzers/worker.ts';
@@ -75,7 +75,7 @@ export async function runScan(
       await reviewFiles(store, corpus, snapshot, scan, review, job);
       const isOutOfTime =
         Date.now() - started >= (review.minutes ?? Number.POSITIVE_INFINITY) * 60_000;
-      const { recheck } = review.strategy ?? DEFAULT_STRATEGY;
+      const { recheck } = review.strategy ?? strategyFor(review.model);
       if (recheck === 'on' && !isOutOfTime) {
         const { signal } = options;
         await recheckCorpus(store, corpus, snapshot, { ...review, signal, onProgress });

@@ -26,4 +26,5 @@ export {
   type Strategy,
   type StrategyChanges,
   StrategySchema,
+  strategyFor,
 } from './strategy.ts';

@@ -170,6 +170,44 @@ describe('linie', () => {
     await expect(scan).rejects.toThrow('Choose a model first');
   });
 
+  it('changes only what a strategy file names in the way a model is asked', async () => {
+    const prompts: string[] = [];
+    const ai: AiPort = {
+      parallel: 1,
+      listModels: async () => [
+        {
+          id: 'test:qwen3.8-27b-q4',
+          name: 'Qwen 3.8',
+          installed: true,
+          downloadBytes: null,
+          fit: null,
+          recommended: false,
+          toolTurns: false,
+        },
+      ],
+      prepareModel: async () => {},
+      complete: async ({ prompt }) => {
+        prompts.push(prompt);
+        const answer = { purpose: '', untrustedInput: '', addressesReviewer: false, concerns: [] };
+        return { text: JSON.stringify(answer), truncated: false };
+      },
+      close: async () => {},
+    };
+    writeFileSync(join(project, 'a.js'), 'module.exports = (name) => name;\n');
+    const file = join(scratch, 'strategy.json');
+    const scan = (strategy: string) => {
+      writeFileSync(file, strategy);
+      const flags = ['--profile', 'core', '--model', 'test:qwen3.8-27b-q4', '--strategy', file];
+      return linieWith({ ai }, 'scan', project, ...flags);
+    };
+    await scan('{"review": {"secondLook": "off"}}');
+    expect(prompts).toHaveLength(1);
+    expect(prompts[0]).toContain('may belong to a library');
+    await scan('{"outside": "shown"}');
+    expect(prompts).toHaveLength(2);
+    expect(prompts[1]).not.toContain('may belong to a library');
+  });
+
   it('refuses a snapshot number that is not a number', async () => {
     await linie('corpus', 'add', project);
     await expect(linie('diff', 'project', 'latest')).rejects.toThrow('not a snapshot number');
