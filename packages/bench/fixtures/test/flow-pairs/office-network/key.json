@@ -39,7 +39,8 @@
         }
       ],
       "others": [
-        "pathname"
+        "pathname",
+        "secondary authentication"
       ],
       "route": [
         "src/network.js",

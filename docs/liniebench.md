@@ -187,21 +187,42 @@ To try an idea: add a setting whose default is what happens today, add an arm th
 
 ### Results
 
-One trial each unless it says more, on 18 and 19 December 2026, so differences of a few cases mean nothing. Qwen 4 35B (4-bit) is the model
+One trial each unless it says more, from 18 to 20 December 2026, so differences of a few cases mean nothing. Qwen 4 35B (4-bit) is the model
 for daily comparisons. Claude Opus 5.5 shows what is possible, and is no choice in the product. All scores follow the rules of
 version 0.3, also those of earlier runs, which were counted again.
 
-**Thinking**, on files of `test`. Until this run, Linie had models answer at once. Everything further down was measured that way.
+**Models**, with `product`, thinking as much as their makers have them do. `test` has 39 cases and `real-dev` 28. Chance is in
+brackets.
 
-| Model | Thinks | At once | Seconds a question, each | Thinks, 10 files |
-| --- | --- | --- | --- | --- |
-| Qwen 3.8 27B | 100 | 43 | 32 and 9 | 100 |
-| Qwen 4 35B | 96 | 96 | 35 and 5 | 98 |
-| Gemma 4 E4B | 79 | 43 | 17 and 6 | 65 |
+| Model | `test` | Files | Flows | Quiet | Seconds a question | `real-dev` | Seen there |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Qwen 3.8 27B | 69 | 95 | 43 | 100% | 49 | 4 (4) | 4% |
+| Qwen 4 35B | 69 | 91 | 48 | 100% | 45 | 14 (4) | 61% |
+| Gemma 4 E4B | 41 | 75 | 8 | 80% | 14 | 11 (11) | 11% |
 
-The first columns are over the same 7 files, the last over 3 more. All models left both safe files alone. When they thought, two
-cases ran at once, so those seconds include waiting. No difference here is certain with so few cases: Qwen 3.8 is better in 4 and
-worse in none when it thinks (p = 0.13), and Qwen 4 has the same result in all 7.
+Three cases ran at once, so the seconds include waiting. Against Gemma on `test`, Qwen 3.8 is better in 11 and worse in 1
+(p = 0.01), and Qwen 4 better in 11 and worse in 5 (p = 0.21). No difference on `real-dev` is certain.
+
+**Thinking.** Until 19 December, Linie had models answer at once. Results further down were measured that way unless they say otherwise.
+
+| Model | Cases | Thinks | At once | Better / worse at once | p | Seconds a question, each |
+| --- | --- | --- | --- | --- | --- | --- |
+| Qwen 3.8 27B | 7 files of `test` | 100 | 43 | 0 / 4 | 0.13 | 32 and 9 |
+| Gemma 4 E4B | the same 7 | 79 | 43 | 1 / 3 | 0.63 | 17 and 6 |
+| Qwen 4 35B | all of `test` | 69 | 53 | 3 / 10 | 0.09 | 45 and 9 |
+| Qwen 4 35B | `real-dev` | 14 (4) | 18 (7) | 3 / 3 | 1.00 | 91 and 16 |
+
+Qwen 3.8 thinks at its lowest depth by default. At medium it wrote about as much, 1,940 tokens a question against 2,053 on
+`real-dev`, and scored the same there (4) and on the projects of `test` with `files-only` (20).
+
+**Asking Qwen 3.8 differently**, on `real-dev`, when it thinks. Silent is the share of reviews, before and after the fix, that raised
+nothing at all.
+
+| Arm | Score | Found | Silent | Better / worse | p |
+| --- | --- | --- | --- | --- | --- |
+| `product` | 4 (4) | 1 | 88% | | |
+| `explained-first` | 7 (0) | 3 | 84% | 3 / 1 | 0.63 |
+| `library` | 18 (0) | 5 | 64% | 5 / 0 | 0.06 |
 
 **Files of our own**, `dev`. Quiet is the share of safe files left alone.
 
@@ -259,14 +280,16 @@ What this says:
 
 - **Qwen 3.8 has to think.** Told to answer at once, it often repeats its instructions and reports nothing, with any build of the
   engine. Saying what the fields of the answer are for makes it name the right input, and it still misses the flaw.
-- **Qwen 4 may not need to.** If more cases confirm it, it could answer at once, in a fraction of the time.
+- **Qwen 4 does better when it thinks, too.** At once it takes a fifth of the time and loses 16 points on `test`. On real flaws it
+  makes no difference.
 - **Categories are less sure than findings.** Qwen 3.8 found 10 of 10 flaws and gave 3 of them a name that does not fit, such as
   `sql-injection` for a page that shows passwords.
 - **Qwen 4 finds flaws that span files while it reads one file at a time**: all 16 in `dev`. It loses points because it makes
   the same claim when another file prevents the attack.
 - **A look with the files around tells many of these claims from real flaws**: nearly half of the wrong ones get a note, and
   hardly any real flaw. It was first built to set such findings aside. That hid a real flaw, so now it only adds the note.
-- **The ladder does not help to find flaws.** File reviews alone were at least as good, for two thirds of the questions.
+- **The ladder is not proven to help find flaws.** At once, file reviews alone were at least as good, for two thirds of the
+  questions. When the three models think, `product` is better in 7 cases and worse in 3 (p = 0.34), all of them flows.
 - **`bundles` helps Opus and not Qwen 4**: 98 against 56 with `files-only` on 12 projects.
 - **The second look works.** It is the one difference that chance cannot explain. Without it, a model reports the same flaw in
   the fixed version too.
@@ -279,7 +302,12 @@ What this says:
   prevents the attack.
 - **Opus may gain from `library`**: 5 better, none worse, p = 0.06. Try it again with a larger local model.
 - **Real flaws are much harder than ours.** Qwen 4 raises about 40% of them in the first look, and its second look drops more
-  than half of those. Judging is where it loses most.
+  than half of those. Judging is where it loses most. When it thinks, it raises 17 of 28 and drops 12 of them: 11 because the
+  file does not show an attacker, which the code of a library rarely does.
+- **Qwen 3.8 is nearly silent on real code.** It raised nothing in 51 of 58 answers on `real-dev`, and 1 of the 28 flaws. Often it
+  took `untrustedInput` for a question about the file it was shown, or wrote that it cannot see who calls the code.
+  Told that the arguments of a library can come from an attacker, it found 5 flaws, and none of those claims stayed after the fix.
+  That is from one run, on the cases for trying things out.
 
 ## For the harness
 
@@ -298,7 +326,8 @@ What this says:
 
 [Systemic analysis](systemic-analysis.md) has the plan. In short:
 
-1. Compare `product` with `no-thinking` on all of `test`, flows included, and on real flaws. Then try other depths of thinking.
+1. Ask about code whose callers are not shown in a way that neither silences Qwen 3.8 nor makes Qwen 4 drop what it found. Tune on
+   `real-dev` and confirm on `real`. First see whether `library` holds up there with Qwen 3.8, and what it costs on files that are safe.
 2. Run the arms and oracles on the system cases, and read the funnel.
 3. More hosts, in `dev`, `test` and the holdout set, and more real flaws. With today's numbers, only large differences can be
    told from chance.
