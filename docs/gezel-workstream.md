@@ -33,6 +33,10 @@ by Linie. Only G-1, G-5, G-8, G-10, G-12, G-13 and G-16 to G-21 have been starte
 | G-22 | Model servers that need no key, on a private host. One that needs a key is set up in Gezel. | A model on another computer in the network | [0012](decisions/0012-models-outside-this-computer.md) |
 | G-23 | A link from an app to the person's own Gezel, beside its own engines, for everything that needs a key. With a consent of its own, as today any connected app can spend the person's cloud key. | Cloud models, without keys in Linie | [0012](decisions/0012-models-outside-this-computer.md) |
 | G-24 | Put `gezel-device-health` in every archive that has an engine. Until now it is only in a platform's general archive, which a host that downloads its engine never gets. Built in the Gezel checkout, for native release 0.1.69. | On Windows only this helper can say how much graphics memory each program holds. Without it, the title bar estimates the model's share from what others held before it loaded. | A native release of Gezel, and its pin |
+| G-25 | A test that the depth of thinking that an app asks for reaches llama.cpp and MLX, in chat completions and in turns. A reading of the checkout on 19 December 2026 suggests that only "off" reaches an engine in a chat, that `low`, `medium` and `high` do nothing there, and that a turn passes even `none` to its session without turning thinking off. To confirm. | Arms that compare depths of thinking measure nothing until it works ([systemic analysis](systemic-analysis.md)) | — |
+| G-26 | Run docbench's judge, by rubric or by matching items against a key, on what Liniebench's cases write | The Reports family, and how well a model describes an architecture in words | — |
+| G-27 | The window and the number of slots as options of a private host, not an environment variable | Questions about a whole project at once. Today every question has 32,768 tokens. | — |
+| G-28 | Embeddings on a private host, and the extraction of symbols of G-2 as a package | Search by meaning and outlines of files, only if the [index](systemic-analysis.md#3-the-project-index) shows that they help | — |
 
 ## Where the code is today
 

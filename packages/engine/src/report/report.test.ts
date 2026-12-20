@@ -125,13 +125,14 @@ function hostileAssessment(): Assessment {
       },
     ],
     findings: [],
+    setAside: [{ path: all, line: 1, rule: 'ai/other', title: all, why: all }],
     failedSteps: [],
     report: REPORT_SECTIONS.map((name) => ({
       name,
       text: all,
       cites: HOSTILE.map((text, index) => ({ path: text, line: index + 1, code: text })),
     })),
-    research: { turns: 2, calls: 9, read: HOSTILE },
+    research: { turns: 2, calls: 9, failedCalls: 1, read: HOSTILE },
   };
 }
 

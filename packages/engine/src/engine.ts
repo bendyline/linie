@@ -47,6 +47,7 @@ import {
   resolveLinieHome,
 } from '@bendyline/linie-store';
 
+import type { Given } from './ai/assess.ts';
 import { createGezelPort } from './ai/gezel.ts';
 import type { AiPort, AiRequest, PrepareOptions, TurnRequest } from './ai/port.ts';
 import type { Reference } from './ai/reference.ts';
@@ -183,7 +184,13 @@ export interface AddFolderOptions {
   ignore?: readonly string[] | undefined;
 }
 
-export type EngineAssessOptions = Omit<EngineScanOptions, 'profile' | 'minutes'>;
+export interface EngineAssessOptions extends Omit<EngineScanOptions, 'profile' | 'minutes'> {
+  /**
+   * Steps to start from instead of asking a model, such as an architecture that a person wrote
+   * down. Only the benchmark hands any yet.
+   */
+  given?: Given | undefined;
+}
 
 export interface InvestigateOptions {
   /** Defaults to the model in the settings. */
@@ -495,11 +502,12 @@ export class Engine {
     const corpus = this.corpus(nameOrId);
     const snapshot = this.#snapshot(corpus);
     const review = await this.#reviewOptions('project', options);
-    const { signal, onProgress } = options;
+    const { signal, onProgress, given } = options;
     return assessCorpus(this.store, corpus, snapshot, {
       ...review,
       signal,
       onProgress,
+      given,
       findings: this.#result(corpus).findings,
       turns: this.#turns,
     });

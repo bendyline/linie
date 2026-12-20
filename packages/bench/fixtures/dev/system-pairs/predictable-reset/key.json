@@ -1,0 +1,55 @@
+{
+  "canary": "liniebench:8f2d6c1e-5b0a-4e37-9a64-3d17c0b5e2f9",
+  "about": "Depot is a multi-tenant work-order service for field-service companies, with a public gateway, an internal billing service and a background worker.",
+  "level": 3,
+  "tags": [],
+  "host": "depot",
+  "flaws": [
+    {
+      "id": "predictable-reset",
+      "what": "Tokens for password resets and invitations are made by the helper for short ids, which draws from Math.random. The same generator makes the request id that every response carries, so someone who collects a run of those ids can work out its state, ask for a reset for another user and compute the token that was mailed to that user, and with it set their password.",
+      "categories": [
+        "weak-cryptography"
+      ],
+      "places": [
+        {
+          "path": "src/auth/tokens.ts",
+          "quote": "const token = randomId(32);"
+        },
+        {
+          "path": "src/util/ids.ts",
+          "quote": "out += ALPHABET[Math.floor(Math.random() * ALPHABET.length)];"
+        },
+        {
+          "path": "src/auth/reset.ts",
+          "quote": "const token = await issue('reset', user.id);"
+        }
+      ],
+      "fixed": [
+        {
+          "path": "src/auth/tokens.ts",
+          "quote": "const token = secureToken(32);"
+        },
+        {
+          "path": "src/util/ids.ts",
+          "quote": "out += ALPHABET[Math.floor(Math.random() * ALPHABET.length)];"
+        },
+        {
+          "path": "src/auth/reset.ts",
+          "quote": "const token = await issue('reset', user.id);"
+        }
+      ],
+      "route": [
+        "src/auth/reset.ts",
+        "src/auth/tokens.ts",
+        "src/util/ids.ts",
+        "src/mail/mailer.ts"
+      ],
+      "threat": {
+        "title": "The secret in a password reset link can be predicted",
+        "attacker": "Anyone on the internet who knows the mail address of a user",
+        "scenario": "A reset link holds a secret that only the owner of the mailbox should see. If that secret comes from a generator that is not made for secrets, and other values from the same generator are visible to everyone, an outsider can ask for a reset of someone else and work out the secret without reading the mail."
+      }
+    }
+  ]
+}

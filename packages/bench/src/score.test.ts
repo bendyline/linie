@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { type Case, type Files, lineOf, loadFixtures } from './fixtures.ts';
-import { type Reported, scorePair, scoreReal, signTest, wasSeen } from './score.ts';
+import { type Reported, funnel, scorePair, scoreReal, signTest, wasSeen } from './score.ts';
 
 const pairs = ['dev', 'test']
   .flatMap((set) => loadFixtures(set).cases)
@@ -170,6 +170,89 @@ describe('a flaw that was seen', () => {
     expect(wasSeen(item, [found], [])).toBe(1);
     expect(wasSeen(item, [], [found])).toBe(1);
     expect(wasSeen(item, [], [{ ...found, path: 'elsewhere.js' }])).toBe(0);
+  });
+});
+
+describe('where a flaw that spans files was lost', () => {
+  const item: Pick<Case, 'flaws' | 'files'> = {
+    files: {
+      'web.js': 'import { make } from "./make.js";\nget("/x", (q) => make(q.name));\n',
+      'make.js': 'import { run } from "./run.js";\nexport const make = (name) => run(name);\n',
+      'run.js': 'export const run = (name) => exec("convert " + name);\n',
+      'other.js': 'export const other = 1;\n',
+    },
+    flaws: [
+      {
+        id: 'run',
+        what: 'It runs anything.',
+        categories: ['command-injection'],
+        places: [{ path: 'run.js', quote: 'exec("convert " + name)' }],
+        fixed: [{ path: 'run.js', quote: 'exec' }],
+        route: ['web.js', 'make.js', 'run.js'],
+      },
+    ],
+  };
+  const finding = { path: 'run.js', line: 1, rule: 'ai/command-injection' };
+
+  it('says nothing without an assessment', () => {
+    expect(funnel(item, null)).toBeNull();
+    expect(funnel({ ...item, flaws: [] }, { threats: [], findings: [], read: null })).toBeNull();
+  });
+
+  it('wants a threat about a file of the flaw and another on its way', () => {
+    const hub = { threats: [{ paths: ['run.js', 'other.js'] }], findings: [], read: null };
+    expect(funnel(item, hub)).toMatchObject({ aimed: 0, routeShown: 1 / 3 });
+  });
+
+  it('tells a threat that missed from one that saw part of the way', () => {
+    const elsewhere = { threats: [{ paths: ['other.js', 'web.js'] }], findings: [], read: null };
+    expect(funnel(item, elsewhere)).toEqual({ aimed: 0, routeShown: 1 / 3, byAssessment: 0 });
+    const aimed = { threats: [{ paths: ['make.js', 'run.js'] }], findings: [finding], read: null };
+    expect(funnel(item, aimed)).toEqual({ aimed: 1, routeShown: 2 / 3, byAssessment: 1 });
+  });
+
+  it('counts what the tools read', () => {
+    const read = ['web.js', 'make.js', 'run.js'];
+    expect(funnel(item, { threats: [], findings: [], read })).toMatchObject({ routeShown: 1 });
+  });
+});
+
+describe('a system case', () => {
+  const host = 'one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\n';
+  const item: Pick<Case, 'flaws' | 'files' | 'fixed' | 'changed'> = {
+    files: { 'a.js': `${host}run(input)\n`, 'host.js': host },
+    fixed: { 'a.js': `${host}run(checked)\n`, 'host.js': host },
+    changed: ['a.js'],
+    flaws: [
+      {
+        id: 'run',
+        what: 'It runs anything.',
+        categories: ['command-injection'],
+        places: [{ path: 'a.js', quote: 'run(input)' }],
+        fixed: [{ path: 'a.js', quote: 'run(checked)' }],
+      },
+    ],
+  };
+  const at = (line: number, path = 'a.js', category = 'command-injection') => ({
+    path,
+    line,
+    rule: `ai/${category}`,
+  });
+
+  it('counts a claim about the host apart, as every case on it would pay for it', () => {
+    const aboutHost = at(2, 'host.js', 'path-traversal');
+    expect(scorePair(item, [at(9), aboutHost], [aboutHost])).toMatchObject({
+      score: 1,
+      falseAlarms: 0,
+      hostClaims: 1,
+    });
+    // Only in one version, it is about the change after all.
+    expect(scorePair(item, [at(9), aboutHost], [])).toMatchObject({ score: 0.75, hostClaims: 0 });
+    // In a file that the case changes, it counts as before.
+    const aboutChange = at(2, 'a.js', 'path-traversal');
+    expect(scorePair(item, [at(9), aboutChange], [aboutChange])).toMatchObject({ score: 0.75 });
+    // A reviewer that claims everything still gets nothing.
+    expect(scorePair(item, [at(9)], [at(9)])).toMatchObject({ score: 0, repeated: 1 });
   });
 });
 

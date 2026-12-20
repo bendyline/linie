@@ -100,6 +100,13 @@ could explain the difference ([Liniebench](liniebench.md#results)).
 So an assessment runs only when you ask for it and is not part of any scan. What it adds is a description of the project and
 a list of threats to think about.
 
+Those projects were too small to say more. [Systemic analysis](systemic-analysis.md) has the plan to find out on larger ones,
+and where flaws are lost on the way.
+
+An assessment keeps the claims that a second look set aside, with why, as the review of a file does, and counts the tool calls
+that Linie refused. It can also start from an overview, data flows, access or threats that it is handed, instead of asking a
+model for them. So far only the benchmark hands any.
+
 ## Tools for models
 
 Models have none by default. An investigation gets the files of one threat in the question itself, and that is safer and

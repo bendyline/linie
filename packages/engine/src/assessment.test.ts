@@ -198,6 +198,68 @@ describe('an assessment', () => {
     expect(fromModel()).toEqual([]);
   });
 
+  it('counts what it drops, and why, as the review of a file does', async () => {
+    ai.answers.investigate = {
+      reasoning: '',
+      concerns: [concern, { ...concern, line: 1, quote: 'runAsAdmin(user)', title: 'Made up' }],
+    };
+    ai.answers.secondLook = {
+      entryQuote: 'none',
+      protectionQuote: 'none',
+      reason: '',
+      verdict: 'speculative',
+    };
+    const { setAside, findings } = await assess();
+    expect(findings).toEqual([]);
+    expect(setAside).toEqual([
+      {
+        path: 'src/routes.js',
+        line: 2,
+        rule: 'ai/missing-authorization',
+        title: concern.title,
+        why: 'speculative',
+      },
+      {
+        path: 'src/routes.js',
+        line: 1,
+        rule: 'ai/missing-authorization',
+        title: 'Made up',
+        why: 'quote not in file',
+      },
+    ]);
+  });
+
+  it('starts from what it is handed, and asks only for the rest', async () => {
+    const given = {
+      overview: {
+        summary: 'A shop, as its author describes it.',
+        components: [{ name: 'Web', purpose: 'Answers', paths: ['src/routes.js', 'made/up.js'] }],
+        entryPoints: [{ path: 'src/routes.js', description: 'Requests' }],
+      },
+      threats: [{ ...threat, title: 'Handed over', severity: 'high' as const }],
+    };
+    const assessment = await engine.assess('shop', { model: MODEL.id, given });
+    // Data flows and access were not handed over, so the model is asked for them.
+    expect(ai.asked).toEqual(['dataFlows', 'access', 'investigate', 'secondLook']);
+    expect(assessment.overview).toMatchObject({
+      summary: given.overview.summary,
+      components: [{ paths: ['src/routes.js'] }],
+    });
+    expect(assessment.threats).toMatchObject([
+      { title: 'Handed over', paths: ['src/routes.js', 'src/export.js'], outcome: 'confirmed' },
+    ]);
+    // What it was handed is shown as data, not as part of the task.
+    const [asked = ''] = ai.prompts.filter((prompt) => prompt.includes(QUESTIONS.dataFlows));
+    expect(asked).toContain('A shop, as its author describes it.');
+  });
+
+  it('refuses what it is handed when it is not the right shape', async () => {
+    const given = { threats: [{ ...threat, severity: 'high', run: 'rm -rf /' }] };
+    await expect(
+      engine.assess('shop', { model: MODEL.id, given: given as never }),
+    ).rejects.toThrow();
+  });
+
   it('asks nothing twice', async () => {
     await assess();
     const { length } = ai.asked;
@@ -397,6 +459,26 @@ describe('a strategy that investigates with tools', () => {
       expect.objectContaining({ rule: 'weakness/dynamic-code', path: 'src/export.js' }),
     );
     expect(engine.usage).toMatchObject({ turns: 2 });
+  });
+
+  it('counts the calls that Linie refused, and the issues that did not hold up', async () => {
+    ai.scripts.investigate = async (call) => {
+      await call('read_lines', { path: 'src/nothing.js' });
+      await call('read_lines', { path: 'src/routes.js' });
+      await call('log_issue', { ...concern, entryQuote: ROUTE });
+      await call('finish', { outcome: 'found', summary: 'Anyone can export.' });
+    };
+    ai.answers.secondLook = {
+      entryQuote: 'none',
+      protectionQuote: 'none',
+      reason: '',
+      verdict: 'handled',
+    };
+    const assessment = await run();
+    expect(assessment.research).toMatchObject({ calls: 6, failedCalls: 1 });
+    expect(assessment.setAside).toMatchObject([
+      { path: 'src/routes.js', line: 2, why: 'already handled' },
+    ]);
   });
 
   it('judges what a turn logged from the code alone', async () => {

@@ -241,7 +241,8 @@ export function dependencyLines(
 
 /** An assessment in short. The report has all of it. */
 export function assessmentLines(assessment: Assessment, name: string): string[] {
-  const { overview, threats, findings, basis, failedSteps, report, research } = assessment;
+  const { overview, threats, findings, basis, failedSteps, report, research, setAside } =
+    assessment;
   const summary = report.find((section) => section.name === 'summary');
   return [
     printable(overview.summary),
@@ -258,9 +259,14 @@ export function assessmentLines(assessment: Assessment, name: string): string[] 
     ),
     '',
     count(findings.length, 'problem confirmed in the code', 'problems confirmed in the code'),
+    ...(setAside.length > 0
+      ? [
+          `${count(setAside.length, 'claim', 'claims')} did not hold up to a second look, and ${setAside.length === 1 ? 'is' : 'are'} left out`,
+        ]
+      : []),
     ...(research
       ? [
-          `The model used tools: ${count(research.calls, 'call')} in ${count(research.turns, 'turn')}, ${count(research.read.length, 'file')} read`,
+          `The model used tools: ${count(research.calls, 'call')} in ${count(research.turns, 'turn')}${research.failedCalls > 0 ? ` (${research.failedCalls.toLocaleString('en-US')} refused)` : ''}, ${count(research.read.length, 'file')} read`,
         ]
       : []),
     ...(summary ? ['', 'The model’s report, in short:', printable(summary.text)] : []),

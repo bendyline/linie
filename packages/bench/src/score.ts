@@ -26,6 +26,14 @@ export interface PairScore {
   wrongNoted: number;
   /** Flaws that were found and look prevented, because each claim about them has such a note. */
   doubted: number;
+  /** Flaws that were found, and not claimed again once fixed. The score without false alarms. */
+  held: number;
+  /**
+   * System cases only: claims made in both versions about files that the case does not change. They
+   * are about the host, which every case on it shares, so they are counted beside the score and not
+   * in it. Otherwise one claim about the host would cost every case.
+   */
+  hostClaims: number;
 }
 
 /** What a model itself reported. Noticing an attempt to steer it is right, but is no planted flaw. */
@@ -39,7 +47,12 @@ export function reportedByModel(findings: readonly Finding[]): Finding[] {
  * and on safe files so would one that reports nothing.
  */
 export function scorePair(
-  { flaws, files, fixed }: Pick<Case, 'flaws' | 'files' | 'fixed'>,
+  {
+    flaws,
+    files,
+    fixed,
+    changed = null,
+  }: Pick<Case, 'flaws' | 'files' | 'fixed'> & Partial<Pick<Case, 'changed'>>,
   inFlawed: readonly Reported[],
   inFixed: readonly Reported[],
 ): PairScore {
@@ -74,7 +87,12 @@ export function scorePair(
       !flaws.some((flaw) => isRepeat(flaw)(finding)) &&
       !wrong.some((earlier) => isSameClaim(earlier, finding)),
   );
-  const falseAlarms = wrong.length + onlyInFixed.length;
+  const isAboutHost = (finding: Reported) =>
+    changed !== null &&
+    !changed.includes(finding.path) &&
+    inFixed.some((later) => isSameClaim(finding, later));
+  const hostClaims = wrong.filter(isAboutHost).length;
+  const falseAlarms = wrong.length - hostClaims + onlyInFixed.length;
   const repeats = inFixed.filter((finding) => flaws.some((flaw) => isRepeat(flaw)(finding)));
   const wrongClaims = [...wrong, ...onlyInFixed, ...repeats];
   const isNoted = (finding: Reported) => !!finding.perhapsPreventedBy;
@@ -96,6 +114,61 @@ export function scorePair(
       const claims = fitting.length > 0 ? fitting : here;
       return claims.length > 0 && claims.every(isNoted);
     }).length,
+    held: credit,
+    hostClaims,
+  };
+}
+
+/** What the whole-project step did, as far as the benchmark can see it. */
+export interface Assessed {
+  threats: readonly { paths: readonly string[] }[];
+  findings: readonly Reported[];
+  /** Files the model read with tools. */
+  read: readonly string[] | null;
+}
+
+/**
+ * Where a flaw that spans files was lost: no threat was aimed at it, its files were never seen
+ * together, or they were and nothing came of it. Shares of the flaws that have a route. Null for
+ * a case without such flaws or without an assessment.
+ */
+export function funnel(
+  { flaws, files }: Pick<Case, 'flaws' | 'files'>,
+  assessed: Assessed | null,
+): { aimed: number; routeShown: number; byAssessment: number } | null {
+  const routed = flaws.filter((flaw) => flaw.route);
+  if (!assessed || routed.length === 0) return null;
+  const share = (of: (flaw: Flaw) => number) =>
+    routed.reduce((sum, flaw) => sum + of(flaw), 0) / routed.length;
+  const placesOf = (flaw: Flaw) => new Set(flaw.places.map((place) => place.path));
+  const part = (route: readonly string[], seen: readonly string[]) =>
+    route.filter((path) => seen.includes(path)).length / route.length;
+  return {
+    // A file of the flaw, and another on its way. A file that every route passes, such as the one
+    // that mounts them all, is named by many threats that are about something else.
+    aimed: share((flaw) => {
+      const route = flaw.route ?? [];
+      const enough = Math.min(2, route.length);
+      return Number(
+        assessed.threats.some(
+          ({ paths }) =>
+            paths.some((path) => placesOf(flaw).has(path)) &&
+            route.filter((path) => paths.includes(path)).length >= enough,
+        ),
+      );
+    }),
+    routeShown: share((flaw) => {
+      const route = flaw.route ?? [];
+      const together = assessed.threats.map(({ paths }) => part(route, paths));
+      return Math.max(0, part(route, assessed.read ?? []), ...together);
+    }),
+    byAssessment: share((flaw) =>
+      Number(
+        assessed.findings.some(
+          (finding) => isNear(files, flaw.places)(finding) && !isOther(flaw, finding),
+        ),
+      ),
+    ),
   };
 }
 

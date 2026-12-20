@@ -59,6 +59,8 @@ export class TurnState {
   /** Files the model read, in the order it first did. */
   readonly read: string[] = [];
   calls = 0;
+  /** Calls that were refused: arguments that do not fit, a file that is not there, a quotation not found. */
+  failed = 0;
   finished: { outcome: Outcome | null; summary: string } | null = null;
 }
 
@@ -713,6 +715,7 @@ function asTool<Schema extends z.ZodType>(
         const problem = `The arguments do not fit: ${describeIssues(parsed.error, input)}.`;
         result = { ...failed(`${problem} ${firstSentence(description)}`), problem };
       }
+      if (result.isError) state.failed += 1;
       if (result.endTurn) return result;
       const hurry = left <= 2 ? hurryText : '';
       return {

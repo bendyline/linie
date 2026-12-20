@@ -1,11 +1,21 @@
 import { LinieError } from '@bendyline/linie';
 import {
+  type Given,
   OPTIONAL_TOOLS,
   type OptionalTool,
   type Strategy,
   type StrategyChanges,
   StrategySchema,
 } from '@bendyline/linie-engine/ai';
+
+import type { Case } from './fixtures.ts';
+
+/**
+ * What an oracle arm is handed from the key: the true threat with the files it passes, those files
+ * with a plain question, the true threat alone, or the architecture of the host. Such an arm shows
+ * what the steps before it are worth, and where flaws get lost. It never gets a score of its own.
+ */
+export type Oracle = 'threat' | 'files' | 'hypothesis' | 'architecture';
 
 /** One way to review. A benchmark compares arms that differ in a single thing. */
 export interface Arm {
@@ -14,6 +24,7 @@ export interface Arm {
   strategy: Strategy;
   /** Whether a whole-project assessment follows the review of each file. */
   assess: boolean;
+  oracle?: Oracle | undefined;
 }
 
 /** What people get. Every other arm is compared with it. */
@@ -21,6 +32,10 @@ export const PRODUCT = 'product';
 
 function arm(id: string, label: string, changes: StrategyChanges = {}, assess = true): Arm {
   return { id, label, strategy: StrategySchema.parse(changes), assess };
+}
+
+function oracle(id: string, label: string, kind: Oracle, changes: StrategyChanges = {}): Arm {
+  return { ...arm(id, label, changes), oracle: kind };
 }
 
 /** Threats looked into with tools, without some of them. */
@@ -120,7 +135,58 @@ export const ARMS: readonly Arm[] = [
     toolsWithout('search_reference', 'read_reference'),
   ),
   arm('tools-no-report', 'As `tools`, without a report', toolsWithout('write_report')),
+  oracle('oracle-threat', 'Handed the true threat and the files it passes', 'threat', {
+    project: { steps: [] },
+  }),
+  oracle('oracle-files', 'Handed the files the flaw passes, with a plain question', 'files', {
+    project: { steps: [] },
+  }),
+  oracle(
+    'oracle-hypothesis',
+    'Handed the true threat, and finds the files with tools',
+    'hypothesis',
+    { project: { steps: [], investigate: 'tools' } },
+  ),
+  oracle(
+    'gold-architecture',
+    'Handed how the project is built, and thinks of threats itself',
+    'architecture',
+  ),
 ];
+
+/** A question about the files that the flaw passes, which says nothing of what is wrong. */
+const PLAIN_THREAT = {
+  title: 'Data from outside that crosses these files',
+  attacker: 'Anyone who can send requests to the project, or leave data in it that it reads later.',
+  scenario:
+    'Follow each value that a client or a stored record decides through these files, from where it enters to where it is used, and look for a check that one file relies on and no other makes.',
+} as const;
+
+/** Whether an arm can run a case: an oracle needs what it is handed in the key. */
+export function appliesTo(arm: Arm, item: Case): boolean {
+  if (!arm.oracle) return true;
+  if (arm.oracle === 'architecture') return item.architecture !== null && item.fixed !== null;
+  return (
+    item.flaws.length > 0 &&
+    item.flaws.every((flaw) => flaw.route && (arm.oracle === 'files' || flaw.threat))
+  );
+}
+
+/** What an oracle arm starts its assessment from. The same for both versions of a case. */
+export function givenFor(arm: Arm, item: Case): Given | undefined {
+  if (!arm.oracle || !appliesTo(arm, item)) return undefined;
+  if (arm.oracle === 'architecture') {
+    const { overview, dataFlows, access } = item.architecture as NonNullable<Case['architecture']>;
+    return { overview, dataFlows, access };
+  }
+  return {
+    threats: item.flaws.map((flaw) => ({
+      ...(arm.oracle === 'files' ? PLAIN_THREAT : (flaw.threat as NonNullable<typeof flaw.threat>)),
+      severity: 'high' as const,
+      paths: arm.oracle === 'hypothesis' ? [] : (flaw.route ?? []).slice(0, 6),
+    })),
+  };
+}
 
 export function findArm(id: string): Arm {
   const found = ARMS.find((candidate) => candidate.id === id);

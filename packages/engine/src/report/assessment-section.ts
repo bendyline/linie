@@ -22,7 +22,7 @@ const SECTION_TITLES: Record<ReportSectionName, string> = {
  */
 export function assessmentSection(assessment: Assessment, root: string): MarkdownBlockNode[] {
   const { overview, dataFlows, access, threats, basis, model, failedSteps } = assessment;
-  const { report, research } = assessment;
+  const { report, research, setAside } = assessment;
   return [
     heading(2, 'The project as a whole'),
     paragraph(
@@ -30,6 +30,11 @@ export function assessmentSection(assessment: Assessment, root: string): Markdow
       ...(assessment.root === root ? [] : [' The project has changed since.']),
       ...(failedSteps.length > 0
         ? [` It gave no usable answer for ${failedSteps.length.toLocaleString('en-US')} steps.`]
+        : []),
+      ...(setAside.length > 0
+        ? [
+            ` ${setAside.length.toLocaleString('en-US')} ${setAside.length === 1 ? 'claim' : 'claims'} did not hold up to a second look, and ${setAside.length === 1 ? 'is' : 'are'} left out.`,
+          ]
         : []),
     ),
     ...(overview.summary ? [paragraph(quoted(overview.summary))] : []),
@@ -93,7 +98,7 @@ export function assessmentSection(assessment: Assessment, root: string): Markdow
             'The model wrote this after it looked around the project with Linie’s read-only tools.',
             ...(research
               ? [
-                  ` It made ${research.calls.toLocaleString('en-US')} calls in ${research.turns.toLocaleString('en-US')} turns, and read ${research.read.length.toLocaleString('en-US')} files.`,
+                  ` It made ${research.calls.toLocaleString('en-US')} calls in ${research.turns.toLocaleString('en-US')} turns${research.failedCalls > 0 ? `, of which Linie refused ${research.failedCalls.toLocaleString('en-US')}` : ''}, and read ${research.read.length.toLocaleString('en-US')} files.`,
                 ]
               : []),
             ' Linie found each line it cites in the file.',

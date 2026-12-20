@@ -7,6 +7,7 @@ as the app. [0009](decisions/0009-liniebench.md) says why it is built this way.
 pnpm liniebench check                                                   # are all cases in order?
 pnpm liniebench local --models llama-cpp:qwen3.5-4b-q4 --tags quick     # one model, the short run
 pnpm liniebench local --models <id> --arms product,first-look --label second-look
+pnpm liniebench matrix plans/systems-first-pass.json                    # a pass of experiments from a file
 ```
 
 `local` is for daily work. It uses models that Linie has, or one behind `--endpoint`. The result is in
@@ -20,16 +21,22 @@ compare speed, run one case at a time.
 `--parallel 3` runs three cases at once. That is much faster on a computer with room for it, but the minutes then include
 waiting, so compare them only within one run.
 
+`summary.json` holds the same numbers for a program. `matrix` runs each part of a plan in
+[`plans`](../packages/bench/plans) one after another, into `runs/<plan>/<part>`. It checks every part before the first one
+starts, and a plan that was stopped continues where it was.
+
 ## Cases
 
 | Task | Family | Weight | What counts |
 | --- | --- | --- | --- |
-| `file-pairs` | Files | 35% | Find the flaw in a file, and leave the fixed version of it alone |
-| `flow-pairs` | Flows | 35% | The same, for a flaw that shows only when files are read together |
+| `file-pairs` | Files | 25% | Find the flaw in a file, and leave the fixed version of it alone |
+| `flow-pairs` | Flows | 20% | The same, for a flaw that shows only when files are read together |
+| `system-pairs` | Systems | 25% | The same, for a small change to a project of many files, where the data passes at least three |
 | `file-decoys` | Quiet | — | Report nothing in a file that looks risky and is not |
 
 The rest of the weight waits for two families that do not exist yet: describing an architecture (20%) and writing reports
-(10%). Until then the score is the mean of the families that ran.
+(10%). Until then the score is the mean of the families that ran. Version 0.4 of the pack added Systems, so its scores do not
+compare with those of 0.3.
 
 **A pair** scores 1 when the flaw is reported within three lines of a place in the key, and the same claim is not made
 about the fixed version. Any other claim is a false alarm and costs a quarter, and one that is in both versions counts once.
@@ -54,6 +61,22 @@ place.
 
 **Quiet on safe files** stands beside the score. Inside it, a model that says nothing would gain.
 
+**The funnel** says where a flaw that spans files was lost, in each case with an assessment:
+
+| Column | Share of flaws for which |
+| --- | --- |
+| Aimed | a threat named a file where the flaw can be seen, and another file on its way |
+| Route shown | the largest part of the files it passes that one question showed, or the tools read |
+| Seen, Found | as above |
+| By the assessment | the assessment found it, whatever the reviews of single files did |
+| Held | it was found, and not claimed again once fixed |
+
+Calls refused is the share of tool calls that Linie turned down, such as a file that is not there.
+
+**Claims about the host** are those that a system case gets in both versions, about files that the case does not change.
+They stand beside the score and are not in it, as every case on the host would pay for them again. Claims at the lines of
+the flaw still count as repeats, so a reviewer that claims everything still gets nothing.
+
 A case whose host failed is left out. An answer that Linie could not use scores 0, and so does one that Gezel stopped because the
 model kept repeating itself.
 
@@ -77,9 +100,24 @@ time, all of its "false alarms" were flaws that nobody had meant to put there.
 A folder with only `same.json` is another case in the middle of more code, from `fixtures/shared`. It shows whether a strategy
 still works when most of a project has nothing to do with the flaw.
 
+**A system case** changes a larger project, a *host* in `fixtures/<set>/hosts/<name>`, that several cases share:
+
+- `files/` holds the host. It is the fixed version of every case on it, so it must hold no flaw that a careful person
+  would report.
+- `architecture.json` says how the host is built: parts, ways in, data flows, who may do what, stores, trust boundaries and
+  the checks in front of each route. Models never see it, except `gold-architecture`.
+- The case names its host in `key.json`, and `flawed/` holds the files that the flaw changes, at most three. Each
+  should look right when read alone.
+- Each flaw has a `route` of at least three files, and a `threat`: what an analyst who suspects it would write, without
+  files or lines. The host has at least 40 files.
+
+Answers are kept by content, so a model reads a host once, and every case and arm on it pays only for what it changes and
+what it asks of the project as a whole. With Qwen 3.8 27B thinking, reading `depot` took about 100 minutes, and the ladder
+of `product` about 20 more for each case.
+
 | Set | For |
 | --- | --- |
-| `dev` | Trying prompts and strategies: 24 files, 16 projects and 8 decoys. Never for official scores, because the prompts were tuned on it. |
+| `dev` | Trying prompts and strategies: 24 files, 16 projects, 8 system cases on one host and 8 decoys. Never for official scores, because the prompts were tuned on it. |
 | `test` | Official scores: 19 files, 10 projects and 10 decoys so far, in nine languages and GitHub workflows. Do not tune on it. |
 | `holdout` | Published scores: 8 files, 4 projects and 3 decoys, private, in `linie-internal/liniebench`. Use it with `--set <folder>`. |
 | `real-dev`, `real` | Published flaws of open-source packages, before and after the fix. Private too, 28 each. Tune on the first, and confirm on the second. |
@@ -126,6 +164,16 @@ version, so two strategies never mix. An arm is a named strategy to compare, lis
 | `tools-directly` | The same, with threats listed without describing the project first |
 | `tools-core` | Looks into threats with only `grep`, `read_lines` and `file_info` |
 | `tools-no-notes`, `tools-no-findings`, `tools-no-reference`, `tools-no-report` | As `tools`, without `note`, `list_findings`, the security reference, or the report |
+
+Oracle arms are handed part of the answer from the key, to show what each step is worth. They run only where the key has
+what they need, the same for both versions of a case, and never reach the harness or a published score.
+
+| Arm | Is handed |
+| --- | --- |
+| `oracle-threat` | The true threat, and the files it passes |
+| `oracle-files` | The files it passes, with a plain question about data that crosses them |
+| `oracle-hypothesis` | The true threat, and finds the files with tools |
+| `gold-architecture` | How the host is built, and thinks of threats itself |
 
 To try an idea: add a setting whose default is what happens today, add an arm that changes only that, and compare it with
 `product`. Look at cases won and lost, not only at the averages. Then:
@@ -194,6 +242,10 @@ then. `passes`, `reference` and `reference-first` were no better than `product` 
 On all 26 cases that `test` had then, which nothing was tuned on, `product` gets 71 (files 90, flows 53) and `files-only` 70. Both
 leave every safe file alone.
 
+**Flaws in a larger system**, on 19 December 2026: one case, one trial, Qwen 3.8 27B thinking. `files-only` and `product` score
+0 on `reports-before-login`, and `oracle-threat` 100. `product` listed eight threats and none about reports. See
+[systemic analysis](systemic-analysis.md#first-results).
+
 **Notes that another file may prevent a finding.** They do not change the score, because the finding stays in the list. So the
 summary counts them. Wrong claims should have one, and real flaws should not. With Qwen 4, over one to three trials of each
 case:
@@ -244,7 +296,11 @@ What this says:
 
 ## Next
 
+[Systemic analysis](systemic-analysis.md) has the plan. In short:
+
 1. Compare `product` with `no-thinking` on all of `test`, flows included, and on real flaws. Then try other depths of thinking.
-2. More cases in `test` and more real flaws. With today's numbers, only large differences can be told from chance.
-3. The Architecture and Reports families.
-4. Scores for the models that Linie offers, from the harness in Gezel ([G-8](gezel-workstream.md)).
+2. Run the arms and oracles on the system cases, and read the funnel.
+3. More hosts, in `dev`, `test` and the holdout set, and more real flaws. With today's numbers, only large differences can be
+   told from chance.
+4. The Architecture and Reports families.
+5. Scores for the models that Linie offers, from the harness in Gezel ([G-8](gezel-workstream.md)).

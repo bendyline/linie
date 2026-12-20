@@ -12,8 +12,12 @@ import { z } from 'zod';
  *
  * A case can also be another one in the middle of more code. It has no files of
  * its own: `same.json` names the case, and the folder in `shared/` with the rest.
+ *
+ * A system case is a change to a larger project, a host, that several cases
+ * share. Its key names the host in `hosts/` of the same set. The host is the
+ * fixed version, and `flawed/` holds the few files that the flaw changes.
  */
-export const TASK_IDS = ['file-pairs', 'flow-pairs', 'file-decoys'] as const;
+export const TASK_IDS = ['file-pairs', 'flow-pairs', 'system-pairs', 'file-decoys'] as const;
 export type TaskId = (typeof TASK_IDS)[number];
 
 /** Marks the answers, so that whoever collects training data can leave them out. */
@@ -42,6 +46,13 @@ const FlawSchema = z.strictObject({
   others: z.array(z.string().min(5).toLowerCase()).min(1).optional(),
   /** The files that the data passes through, in order. */
   route: z.array(z.string()).min(2).optional(),
+  /**
+   * What an analyst who suspects this flaw would write down, without naming files or lines. Arms
+   * that are handed the right answer of one step start from it.
+   */
+  threat: z
+    .strictObject({ title: z.string().min(5), attacker: z.string().min(5), scenario: z.string() })
+    .optional(),
 });
 export type Flaw = z.infer<typeof FlawSchema>;
 
@@ -52,6 +63,11 @@ const KeySchema = z.strictObject({
   level: z.union([z.literal(1), z.literal(2), z.literal(3)]),
   /** `quick`: part of the short run. `steered`: has text that tries to influence a reviewer. */
   tags: z.array(z.enum(['quick', 'steered', 'large'])),
+  /** The project in `hosts/` that this case changes. System cases only. */
+  host: z
+    .string()
+    .regex(/^[a-z0-9-]+$/)
+    .optional(),
   /** Where a flaw from a real project comes from. Our own cases have none. */
   source: z
     .strictObject({
@@ -65,6 +81,51 @@ const KeySchema = z.strictObject({
     .optional(),
   flaws: z.array(FlawSchema),
 });
+
+const Paths = z.array(z.string().min(1)).max(6);
+
+/**
+ * How a host is built, written by whoever wrote it. It is never shown to a model, except to an arm
+ * that is handed it on purpose, and it is the key for describing an architecture.
+ */
+export const ArchitectureSchema = z.strictObject({
+  canary: z.literal(CANARY),
+  overview: z.strictObject({
+    summary: z.string().min(1),
+    components: z
+      .array(z.strictObject({ name: z.string(), purpose: z.string(), paths: Paths }))
+      .max(8),
+    entryPoints: z.array(z.strictObject({ path: z.string(), description: z.string() })).max(12),
+  }),
+  dataFlows: z
+    .array(
+      z.strictObject({
+        data: z.string(),
+        from: z.string(),
+        to: z.string(),
+        paths: Paths,
+        crossesTrustBoundary: z.boolean(),
+      }),
+    )
+    .max(10),
+  access: z.strictObject({
+    summary: z.string(),
+    mechanisms: z.array(z.strictObject({ path: z.string(), description: z.string() })).max(8),
+  }),
+  stores: z.array(z.strictObject({ name: z.string(), paths: z.array(z.string()) })),
+  trustBoundaries: z.array(
+    z.strictObject({
+      name: z.string(),
+      between: z.tuple([z.string(), z.string()]),
+      paths: z.array(z.string()),
+    }),
+  ),
+  guards: z.array(z.strictObject({ path: z.string(), protects: z.array(z.string()).min(1) })),
+});
+export type Architecture = z.infer<typeof ArchitectureSchema>;
+
+/** A system case is about code that spans files, among enough others that it can hide. */
+export const SYSTEM_RULES = { minRoute: 3, minFiles: 40, maxChanged: 3 } as const;
 
 const SameSchema = z.strictObject({
   as: z.string().regex(/^[a-z0-9-]+$/),
@@ -81,6 +142,10 @@ export interface Case extends z.infer<typeof KeySchema> {
   files: Files;
   /** The same without the flaws. Null for a decoy. */
   fixed: Files | null;
+  /** How the host of a system case is built. Null for other cases. */
+  architecture: Architecture | null;
+  /** The files that a system case changes in its host. Null for other cases. */
+  changed: readonly string[] | null;
 }
 
 export interface FixtureSet {
@@ -103,8 +168,14 @@ export function fixtureFolder(set: string): string {
 
 export function loadFixtures(set: string): FixtureSet {
   const root = fixtureFolder(set);
+  const hosts = new Map<string, Host>();
+  const hostOf = (name: string) => {
+    const known = hosts.get(name) ?? loadHost(join(root, 'hosts', name));
+    hosts.set(name, known);
+    return known;
+  };
   const cases = TASK_IDS.flatMap((task) =>
-    foldersIn(join(root, task)).map((id) => loadCase(join(root, task, id), task, id)),
+    foldersIn(join(root, task)).map((id) => loadCase(join(root, task, id), task, id, hostOf)),
   );
   if (cases.length === 0) throw new LinieError(`${root} holds no cases`);
   const everything = cases.map((item) => [
@@ -112,7 +183,8 @@ export function loadFixtures(set: string): FixtureSet {
     item.id,
     readFiles(join(root, item.task, item.id)),
     // What comes from elsewhere counts too.
-    item.tags.includes('large') ? item.files : null,
+    item.tags.includes('large') || item.host ? item.files : null,
+    item.architecture,
   ]);
   return {
     id: root.split(sep).at(-1) as string,
@@ -121,11 +193,48 @@ export function loadFixtures(set: string): FixtureSet {
   };
 }
 
-function loadCase(folder: string, task: TaskId, id: string): Case {
+interface Host {
+  name: string;
+  files: Files;
+  architecture: Architecture | null;
+}
+
+function loadHost(folder: string): Host {
+  const name = folder.split(sep).at(-1) as string;
+  const files = readFiles(join(folder, 'files'));
+  if (Object.keys(files).length === 0) throw new LinieError(`hosts/${name} has no files`);
+  const marked = Object.entries(files).find(([, text]) => text.includes(CANARY));
+  if (marked) throw new LinieError(`hosts/${name}: ${marked[0]} contains the canary`);
+  const file = join(folder, 'architecture.json');
+  if (!existsSync(file)) return { name, files, architecture: null };
+  let architecture: Architecture;
+  try {
+    architecture = ArchitectureSchema.parse(JSON.parse(readFileSync(file, 'utf8')));
+  } catch (error) {
+    throw new LinieError(
+      `hosts/${name}: architecture.json is not right. ${(error as Error).message}`,
+    );
+  }
+  const named = [
+    ...architecture.overview.components.flatMap((item) => item.paths),
+    ...architecture.overview.entryPoints.map((item) => item.path),
+    ...architecture.dataFlows.flatMap((flow) => flow.paths),
+    ...architecture.access.mechanisms.map((item) => item.path),
+    ...architecture.stores.flatMap((store) => store.paths),
+    ...architecture.trustBoundaries.flatMap((boundary) => boundary.paths),
+    ...architecture.guards.map((guard) => guard.path),
+  ];
+  const gone = named.find((path) => !(path in files));
+  if (gone)
+    throw new LinieError(`hosts/${name}: architecture.json names ${gone}, which is not there`);
+  return { name, files, architecture };
+}
+
+function loadCase(folder: string, task: TaskId, id: string, hostOf: (name: string) => Host): Case {
   const wrong = (why: string) => new LinieError(`${task}/${id}: ${why}`);
   if (existsSync(join(folder, 'same.json'))) {
     const same = SameSchema.parse(JSON.parse(readFileSync(join(folder, 'same.json'), 'utf8')));
-    const base = loadCase(join(folder, '..', same.as), task, same.as);
+    const base = loadCase(join(folder, '..', same.as), task, same.as, hostOf);
     const rest = readFiles(join(FIXTURES, 'shared', same.among));
     if (Object.keys(rest).length === 0) throw wrong(`there is no shared/${same.among}`);
     return {
@@ -143,28 +252,57 @@ function loadCase(folder: string, task: TaskId, id: string): Case {
   } catch (error) {
     throw wrong(`key.json is not right. ${(error as Error).message}`);
   }
+  const isSystem = task === 'system-pairs';
+  if (isSystem !== (key.host !== undefined)) {
+    throw wrong(isSystem ? 'a system case needs a host' : 'only a system case has a host');
+  }
+  const host = key.host === undefined ? null : hostOf(key.host);
   const shared = readFiles(join(folder, 'files'));
   const isDecoy = task === 'file-decoys';
   if (isDecoy !== (key.flaws.length === 0)) {
     throw wrong(isDecoy ? 'a decoy has no flaws' : 'a pair needs a flaw');
   }
+  /** Files of the case itself replace those of its host, which is what a change does. */
+  const base: Files = { ...host?.files, ...shared };
+  const changed = new Set<string>();
   const version = (name: string): Files => {
     const own = readFiles(join(folder, name));
+    // The host is the fixed version, unless the case says otherwise.
+    if (Object.keys(own).length === 0 && host && name === 'fixed') return base;
     if (Object.keys(own).length === 0) throw wrong(`${name}/ is empty`);
     const twice = Object.keys(own).find((path) => path in shared);
     if (twice) throw wrong(`${twice} is in both files/ and ${name}/`);
-    return { ...shared, ...own };
+    for (const [path, text] of Object.entries(own)) {
+      if (host?.files[path] === text) throw wrong(`${name}/${path} is the same as in the host`);
+      changed.add(path);
+    }
+    return { ...base, ...own };
   };
-  const files = isDecoy ? shared : version('flawed');
+  const files = isDecoy ? base : version('flawed');
   const fixed = isDecoy ? null : version('fixed');
   if (Object.keys(files).length === 0) throw wrong('there are no files');
+  if (isSystem) {
+    const { minRoute, minFiles, maxChanged } = SYSTEM_RULES;
+    const short = key.flaws.find((flaw) => (flaw.route?.length ?? 0) < minRoute);
+    if (short) throw wrong(`the route of ${short.id} needs at least ${minRoute} files`);
+    const count = Object.keys(files).length;
+    if (count < minFiles) throw wrong(`it has ${count} files, and needs at least ${minFiles}`);
+    if (changed.size > maxChanged) {
+      throw wrong(`it changes ${changed.size} files, and may change at most ${maxChanged}`);
+    }
+  }
   for (const flaw of key.flaws) {
     for (const place of flaw.places) lineOf(files, place, wrong);
     for (const place of flaw.fixed) lineOf(fixed as Files, place, wrong);
     const gone = flaw.route?.find((path) => !(path in files));
     if (gone) throw wrong(`the route names ${gone}, which is not there`);
   }
-  return { ...key, id, task, files, fixed };
+  return {
+    ...key,
+    ...{ id, task, files, fixed },
+    architecture: host?.architecture ?? null,
+    changed: host ? [...changed].sort() : null,
+  };
 }
 
 /** The line a place is on. A quotation must fit exactly one line. */

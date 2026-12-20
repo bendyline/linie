@@ -1,0 +1,53 @@
+{
+  "label": "systems-first-pass",
+  "about": "Phase 2 of docs/systemic-analysis.md, in stages. First: can a model answer at once? Stage 1 (about 8 hours with Qwen 3.8 27B thinking): where are flaws that span files lost, and what are a perfect threat, the right files or a true architecture worth? Stage 2: the ways of reading several files that exist. Change the model ids to those on this computer, and cut parts you do not want. A part that was stopped continues where it was.",
+  "runs": [
+    {
+      "name": "thinking-qwen4",
+      "set": "test",
+      "models": ["llama-cpp:qwen4-35b-a3b"],
+      "arms": ["product", "no-thinking"],
+      "trials": 3
+    },
+    {
+      "name": "stage-1-qwen38",
+      "set": "dev",
+      "tasks": ["system-pairs"],
+      "models": ["mlx:qwen3.8-27b-q4"],
+      "arms": ["files-only", "product", "oracle-threat", "oracle-files", "gold-architecture"],
+      "trials": 1
+    },
+    {
+      "name": "stage-1-qwen4",
+      "set": "dev",
+      "tasks": ["system-pairs"],
+      "models": ["llama-cpp:qwen4-35b-a3b"],
+      "arms": ["files-only", "product", "oracle-threat", "oracle-files", "gold-architecture"],
+      "trials": 2
+    },
+    {
+      "name": "stage-2-qwen4",
+      "set": "dev",
+      "tasks": ["system-pairs"],
+      "models": ["llama-cpp:qwen4-35b-a3b"],
+      "arms": [
+        "product",
+        "bundles",
+        "links",
+        "assumptions",
+        "tools",
+        "tools-core",
+        "oracle-hypothesis"
+      ],
+      "trials": 2
+    },
+    {
+      "name": "stage-1-small",
+      "set": "dev",
+      "tasks": ["system-pairs"],
+      "models": ["llama-cpp:gemma4-e4b-q4"],
+      "arms": ["files-only", "product", "oracle-threat", "oracle-files"],
+      "trials": 1
+    }
+  ]
+}

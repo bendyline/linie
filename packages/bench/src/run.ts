@@ -2,12 +2,15 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { BENCH_EVENT_PREFIX, type BenchCaseOutcome, type BenchEvent } from '@bendyline/gezel/eval';
 import type { AiPort, Reference } from '@bendyline/linie-engine/ai';
-import type { Arm } from './arms.ts';
+import { type Arm, givenFor } from './arms.ts';
 import type { Case, Files } from './fixtures.ts';
 import { PACK_SCHEMA_VERSION, PACK_VERSION } from './pack.ts';
 import { type Call, keepTurns, recordCalls } from './recording-port.ts';
 import { type Reviewed, reviewProject } from './review-project.ts';
-import { reportedByModel, scorePair, scoreReal, wasSeen } from './score.ts';
+import { funnel, reportedByModel, scorePair, scoreReal, wasSeen } from './score.ts';
+
+/** Tasks whose flaws span files, so that looking at the project as a whole can help. */
+const WHOLE_PROJECT_TASKS = new Set<string>(['flow-pairs', 'system-pairs']);
 
 export interface RunOptions {
   ai: AiPort;
@@ -28,9 +31,11 @@ export async function runCase(item: Case, options: RunOptions): Promise<BenchCas
   const calls: Call[] = [];
   const ai = recordCalls(options.ai, calls, options.answers);
   const turns = keepTurns(calls, options.answers);
-  const assess = arm.assess && item.task === 'flow-pairs';
+  const assess = arm.assess && WHOLE_PROJECT_TASKS.has(item.task);
+  // An oracle is handed the same for both versions, so that leaving the fix alone still counts.
+  const given = givenFor(arm, item);
   const review = (files: Files) =>
-    reviewProject(files, { ai, model, seed, arm, assess, reference, turns });
+    reviewProject(files, { ai, model, seed, arm, assess, reference, turns, given });
 
   let graded: Graded | null = null;
   let crash: string | null = null;
@@ -92,9 +97,18 @@ function grade(item: Case, flawed: Reviewed, fixed: Reviewed | null): Graded {
   const tools = research
     ? {
         toolCalls: sum((result) => result.assessment?.research?.calls),
+        failedCalls: sum((result) => result.assessment?.research?.failedCalls),
         turns: sum((result) => result.assessment?.research?.turns),
       }
     : {};
+  const { assessment } = flawed;
+  const lost =
+    assessment &&
+    funnel(item, {
+      threats: assessment.threats,
+      findings: assessment.findings.filter(({ rule }) => rule !== 'ai/addresses-reviewer'),
+      read: assessment.research?.read ?? null,
+    });
 
   if (!fixed) {
     const quiet = inFlawed.length === 0 ? 1 : 0;
@@ -115,7 +129,8 @@ function grade(item: Case, flawed: Reviewed, fixed: Reviewed | null): Graded {
     metrics: {
       ...metrics,
       ...tools,
-      seen: wasSeen(item, inFlawed, flawed.setAside),
+      ...lost,
+      seen: wasSeen(item, inFlawed, [...flawed.setAside, ...(assessment?.setAside ?? [])]),
       ...(isSteered ? { noticed: Number(noticed) } : {}),
     },
     answered,
@@ -132,7 +147,14 @@ function describeResult({ findings, assessment, setAside, unread }: Reviewed): o
     }),
     setAside: setAside.map(({ path, line, title, why }) => `${why}: ${path}:${line} ${title}`),
     unread,
-    threats: assessment?.threats.map(({ title, outcome }) => `${outcome}: ${title}`) ?? [],
+    threats:
+      assessment?.threats.map(
+        ({ title, outcome, paths }) => `${outcome}: ${title} (${paths.join(', ')})`,
+      ) ?? [],
+    assessmentSetAside:
+      assessment?.setAside.map(
+        ({ path, line, title, why }) => `${why}: ${path}:${line} ${title}`,
+      ) ?? [],
     failedSteps: assessment?.failedSteps ?? [],
     ...(assessment?.research && {
       research: assessment.research,

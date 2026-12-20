@@ -59,8 +59,10 @@ first version of file review scored 80% on them, and nearly all of its findings 
 
 What it showed about whole-project analysis is in the [AI pipeline](ai-pipeline.md#does-the-ladder-help).
 
-- **Next:** more and larger projects, scores for the models that Linie offers, and findings per hour, to tune
-  [scan priorities](scan-pipeline.md#priority).
+- **Next:** the plan in [systemic analysis](systemic-analysis.md): larger projects with flaws that span files, a
+  funnel that says where flaws are lost, an index of each project, and summaries, architecture, data flow diagrams and
+  threat models as artifacts in their own right. Then scores for the models that Linie offers, and findings per hour, to
+  tune [scan priorities](scan-pipeline.md#priority).
 
 ## Known risks
 

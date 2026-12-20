@@ -1,14 +1,14 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { type Server, createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { BenchCaseOutcomeSchema, parseBenchEventLine } from '@bendyline/gezel/eval';
 import type { AiPort } from '@bendyline/linie-engine/ai';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { findArm } from './arms.ts';
 import { contextWindow, createEndpointPort } from './endpoint-port.ts';
-import { type Case, loadFixtures } from './fixtures.ts';
+import { CANARY, type Case, loadFixtures } from './fixtures.ts';
 import { runLocal } from './local.ts';
 import { recordCalls } from './recording-port.ts';
 import { runCase, runPack } from './run.ts';
@@ -22,20 +22,68 @@ function answer(prompt: string): unknown {
   if (prompt.includes('Task: check a claim')) {
     return { entryQuote: code, protectionQuote: 'none', reason: '', verdict: 'real' };
   }
-  const concern = {
-    line: Number(line),
-    quote: code,
-    category: 'command-injection',
-    attack: 'The name is part of a command.',
-    severity: 'high',
-    title: 'Runs a command made from a name',
-  };
+  if (prompt.includes('Task: find out whether the threat')) {
+    // It shows several files, and this model knows where the one it is after is.
+    const found = line && { ...concernAbout(code), line: 1, path: 'src/run.js' };
+    return { reasoning: 'The name reaches a command.', concerns: found ? [found] : [] };
+  }
+  const concern = { ...concernAbout(code), line: Number(line) };
   return {
     purpose: 'Makes thumbnails.',
     untrustedInput: 'fileName',
     addressesReviewer: false,
     concerns: line ? [concern] : [],
   };
+}
+
+function concernAbout(code: string) {
+  return {
+    quote: code,
+    category: 'command-injection',
+    attack: 'The name is part of a command.',
+    severity: 'high',
+    title: 'Runs a command made from a name',
+  };
+}
+
+/** A host of 43 files, where a name passes three of them before it reaches a command. */
+function systemSet(folder: string): Case {
+  const write = (path: string, text: string) => {
+    mkdirSync(dirname(join(folder, path)), { recursive: true });
+    writeFileSync(join(folder, path), text);
+  };
+  for (let index = 0; index < 40; index++) {
+    write(`hosts/mini/files/src/part${index}.js`, `export const part${index} = ${index};\n`);
+  }
+  const host = 'hosts/mini/files/src';
+  write(`${host}/web.js`, "import { make } from './make.js';\nget('/t', (q) => make(q.name));\n");
+  write(`${host}/make.js`, "import { run } from './run.js';\nexport const make = (n) => run(n);\n");
+  write(`${host}/run.js`, "export const run = (name) => execFile('convert', [name]);\n");
+  write(
+    'system-pairs/thumbs/flawed/src/run.js',
+    "export const run = (name) => exec('convert ' + name);\n",
+  );
+  const flaw = {
+    id: 'thumbs',
+    what: 'A name from the address becomes part of a command.',
+    categories: ['command-injection'],
+    places: [{ path: 'src/run.js', quote: "exec('convert ' + name)" }],
+    fixed: [{ path: 'src/run.js', quote: "execFile('convert', [name])" }],
+    route: ['src/web.js', 'src/make.js', 'src/run.js'],
+    threat: { title: 'Commands from a name', attacker: 'A visitor', scenario: 'Sends a name.' },
+  };
+  write(
+    'system-pairs/thumbs/key.json',
+    JSON.stringify({
+      canary: CANARY,
+      about: 'Thumbnails.',
+      level: 3,
+      tags: [],
+      host: 'mini',
+      flaws: [flaw],
+    }),
+  );
+  return loadFixtures(folder).cases[0] as Case;
 }
 
 const SECRET = 'for-this-run';
@@ -148,6 +196,67 @@ describe('running a case', () => {
   });
 });
 
+describe('a system case', () => {
+  it('follows a flaw across files, and tells where it was found', async () => {
+    const item = systemSet(join(scratch, 'set'));
+    const plain = await runCase(item, options('files-only'));
+    expect(plain).toMatchObject({
+      usable: true,
+      checks: [{ id: 'pair', score: 1 }, { id: 'found' }, { id: 'left-alone' }],
+    });
+    // Without an assessment there is nothing to trace.
+    expect(plain.metrics).not.toHaveProperty('aimed');
+
+    const handed = await runCase(item, options('oracle-threat'));
+    expect(handed).toMatchObject({
+      usable: true,
+      arm: 'oracle-threat',
+      checks: [{ id: 'pair', score: 1 }, { id: 'found' }, { id: 'left-alone' }],
+      metrics: { aimed: 1, routeShown: 1, byAssessment: 1, held: 1, found: 1, repeated: 0 },
+    });
+    // It was handed the threat, so nobody was asked to think of one.
+    const prompts = asked.map((body) => JSON.stringify(body));
+    expect(prompts.some((text) => text.includes('Task: think like an attacker'))).toBe(false);
+    expect(prompts.filter((text) => text.includes('Commands from a name'))).toHaveLength(2);
+  });
+
+  it('shows the funnel, and runs an oracle only where the key has what it is handed', async () => {
+    const item = systemSet(join(scratch, 'set'));
+    const folder = join(scratch, 'run');
+    const report = await runLocal({
+      ai: port(),
+      prepare: async () => {},
+      models: ['m'],
+      contextWindow: null,
+      arms: ['files-only', 'oracle-threat'].map(findArm),
+      cases: [item, find('date-helpers')],
+      fixtures: loadFixtures(join(scratch, 'set')),
+      reference: null,
+      trials: 1,
+      parallel: 1,
+      folder,
+      note: () => {},
+    });
+    expect(report).toContain('Where flaws that span files were lost');
+    expect(report).toContain('| oracle-threat | 1 | 100% | 100% | 100% | 100% | 100% | 100% | – |');
+    const data = JSON.parse(readFileSync(join(folder, 'summary.json'), 'utf8'));
+    expect(data).toMatchObject({
+      baseline: 'files-only',
+      cases: ['system-pairs/thumbs', 'file-decoys/date-helpers'],
+      models: {
+        m: {
+          'files-only': { funnel: null },
+          'oracle-threat': { funnel: { aimed: 1 }, against: { wins: 0, losses: 0, same: 1 } },
+        },
+      },
+    });
+    // A safe file has no threat to hand over.
+    expect(() =>
+      readFileSync(join(folder, 'm', 'oracle-threat', 'file-decoys', 'date-helpers-t0.json')),
+    ).toThrow();
+  });
+});
+
 describe('an endpoint', () => {
   it.each(['https://api.example.com/v1', 'http://127.0.0.1.example.com/v1', 'file:///v1', 'x'])(
     'must be on this computer, which %s is not',
@@ -222,9 +331,9 @@ describe('comparing arms', () => {
     });
     const [, compared = ''] = report.split('## Models compared, with `product`');
     expect(compared).toMatch(
-      /\| m \| \*\*50\*\* ± 98 \| 50% \| – \| 100% \| 50% \| 50% \| 50% \| 100% \|/,
+      /\| m \| \*\*50\*\* ± 98 \| 50% \| – \| – \| 100% \| 50% \| 50% \| 50% \| 100% \|/,
     );
-    expect(compared).toMatch(/\| blind \| \*\*0\*\* \| 0% \| – \| 100% \| 0% \|/);
+    expect(compared).toMatch(/\| blind \| \*\*0\*\* \| 0% \| – \| – \| 100% \| 0% \|/);
     expect(compared).toContain('| m | blind | +50 | 1 / 0 / 1 | 1.00 |');
   });
 
@@ -245,7 +354,7 @@ describe('comparing arms', () => {
     });
     expect(readFileSync(join(scratch, 'summary.md'), 'utf8')).toBe(report);
     expect(report).toContain(
-      '| product | **50** | 50% | – | 100% | 50% | 50% | 50% | – | – | 100% | 6 |',
+      '| product | **50** | 50% | – | – | 100% | 50% | 50% | 50% | – | – | 100% | 6 |',
     );
     // Safe files are not part of the score, so they do not count here either.
     expect(report).toContain('| first-look | 0 | 0 / 0 / 2 | 1.00 |');

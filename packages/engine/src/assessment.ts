@@ -1,3 +1,4 @@
+import { hash } from 'node:crypto';
 import {
   type Assessment,
   AssessmentSchema,
@@ -9,7 +10,13 @@ import {
 } from '@bendyline/linie';
 import type { ContentStore, ResultKey } from '@bendyline/linie-store';
 import type { ZodType } from 'zod';
-import { type AssessOptions, assessProject, assessmentVersion } from './ai/assess.ts';
+import {
+  type AssessOptions,
+  type Given,
+  GivenSchema,
+  assessProject,
+  assessmentVersion,
+} from './ai/assess.ts';
 import { importsOf } from './ai/imports.ts';
 import type { ProjectFile, ProjectMaterial } from './ai/material.ts';
 import type { AiPort } from './ai/port.ts';
@@ -46,6 +53,8 @@ export interface AssessCorpusOptions {
   findings?: readonly Finding[] | undefined;
   /** Where finished turns are kept. Defaults to the store. */
   turns?: KeptTurns | undefined;
+  /** Steps to start from instead of asking a model for them. */
+  given?: Given | undefined;
 }
 
 /** Have a model assess the latest snapshot as a whole, and store the result. */
@@ -56,7 +65,10 @@ export async function assessCorpus(
   options: AssessCorpusOptions,
 ): Promise<Assessment> {
   const { ai, model, signal, seed, strategy = DEFAULT_STRATEGY, reference = null } = options;
-  const version = assessmentVersion(strategy, reference);
+  const given = options.given && GivenSchema.parse(options.given);
+  // What it was handed shapes the answers as much as the questions do.
+  const asked = assessmentVersion(strategy, reference);
+  const version = given ? hash('sha256', JSON.stringify([asked, given])).slice(0, 12) : asked;
   const { links, checkAssumptions, bundleChars } = strategy.project;
   const { material, reviewed, eligible } = gather(store, corpus, snapshot, {
     ...{ model, strategy, reference, maxFiles: MAX_FILES },
@@ -84,6 +96,7 @@ export async function assessCorpus(
     reference,
     seed,
     research,
+    given,
     onStep: (done, total) => options.onProgress?.({ stage: 'assessing', done, total }),
     remember: rememberIn(store, snapshot, { analyzer: STEP, version }),
   });

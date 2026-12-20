@@ -86,6 +86,7 @@ export class Desk {
   readonly read: string[] = [];
   turns = 0;
   calls = 0;
+  failedCalls = 0;
 
   constructor(project: ResearchProject) {
     this.project = project;
@@ -96,6 +97,7 @@ export class Desk {
     for (const path of state.read) if (!this.read.includes(path)) this.read.push(path);
     this.turns += 1;
     this.calls += state.calls;
+    this.failedCalls += state.failed;
   }
 }
 
@@ -120,6 +122,7 @@ export interface Threat {
 
 type Outcome = Assessment['threats'][number]['outcome'];
 type Found = Assessment['findings'][number];
+type SetAside = Assessment['setAside'][number];
 
 /** Everything here that shapes an answer, for versioning. */
 export function researchVersionParts(): unknown[] {
@@ -147,7 +150,7 @@ export async function investigateWithTools(
   context: ResearchContext,
   threat: Threat,
   overview: string,
-): Promise<{ outcome: Outcome; findings: Found[] }> {
+): Promise<{ outcome: Outcome; findings: Found[]; setAside: SetAside[] }> {
   const { asker } = context;
   const { title, attacker, scenario, paths } = threat;
   const task = [
@@ -164,11 +167,12 @@ export async function investigateWithTools(
   ].join('\n\n');
   const state = await runResearchTurn(context, 'investigate', task);
   context.desk.keep(state);
-  const { findings, unanswered } = await judge(context, state.issues);
-  if (findings.length > 0) return { outcome: 'confirmed', findings };
-  if (unanswered) return { outcome: 'could not be checked', findings };
+  const { findings, unanswered, setAside } = await judge(context, state.issues);
+  if (findings.length > 0) return { outcome: 'confirmed', findings, setAside };
+  if (unanswered) return { outcome: 'could not be checked', findings, setAside };
   const settled = state.finished?.outcome === 'not-found' || state.issues.length > 0;
-  return { outcome: settled ? 'not found in the code' : 'could not be checked', findings };
+  const outcome = settled ? 'not found in the code' : 'could not be checked';
+  return { outcome, findings, setAside };
 }
 
 /** Have the model write the report, building on all that went before. */
@@ -316,16 +320,29 @@ function digest({ text, isError = false, endTurn = false }: TurnToolResult): str
 /** What a second look made of one logged problem. */
 export type Verdict =
   | { issue: LoggedIssue; kept: Found }
-  | { issue: LoggedIssue; kept: null; unanswered: boolean };
+  | { issue: LoggedIssue; kept: null; unanswered: boolean; why?: string | undefined };
 
 async function judge(
   context: ResearchContext,
   issues: readonly LoggedIssue[],
-): Promise<{ findings: Found[]; unanswered: boolean }> {
+): Promise<{ findings: Found[]; unanswered: boolean; setAside: SetAside[] }> {
   const verdicts = await judgeEach(context, issues);
   return {
     findings: verdicts.flatMap(({ kept }) => (kept ? [kept] : [])),
     unanswered: verdicts.some((verdict) => verdict.kept === null && verdict.unanswered),
+    setAside: verdicts.flatMap((verdict) =>
+      verdict.kept
+        ? []
+        : [
+            {
+              path: verdict.issue.path,
+              line: verdict.issue.line,
+              rule: `ai/${verdict.issue.category}`,
+              title: verdict.issue.title.trim().slice(0, 200),
+              why: verdict.why ?? 'quote not in file',
+            },
+          ],
+    ),
   };
 }
 
@@ -346,7 +363,7 @@ export async function judgeEach(
     const { finding, line } =
       text === null ? { finding: null, line: null } : toFinding(issue, linesOf(text));
     if (!file || !finding || line === null) {
-      verdicts.push({ issue, kept: null, unanswered: false });
+      verdicts.push({ issue, kept: null, unanswered: false, why: 'quote not in file' });
       continue;
     }
     const shown = showAround(
@@ -371,7 +388,7 @@ export async function judgeEach(
     verdicts.push(
       judged.kept
         ? { issue, kept: { ...judged.kept, path: file.path, file: file.hash } }
-        : { issue, kept: null, unanswered: judged.why === 'no usable answer' },
+        : { issue, kept: null, unanswered: judged.why === 'no usable answer', why: judged.why },
     );
   }
   return verdicts;

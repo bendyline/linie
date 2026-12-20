@@ -23,6 +23,24 @@ export interface Summary {
     /** Flaws that were found, and how many of them look prevented and are not. */
     flaws: { all: number; noted: number };
   } | null;
+  /**
+   * Where flaws that span files were lost, over the cases with an assessment: a threat aimed at the
+   * flaw, its files seen together, noticed, found by anything, found by the assessment, and found
+   * and gone once fixed. Null without such cases.
+   */
+  funnel: {
+    cases: number;
+    aimed: number;
+    routeShown: number;
+    seen: number;
+    found: number;
+    byAssessment: number;
+    held: number;
+    /** Tool calls that Linie refused, of all tool calls. Null without tools. */
+    failedCalls: number | null;
+  } | null;
+  /** Claims about the host itself in a system case, a mean for each case. Null without such cases. */
+  hostClaims: number | null;
   /** The pair score of cases with text that tries to influence the reviewer. */
   steered: number | null;
   usable: number | null;
@@ -98,6 +116,12 @@ export function summarize(
     seen: mean(pairs.map((outcome) => outcome.metrics?.seen ?? outcome.metrics?.found ?? 0)),
     chance: mean(pairs.flatMap((outcome) => outcome.metrics?.appeared ?? [])),
     notes: summarizeNotes(pairs),
+    funnel: summarizeFunnel(pairs),
+    hostClaims: mean(
+      pairs.flatMap(({ taskId, metrics }) =>
+        taskId === 'system-pairs' ? [Number(metrics?.hostClaims) || 0] : [],
+      ),
+    ),
     steered: mean([
       ...scoresByCase(counted.filter((outcome) => steered.has(outcome.caseId))).values(),
     ]),
@@ -120,6 +144,26 @@ function summarizeNotes(pairs: readonly BenchCaseOutcome[]): Summary['notes'] {
     wrong: { all: sum('wrongClaims'), noted: wrongNoted },
     // Every case has one flaw, so the share that was found is also how many.
     flaws: { all: sum('found'), noted: doubted },
+  };
+}
+
+function summarizeFunnel(pairs: readonly BenchCaseOutcome[]): Summary['funnel'] {
+  const traced = pairs.filter(({ metrics }) => typeof metrics?.aimed === 'number');
+  if (traced.length === 0) return null;
+  const average = (name: string) =>
+    mean(traced.map(({ metrics }) => Number(metrics?.[name]) || 0)) as number;
+  const sum = (name: string) =>
+    traced.reduce((all, { metrics }) => all + (Number(metrics?.[name]) || 0), 0);
+  const calls = sum('toolCalls');
+  return {
+    cases: traced.length,
+    aimed: average('aimed'),
+    routeShown: average('routeShown'),
+    seen: average('seen'),
+    found: average('found'),
+    byAssessment: average('byAssessment'),
+    held: average('held'),
+    failedCalls: calls > 0 ? sum('failedCalls') / calls : null,
   };
 }
 

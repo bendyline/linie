@@ -84,4 +84,5 @@ Reading git state is fine.
 [Roadmap](docs/roadmap.md) · [Architecture](docs/architecture.md) · [Security model](docs/security-model.md) ·
 [Style guide](docs/style-guide.md) · [Content store](docs/content-store.md) · [Scan pipeline](docs/scan-pipeline.md) ·
 [AI pipeline](docs/ai-pipeline.md) · [npm](docs/npm.md) · [Releases](docs/releases.md) ·
-[Websites](docs/websites.md) · [Security reference](docs/security-reference.md) · [Liniebench](docs/liniebench.md) · [Gezel workstream](docs/gezel-workstream.md)
+[Websites](docs/websites.md) · [Security reference](docs/security-reference.md) · [Liniebench](docs/liniebench.md) ·
+[Systemic analysis](docs/systemic-analysis.md) · [Gezel workstream](docs/gezel-workstream.md)

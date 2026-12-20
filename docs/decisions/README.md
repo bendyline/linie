@@ -19,3 +19,4 @@ one as superseded.
 | [0011](0011-investigations.md) | A person can investigate a project with a model, and attach files. Proposed. |
 | [0012](0012-models-outside-this-computer.md) | Models outside this computer, chosen once and without keys in Linie |
 | [0013](0013-dependencies-belong-to-a-project.md) | What a project depends on belongs to the project, and is read from npm |
+| [0014](0014-liniebench-systems.md) | Liniebench: system cases, a funnel, and arms that are handed answers |

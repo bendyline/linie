@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { ScanResult } from '@bendyline/linie';
 import { Engine } from '@bendyline/linie-engine';
-import type { AiPort, KeptTurns, Reference } from '@bendyline/linie-engine/ai';
+import type { AiPort, Given, KeptTurns, Reference } from '@bendyline/linie-engine/ai';
 import type { Arm } from './arms.ts';
 import type { Files } from './fixtures.ts';
 
@@ -16,6 +16,8 @@ export interface ReviewOptions {
   reference: Reference | null;
   /** Where turns with tools are kept, to share them between arms and runs. */
   turns?: KeptTurns | undefined;
+  /** What an oracle arm hands the assessment. */
+  given?: Given | undefined;
 }
 
 export interface Reviewed extends ScanResult {
@@ -27,7 +29,7 @@ export interface Reviewed extends ScanResult {
 
 /** Review files as the product does, in a data folder that nothing else has touched. */
 export async function reviewProject(files: Files, options: ReviewOptions): Promise<Reviewed> {
-  const { ai, model, seed, arm, assess, reference, turns } = options;
+  const { ai, model, seed, arm, assess, reference, turns, given } = options;
   const { strategy } = arm;
   const scratch = mkdtempSync(join(tmpdir(), 'liniebench-'));
   const folder = join(scratch, 'project');
@@ -39,7 +41,7 @@ export async function reviewProject(files: Files, options: ReviewOptions): Promi
   try {
     engine.addFolder(folder);
     await engine.scan('project', { profile: 'project', model, strategy });
-    if (assess) await engine.assess('project', { model, strategy });
+    if (assess) await engine.assess('project', { model, strategy, given });
     const reviews = Object.keys(files).map((path) => ({
       path,
       review: engine.file('project', path)?.review ?? null,

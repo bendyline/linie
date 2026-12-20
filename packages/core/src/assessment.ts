@@ -74,6 +74,22 @@ export const AssessmentSchema = z.strictObject({
   ),
   /** Problems confirmed while investigating the threats. */
   findings: z.array(FileFindingSchema.extend({ path: z.string(), file: HashSchema })),
+  /**
+   * Claims that did not hold up: the quotation was not there, or a second look found the problem
+   * handled or a guess. Counted, never hidden, as for the review of single files.
+   */
+  setAside: z
+    .array(
+      z.strictObject({
+        path: z.string(),
+        line: z.number().int().min(1),
+        rule: z.string(),
+        /** Untrusted text. */
+        title: z.string(),
+        why: z.string(),
+      }),
+    )
+    .default([]),
   /** Steps that gave no usable answer. */
   failedSteps: z.array(z.string()),
   /** What a model wrote about the project after it looked around with Linie's tools. */
@@ -85,6 +101,8 @@ export const AssessmentSchema = z.strictObject({
       turns: z.number().int().min(0),
       /** Tool calls in all of them. */
       calls: z.number().int().min(0),
+      /** Calls that Linie refused, such as a path that is not there or a quotation it did not find. */
+      failedCalls: z.number().int().min(0).default(0),
       /** Files the model read, in the order it first read them. */
       read: z.array(z.string()),
     })

@@ -2,7 +2,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { BenchCaseOutcome } from '@bendyline/gezel/eval';
 import type { AiPort, Reference } from '@bendyline/linie-engine/ai';
-import { type Arm, PRODUCT } from './arms.ts';
+import { type Arm, PRODUCT, appliesTo } from './arms.ts';
 import type { Case, FixtureSet } from './fixtures.ts';
 import { describePack } from './pack.ts';
 import { runCase, writeOutcome } from './run.ts';
@@ -42,6 +42,7 @@ export async function runLocal(options: LocalOptions): Promise<string> {
     ...(parallel > 1 ? ['', `${parallel} cases ran at once, so the minutes include waiting.`] : []),
   ];
   const byModel = new Map<string, ReadonlyMap<string, BenchCaseOutcome[]>>();
+  const record: Record<string, Record<string, Summary & { against?: Comparison }>> = {};
   for (const model of models) {
     await options.prepare(model);
     const home = join(folder, model.replaceAll(/[^\w.-]+/g, '_'));
@@ -54,6 +55,8 @@ export async function runLocal(options: LocalOptions): Promise<string> {
     const lane = async () => {
       for (const [index, { item, trial }] of queue) {
         for (const arm of arms) {
+          // An oracle arm runs only where the key holds what it is handed.
+          if (!appliesTo(arm, item)) continue;
           const outcome = await runCase(item, {
             ...{ ai, model, arm, trial, seed: SEED + trial },
             contextWindow: options.contextWindow,
@@ -69,6 +72,18 @@ export async function runLocal(options: LocalOptions): Promise<string> {
     await Promise.all(Array.from({ length: parallel }, lane));
     byModel.set(model, results);
     report.push('', `## ${model}`, '', ...tables(manifest, arms, results));
+    const [baseline] = arms;
+    record[model] = Object.fromEntries(
+      arms.map((arm) => {
+        const own = results.get(arm.id) ?? [];
+        const summary = summarize(manifest, own);
+        if (!baseline || arm === baseline) return [arm.id, summary];
+        return [
+          arm.id,
+          { ...summary, against: compare(manifest, results.get(baseline.id) ?? [], own) },
+        ];
+      }),
+    );
   }
   if (models.length > 1) {
     for (const arm of arms) report.push('', ...modelTables(manifest, arm, byModel));
@@ -76,6 +91,16 @@ export async function runLocal(options: LocalOptions): Promise<string> {
   const text = `${report.join('\n')}\n`;
   mkdirSync(folder, { recursive: true });
   writeFileSync(join(folder, 'summary.md'), text);
+  // The same numbers for a program, to put runs side by side.
+  const data = {
+    pack: manifest.version,
+    fixtures: { id: fixtures.id, sha256: fixtures.sha256 },
+    cases: cases.map((item) => `${item.task}/${item.id}`),
+    trials,
+    baseline: arms[0]?.id ?? null,
+    models: record,
+  };
+  writeFileSync(join(folder, 'summary.json'), `${JSON.stringify(data, null, 1)}\n`);
   return text;
 }
 
@@ -113,7 +138,53 @@ function tables(
     if (!notes) return [];
     return [[arm.id, ...[notes.wrong, notes.flaws].map(({ all, noted }) => `${noted} of ${all}`)]];
   });
+  const traced = arms.flatMap((arm) => {
+    const { funnel } = summarize(manifest, of(arm));
+    if (!funnel) return [];
+    const shares = [
+      funnel.aimed,
+      funnel.routeShown,
+      funnel.seen,
+      funnel.found,
+      funnel.byAssessment,
+      funnel.held,
+    ];
+    return [[arm.id, String(funnel.cases), ...shares.map(percent), percent(funnel.failedCalls)]];
+  });
+  const onHost = arms.flatMap((arm) => {
+    const { hostClaims } = summarize(manifest, of(arm));
+    return hostClaims === null ? [] : [[arm.id, hostClaims.toFixed(1)]];
+  });
   const hard = [
+    ...(onHost.length > 0
+      ? [
+          '',
+          'Claims about the host of system cases, made in both versions about files that the case does not change. They are not in the score, as each case would pay for them again. A mean for each case:',
+          '',
+          ...table(['Arm', 'Claims about the host'], onHost),
+        ]
+      : []),
+    ...(traced.length > 0
+      ? [
+          '',
+          'Where flaws that span files were lost, in cases with an assessment. Aimed: a threat named a file of the flaw and another on its way. Route shown: the largest part of the files it passes that one question showed or the tools read. Found by the assessment: not by the reviews of single files. Held: found, and gone once fixed.',
+          '',
+          ...table(
+            [
+              'Arm',
+              'Cases',
+              'Aimed',
+              'Route shown',
+              'Seen',
+              'Found',
+              'By the assessment',
+              'Held',
+              'Calls refused',
+            ],
+            traced,
+          ),
+        ]
+      : []),
     ...(noted.length > 0
       ? [
           '',

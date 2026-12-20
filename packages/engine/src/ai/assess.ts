@@ -63,6 +63,8 @@ export interface AssessOptions {
   seed?: number | undefined;
   /** What the tools read, for a strategy that investigates with them. */
   research?: { project: ResearchProject; keep: KeptTurns } | undefined;
+  /** What to start from instead of asking for it. */
+  given?: Given | undefined;
 }
 
 type Steps = Pick<
@@ -72,6 +74,7 @@ type Steps = Pick<
   | 'access'
   | 'threats'
   | 'findings'
+  | 'setAside'
   | 'failedSteps'
   | 'report'
   | 'research'
@@ -130,6 +133,55 @@ const InvestigationSchema = z.object({
     .max(3)
     .describe('Empty when the code does not allow this.'),
 });
+
+const Text = z.string().max(4_000);
+const GivenPaths = z.array(z.string().max(500)).max(6);
+
+/**
+ * What an assessment can be handed instead of asking a model: an overview, data flows, access and
+ * threats, as a person or the benchmark wrote them down. It is shown to the model as data, and
+ * only paths that exist are kept.
+ */
+export const GivenSchema = z.strictObject({
+  overview: z
+    .strictObject({
+      summary: Text,
+      components: z.array(z.strictObject({ name: Text, purpose: Text, paths: GivenPaths })).max(8),
+      entryPoints: z.array(z.strictObject({ path: Text, description: Text })).max(12),
+    })
+    .optional(),
+  dataFlows: z
+    .array(
+      z.strictObject({
+        data: Text,
+        from: Text,
+        to: Text,
+        paths: GivenPaths,
+        crossesTrustBoundary: z.boolean(),
+      }),
+    )
+    .max(10)
+    .optional(),
+  access: z
+    .strictObject({
+      summary: Text,
+      mechanisms: z.array(z.strictObject({ path: Text, description: Text })).max(8),
+    })
+    .optional(),
+  threats: z
+    .array(
+      z.strictObject({
+        title: Text,
+        attacker: Text,
+        scenario: Text,
+        severity: z.enum(['low', 'medium', 'high', 'critical']),
+        paths: GivenPaths,
+      }),
+    )
+    .max(50)
+    .optional(),
+});
+export type Given = z.infer<typeof GivenSchema>;
 
 const TASKS = {
   overview:
@@ -215,6 +267,7 @@ export async function assessProject(
 ): Promise<Steps> {
   const { ai, model, signal, seed, strategy, reference } = options;
   const { steps, materialChars, maxThreats, checkAssumptions } = strategy.project;
+  const given = GivenSchema.parse(options.given ?? {});
   const asker: Asker = { ai, model, signal, seed, strategy, reference };
   const withTools = strategy.project.investigate === 'tools';
   if (withTools && !options.research) {
@@ -275,7 +328,13 @@ export async function assessProject(
   );
 
   let overview: Steps['overview'] = { summary: '', components: [], entryPoints: [] };
-  if (takes('overview')) {
+  if (given.overview) {
+    overview = {
+      summary: given.overview.summary,
+      components: given.overview.components.map((item) => ({ ...item, paths: real(item.paths) })),
+      entryPoints: given.overview.entryPoints.filter((item) => known.has(item.path)),
+    };
+  } else if (takes('overview')) {
     const answer = await step(
       'overview',
       OverviewSchema,
@@ -299,7 +358,9 @@ export async function assessProject(
   const summary = block('This is an overview of a software project.', overview);
 
   let dataFlows: Steps['dataFlows'] = [];
-  if (takes('dataFlows')) {
+  if (given.dataFlows) {
+    dataFlows = given.dataFlows.map((flow) => ({ ...flow, paths: real(flow.paths) }));
+  } else if (takes('dataFlows')) {
     const answer = await step('data flows', DataFlowsSchema, TASKS.dataFlows, [summary, files], {
       flows: [],
     });
@@ -308,7 +369,12 @@ export async function assessProject(
   finish();
 
   let access: Steps['access'] = { summary: '', mechanisms: [] };
-  if (takes('access')) {
+  if (given.access) {
+    access = {
+      summary: given.access.summary,
+      mechanisms: given.access.mechanisms.filter((item) => known.has(item.path)),
+    };
+  } else if (takes('access')) {
     const gates = material.files
       .filter((file) => file.capabilities.includes('authentication'))
       .map((file) => file.path);
@@ -326,20 +392,24 @@ export async function assessProject(
   }
   finish();
 
-  const { threats } = strategy.project.threats
-    ? await step(
-        'threats',
-        ThreatsSchema,
-        TASKS.threats,
-        [
-          summary,
-          ...(dataFlows.length > 0 ? [block('This is how data moves through it.', dataFlows)] : []),
-          ...(access.summary ? [block('This is how it decides who may do what.', access)] : []),
-          files,
-        ],
-        { threats: [] },
-      )
-    : { threats: [] };
+  const { threats } = given.threats
+    ? { threats: given.threats }
+    : strategy.project.threats
+      ? await step(
+          'threats',
+          ThreatsSchema,
+          TASKS.threats,
+          [
+            summary,
+            ...(dataFlows.length > 0
+              ? [block('This is how data moves through it.', dataFlows)]
+              : []),
+            ...(access.summary ? [block('This is how it decides who may do what.', access)] : []),
+            files,
+          ],
+          { threats: [] },
+        )
+      : { threats: [] };
   finish();
 
   const graph = linksOf(material.files);
@@ -354,6 +424,7 @@ export async function assessProject(
   total += candidates.length + bundles.length + (reports ? 1 : 0);
 
   const findings: Steps['findings'] = [];
+  const setAside: Steps['setAside'] = [];
   const addAll = (more: Steps['findings']) => {
     for (const finding of more) {
       const isKnown = findings.some(
@@ -372,7 +443,9 @@ export async function assessProject(
       shown.blocks,
       { flows: [], concerns: [] },
     );
-    addAll((await confirm(concerns, shown, known, asker, options)).findings);
+    const confirmed = await confirm(concerns, shown, known, asker, options);
+    addAll(confirmed.findings);
+    setAside.push(...confirmed.setAside);
     finish();
   }
 
@@ -383,6 +456,7 @@ export async function assessProject(
       ? await investigateWithTools(research, threat, overview.summary)
       : await investigate(material, known, threat, asker, options, step);
     addAll(result.findings);
+    setAside.push(...result.setAside);
     const { task: _task, ...shown } = threat;
     judged.push({ ...shown, outcome: result.outcome });
     finish();
@@ -402,9 +476,17 @@ export async function assessProject(
     access,
     threats: judged,
     findings,
+    setAside,
     failedSteps,
     report,
-    research: desk ? { turns: desk.turns, calls: desk.calls, read: [...desk.read] } : null,
+    research: desk
+      ? {
+          turns: desk.turns,
+          calls: desk.calls,
+          failedCalls: desk.failedCalls,
+          read: [...desk.read],
+        }
+      : null,
   };
 }
 
@@ -479,9 +561,14 @@ async function investigate(
   asker: Asker,
   options: AssessOptions,
   step: Step,
-): Promise<{ outcome: Assessment['threats'][number]['outcome']; findings: Steps['findings'] }> {
+): Promise<{
+  outcome: Assessment['threats'][number]['outcome'];
+  findings: Steps['findings'];
+  setAside: Steps['setAside'];
+}> {
   const shown = showFiles(material, threat.paths, options.strategy.project.materialChars);
-  if (shown.blocks.length === 0) return { outcome: 'could not be checked', findings: [] };
+  const unchecked = { outcome: 'could not be checked' as const, findings: [], setAside: [] };
+  if (shown.blocks.length === 0) return unchecked;
   const { title, attacker, scenario } = threat;
   const task =
     threat.task ??
@@ -489,11 +576,17 @@ async function investigate(
   const failed = { reasoning: '', concerns: [] };
   const name = `investigate: ${title}`;
   const answer = await step(name, InvestigationSchema, task, shown.blocks, failed);
-  if (answer === failed) return { outcome: 'could not be checked', findings: [] };
+  if (answer === failed) return unchecked;
 
-  const { findings, unanswered } = await confirm(answer.concerns, shown, known, asker, options);
+  const { findings, unanswered, setAside } = await confirm(
+    answer.concerns,
+    shown,
+    known,
+    asker,
+    options,
+  );
   const otherwise = unanswered ? 'could not be checked' : 'not found in the code';
-  return { outcome: findings.length > 0 ? 'confirmed' : otherwise, findings };
+  return { outcome: findings.length > 0 ? 'confirmed' : otherwise, findings, setAside };
 }
 
 /** Keep the concerns that quote their file correctly and hold up to a second look. */
@@ -503,15 +596,26 @@ async function confirm(
   known: ReadonlyMap<string, ProjectFile>,
   asker: Asker,
   options: AssessOptions,
-): Promise<{ findings: Steps['findings']; unanswered: boolean }> {
+): Promise<{ findings: Steps['findings']; unanswered: boolean; setAside: Steps['setAside'] }> {
   const findings: Steps['findings'] = [];
+  const setAside: Steps['setAside'] = [];
   let unanswered = false;
   for (const concern of concerns) {
     const lines = shown.lines.get(concern.path);
     const file = known.get(concern.path);
     if (!lines || !file) continue;
     const { finding, line } = toFinding(concern, lines);
-    if (line === null || concern.holds === false) continue;
+    const { rule, title } = finding;
+    const aside = (why: string) =>
+      setAside.push({ path: file.path, line: finding.line, rule, title, why });
+    if (line === null) {
+      aside('quote not in file');
+      continue;
+    }
+    if (concern.holds === false) {
+      aside('withdrawn');
+      continue;
+    }
     const judged = await options.remember(
       hash('sha256', JSON.stringify(['judgement', asker.model, shown.blocks, finding])),
       () =>
@@ -527,9 +631,12 @@ async function confirm(
       (reply) => reply.kept !== null || reply.why !== 'no usable answer',
     );
     if (judged.kept) findings.push({ ...judged.kept, path: file.path, file: file.hash });
-    else if (judged.why === 'no usable answer') unanswered = true;
+    else {
+      aside(judged.why);
+      if (judged.why === 'no usable answer') unanswered = true;
+    }
   }
-  return { findings, unanswered };
+  return { findings, unanswered, setAside };
 }
 
 /** One line for each file, as many as fit. */
