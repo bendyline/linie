@@ -21,9 +21,9 @@ compile without Node types, so using a Node API there is an error.
 linie CLI ──────────────────────┐
                                 ├─► engine ─► store ─► ~/.linie
 Electron main ─► engine host ───┘      │
-      ▲          (utility process)     ├─► sandboxed scanners
-      │ typed IPC                      └─► private Gezel host ─► local models
-   renderer (sandboxed)
+      ▲          (utility process)     ├─► sandboxed scanners, document readers
+      │ typed IPC                      ├─► private Gezel host ─► local models
+   renderer (sandboxed)                └─► gh and git, once the user allows each
 ```
 
 - **There is no daemon and no HTTP API.** The engine is a library. The CLI runs it in-process; the desktop app
@@ -32,7 +32,11 @@ Electron main ─► engine host ───┘      │
 - **Other programs have three ways in:** the engine's TypeScript API, the CLI with `--json`, and a read-only MCP
   server over standard input and output.
 
-The sandboxed scanners wait for Gezel's sandbox. The rest exists.
+The sandboxed scanners work on macOS so far ([0016](decisions/0016-scanners-of-others.md)).
+
+`gh` and `git` are the user's own programs, not Linie's. The engine starts them only after the user allowed each one, with
+a fixed list of commands, from an empty folder under `~/.linie/programs`, and never in a scanned folder
+([0015](decisions/0015-git-and-github.md)).
 
 ## Gezel
 
@@ -40,6 +44,10 @@ The sandboxed scanners wait for Gezel's sandbox. The rest exists.
 - Linie starts its own inference-only Gezel host, with its state in Linie's own data folder. That mode offers
   models on this computer, and the Claude Code and Codex command lines as models that answer with text. It can read, but not
   change, models the user already has in Gezel.
+- Beside that host, Linie uses the Gezel app that the user has open, once they connect it in the settings
+  ([0017](decisions/0017-the-persons-own-gezel.md)). The app SDK joins the models of both into one list. A model in the cloud
+  runs there, with the user's key. Without Gezel, Linie runs models on this computer in its own host, but never changes the
+  model, and a scan that began in Gezel stops with it. The checkbox is the app kit's.
 - The host runs inside the engine's process, so the CLI and the desktop app use models the same way, and the inference
   code stays out of Electron's main process.
 - The title bar shows what the models do and the memory they hold, with the app kit's engine pill. It asks every few
@@ -93,5 +101,8 @@ Everything is under `~/.linie`, or `$LINIE_HOME` if it is set:
 | `egress.log` | Every network request the app made |
 | `site-key` | Makes the [proof](websites.md#files-that-should-not-be-public) that a website is yours |
 | `catalogs/security/` | A [security reference](security-reference.md) that is newer than the one in the app |
-| `settings.json` | The chosen model, and when it may work |
+| `settings.json` | The chosen model, and when it may work; whether the user allowed `gh` and `git`, and where each one is; which scanners the user added; whether to check wording, and the names to look for |
+| `scanners/` | Scanners of others that the user added, and, while one runs, copies of the files it checks |
+| `programs/empty/` | An empty folder that `gh` and `git` start in, so neither reads a project's settings |
 | `gezel/` | Gezel's private host: engines and downloaded models |
+| `gezel-permission` | Lets Linie use the Gezel app, once the user allowed it there |

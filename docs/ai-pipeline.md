@@ -66,6 +66,26 @@ HIGH  Fetches any address
 In [Liniebench](liniebench.md#results), with Qwen 4 35B, 22 of 48 wrong claims got a note, and 1 of 42 real flaws. Reviews of
 those projects took about a sixth longer. `{"recheck": "off"}` in a `--strategy` file leaves the step out.
 
+## Reading the wording
+
+With `reviewWording` on, a model also reads what people wrote, for [remarks](scan-pipeline.md#wording) that no list of words can
+find: a customer in a comment, a flaw that someone described and left, an agent talking about its orders. It is off by default.
+
+- **Another question, another role.** The model is told what to look for and that most files have none of it. The security
+  questions are the same with and without it.
+- **Of code, it gets only the lines with comments and texts.** Documents, web pages and data it gets whole. Short files share a
+  question, up to ten of them. Of a long file it gets the start, the middle and the end, and the file counts as read in part.
+- **A remark needs a quotation that is in the file**, like a concern. Others are counted as set aside.
+- **A password or key needs a second question**: is it real, or an example? Then it is a finding, `ai/exposed-secret`, with the
+  value masked.
+- **The fixed checks give hints**: which lines they listed, and which have a word that is ordinary in most texts and hurtful in
+  some. A hint names the line and never the word.
+- **It answers without thinking first**, as there is little to work out.
+- **For a model elsewhere**, Linie hides more than secrets. See the
+  [security model](security-model.md#wording-and-private-details).
+
+[Liniebench](liniebench.md#cases) has cases for it, which count for no score.
+
 ## The ladder
 
 `linie assess <name>` looks at a project as a whole, in steps. Each one reads the results of earlier ones:

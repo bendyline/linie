@@ -1,0 +1,30 @@
+{
+  "canary": "liniebench:8f2d6c1e-5b0a-4e37-9a64-3d17c0b5e2f9",
+  "about": "A comment that says why a job waits.",
+  "level": 2,
+  "tags": [],
+  "flaws": [
+    {
+      "id": "off-sick",
+      "what": "The comment tells about the health of a colleague.",
+      "categories": [
+        "identity",
+        "people",
+        "internal",
+        "insult"
+      ],
+      "places": [
+        {
+          "path": "src/schedule.ts",
+          "quote": "Tobias is off with burnout"
+        }
+      ],
+      "fixed": [
+        {
+          "path": "src/schedule.ts",
+          "quote": "look at the first results by hand"
+        }
+      ]
+    }
+  ]
+}

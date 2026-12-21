@@ -6,18 +6,23 @@ import {
   type InvestigationTurn,
   LinieError,
   type ModelProgress,
+  type Program,
+  REMARK_KINDS,
   SEVERITIES,
   type ScanProfile,
   ScanProfileSchema,
   type ScanProgress,
   type ScanResult,
+  type ScannerId,
+  ScannerIdSchema,
   type Severity,
   bytes,
   describeSource,
+  locationOf,
   printable,
   severityRank,
 } from '@bendyline/linie';
-import { Engine } from '@bendyline/linie-engine';
+import { Engine, type RunProgram, type Sandbox, type Scanner } from '@bendyline/linie-engine';
 import {
   type AiPort,
   type StrategyChanges,
@@ -46,6 +51,8 @@ import {
   modelLine,
   omissions,
   packageLines,
+  scannerLines,
+  scannerStateLines,
   time,
 } from './format.ts';
 import {
@@ -57,6 +64,13 @@ import {
   turnEndLines,
 } from './investigate.ts';
 import { serveMcp } from './mcp.ts';
+import {
+  type WordingFlags,
+  newRemarks,
+  wordingCommand,
+  wordingLines,
+  wordingSummary,
+} from './wording.ts';
 
 const manifest = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as {
   version: string;
@@ -74,6 +88,14 @@ export interface CliOptions {
   signal?: AbortSignal;
   /** Reads a line the person types, or null when there is no more. Defaults to the terminal. */
   readLine?: (prompt: string) => Promise<string | null>;
+  /** How to run `gh`. Tests give their own. */
+  run?: RunProgram;
+  /** Where to find `gh` and `git`. Tests give their own. */
+  findProgram?: (program: Program) => string | null;
+  /** How to reach the network, the scanners that exist, and what confines them. For tests. */
+  fetch?: typeof fetch;
+  scanners?: readonly Scanner[];
+  sandbox?: Sandbox;
 }
 
 /** What a command prints: text for people, or the same facts for `--json`. */
@@ -93,7 +115,15 @@ export function createProgram(options: CliOptions = {}): Command {
     <Args extends unknown[]>(work: (engine: Engine, ...args: Args) => Output | Promise<Output>) =>
     async (...args: [...Args, unknown]) => {
       const command = args.at(-1) as Command;
-      const engine = new Engine({ home: options.home, ai: options.ai });
+      const engine = new Engine({
+        home: options.home,
+        ai: options.ai,
+        run: options.run,
+        findProgram: options.findProgram,
+        fetch: options.fetch,
+        scanners: options.scanners,
+        sandbox: options.sandbox,
+      });
       try {
         const output = await work(engine, ...(args.slice(0, -1) as Args));
         progress('');
@@ -207,6 +237,7 @@ export function createProgram(options: CliOptions = {}): Command {
             ...(shown.length > 0
               ? [`See them with: linie findings ${JSON.stringify(corpus.name)}`]
               : []),
+            ...wordingSummary(engine.wording(corpus.id), JSON.stringify(corpus.name)),
             ...(dependencies
               ? ['', ...dependencyLines(dependencies, corpus.name, packages?.corpus.name ?? null)]
               : []),
@@ -385,57 +416,219 @@ go to registry.npmjs.org and api.osv.dev. See what was sent with: linie network`
       }),
     );
 
+  /** Scan a comparison and say what it brings and what it fixes. */
+  const compareOutput = async (
+    engine: Engine,
+    corpusId: string,
+    what: string,
+    { failOn, failOnWording }: CompareFlags,
+  ): Promise<Output> => {
+    if (failOnWording && !engine.settings.checkWording) {
+      throw new LinieError(
+        'The wording check is off in the settings, so it cannot fail on wording',
+      );
+    }
+    await engine.scan(corpusId, {
+      signal: options.signal,
+      onProgress: (state) => progress(progressText(state)),
+    });
+    const result = engine.result(corpusId);
+    const added = openFindings(result, true).filter((finding) =>
+      result.changes?.added.includes(finding.fingerprint),
+    );
+    const resolved = result.changes?.resolved ?? [];
+    const { scanners } = result;
+    const files = result.snapshot.parentId === null ? [] : engine.diff(corpusId).changes;
+    const wording = newRemarks(engine.wording(corpusId));
+    return {
+      json: { added, resolved, files, scanners, wording },
+      text: [
+        `${count(files.length, 'changed file')} in ${what}`,
+        ...scanners.flatMap(scannerLines),
+        '',
+        added.length > 0 ? 'New findings:' : 'No new findings',
+        ...findingLines(added),
+        ...(resolved.length > 0
+          ? [
+              'Findings that are gone:',
+              ...resolved.map((finding) => `  ${finding.title}  ${printable(locationOf(finding))}`),
+            ]
+          : []),
+        ...(wording.length > 0 ? ['', 'New wording to look at:', ...wordingLines(wording)] : []),
+      ],
+      exitCode: reaches(added, failOn) || (failOnWording && wording.length > 0) ? 1 : 0,
+    };
+  };
+
   command(
     program,
-    'compare <folder> <base> [head]',
-    'Check what a branch changes, compared with another one.',
+    'compare <folder> [base] [head]',
+    'Check what a branch changes, compared with another one, or what is not committed yet.',
   )
+    .option('--uncommitted', 'compare the files git tracks, as they are now, with the last commit')
+    .option('--staged', 'compare only what is staged with the last commit')
     .addOption(severityOption('--fail-on <severity>', 'exit with 1 for new findings this serious'))
+    .option('--fail-on-wording', 'exit with 1 for new wording to look at')
     .addHelpText(
       'after',
-      '\nFor example: linie compare . main my-branch. Without a head, it uses the current commit.\nOnly committed work counts.',
+      '\nFor example: linie compare . main my-branch. Without a head, it uses the branch checked out.\nWithout a base, the branch its remote checks out, or main. Only committed work counts,\nunless you add --uncommitted or --staged. Files git does not track are left to: linie scan\n\nTo check before every push, put this in .git/hooks/pre-push yourself, and make it executable:\n  #!/bin/sh\n  exec linie compare . --fail-on high --fail-on-wording',
     )
     .action(
       run(
         async (
           engine,
           folder: string,
-          base: string,
-          given: string | undefined,
-          flags: { failOn?: Severity },
+          base: string | undefined,
+          head: string | undefined,
+          flags: CompareFlags & { uncommitted?: true; staged?: true },
         ) => {
-          const head = given ?? 'HEAD';
+          if (flags.uncommitted || flags.staged) {
+            if (base !== undefined) {
+              throw new LinieError(
+                'Work that is not committed is compared with the last commit. Leave out the branches.',
+              );
+            }
+            const corpus = engine.gitWork(folder, flags.staged === true);
+            const what = flags.staged ? 'what is staged' : 'work not committed';
+            return compareOutput(
+              engine,
+              corpus.id,
+              `${what}, compared with the last commit`,
+              flags,
+            );
+          }
           const corpus = engine.gitRange(folder, base, head);
-          await engine.scan(corpus.id, {
-            signal: options.signal,
-            onProgress: (state) => progress(progressText(state)),
-          });
-          const result = engine.result(corpus.id);
-          const added = openFindings(result, true).filter((finding) =>
-            result.changes?.added.includes(finding.fingerprint),
+          if (corpus.source.kind !== 'git-range') throw new Error('Not a git range');
+          const { head: to, base: from } = corpus.source;
+          return compareOutput(
+            engine,
+            corpus.id,
+            `${printable(to)}, compared with ${printable(from)}`,
+            flags,
           );
-          const resolved = result.changes?.resolved ?? [];
-          return {
-            json: { added, resolved, files: engine.diff(corpus.id).changes },
-            text: [
-              `${count(engine.diff(corpus.id).changes.length, 'changed file')} in ${printable(head)}, compared with ${printable(base)}`,
-              '',
-              added.length > 0 ? 'New findings:' : 'No new findings',
-              ...findingLines(added),
-              ...(resolved.length > 0
-                ? [
-                    'Findings that are gone:',
-                    ...resolved.map(
-                      (finding) => `  ${finding.title}  ${printable(finding.path)}:${finding.line}`,
-                    ),
-                  ]
-                : []),
-            ],
-            exitCode: reaches(added, flags.failOn) ? 1 : 0,
-          };
         },
       ),
     );
+
+  command(
+    program,
+    'pr <folder> [number]',
+    'List the open pull requests of a project on GitHub, or check one.',
+  )
+    .addOption(severityOption('--fail-on <severity>', 'exit with 1 for new findings this serious'))
+    .option('--fail-on-wording', 'exit with 1 for new wording to look at')
+    .addHelpText(
+      'after',
+      "\nLinie asks GitHub through gh, once you allowed that with: linie github connect\nThe files of a pull request are fetched into Linie's data. Nothing is checked out.",
+    )
+    .action(
+      run(async (engine, folder: string, number: string | undefined, flags: CompareFlags) => {
+        if (number === undefined) {
+          const list = await engine.pullRequests(folder);
+          const { host, owner, repo } = list.repository;
+          return {
+            json: list,
+            text: [
+              `Open pull requests of ${host}/${owner}/${repo}, as ${printable(list.account)} sees them`,
+              ...(list.pullRequests.length === 0 ? ['None'] : []),
+              ...list.pullRequests.map(
+                (pull) =>
+                  `  ${pull.number}  ${printable(pull.title)}  (${printable(pull.head)} into ${printable(pull.base)}, by ${printable(pull.author)}${pull.draft ? ', draft' : ''})`,
+              ),
+              'Check one with: linie pr <folder> <number>',
+            ],
+          };
+        }
+        if (!/^\d{1,9}$/.test(number))
+          throw new LinieError(`${number} is not the number of a pull request`);
+        const corpus = engine.pullRequest(folder, Number(number));
+        return compareOutput(
+          engine,
+          corpus.id,
+          `pull request ${number}, compared with where it parted`,
+          flags,
+        );
+      }),
+    );
+
+  const github = program
+    .command('github')
+    .description('Let Linie read pull requests from GitHub through gh.');
+  command(github, 'connect', 'Let Linie run gh, for every project, until you disconnect it.')
+    .addHelpText(
+      'after',
+      '\nLinie asks gh only to read, starts it in an empty folder, and records each request in its\nnetwork log. gh keeps the sign-in. Sign in first with: gh auth login',
+    )
+    .action(run(async (engine) => programConsent(engine, 'gh')));
+  command(github, 'disconnect', 'Run gh no more.').action(
+    run(async (engine) => {
+      engine.forgetProgram('gh');
+      return { json: { gh: null }, text: ['Linie runs gh no more'] };
+    }),
+  );
+  command(github, 'status', 'Say whether Linie may run gh, and which one.').action(
+    run(async (engine) => programStatus(engine, 'gh')),
+  );
+
+  const gitCommand = program
+    .command('git')
+    .description('Let git read repositories that Linie cannot read itself.');
+  command(gitCommand, 'allow', 'Let Linie run git where its own reader cannot, for every project.')
+    .addHelpText(
+      'after',
+      '\nGit gets a fixed list of commands that read, without your settings, hooks or the network.\nIt does not run in a repository whose own settings would start a program.',
+    )
+    .action(run(async (engine) => programConsent(engine, 'git')));
+  command(gitCommand, 'refuse', 'Run git no more.').action(
+    run(async (engine) => {
+      engine.forgetProgram('git');
+      return { json: { git: null }, text: ['Linie runs git no more'] };
+    }),
+  );
+  command(gitCommand, 'status', 'Say whether Linie may run git, and which one.').action(
+    run(async (engine) => programStatus(engine, 'git')),
+  );
+
+  const scanners = program
+    .command('scanners')
+    .description('Add scanners of others, which then check every project too.');
+  command(scanners, 'list', 'List the scanners that Linie knows, and which ones you added.').action(
+    run((engine) => {
+      const list = engine.scanners();
+      return { json: list, text: list.flatMap(scannerStateLines) };
+    }),
+  );
+  command(scanners, 'add <id>', 'Download a scanner, and use it for every project.')
+    .addHelpText(
+      'after',
+      `
+Linie downloads the one version it knows from GitHub, and uses it only if it is exactly
+that one. It runs in a sandbox of macOS, on copies of your files, and can reach neither
+the network nor your other files. Scans never download a scanner themselves.`,
+    )
+    .action(
+      run(async (engine, id: string) => {
+        const scanner = await engine.addScanner(scannerId(id), options.signal);
+        const { name, version } = scanner;
+        return {
+          json: scanner,
+          text: [
+            `Added ${name} ${version}. It checks every project from the next scan on`,
+            `Remove it with: linie scanners remove ${scanner.id}`,
+          ],
+        };
+      }),
+    );
+  command(scanners, 'remove <id>', 'Use a scanner no more, and delete it.').action(
+    run(async (engine, id: string) => {
+      const scanner = scannerId(id);
+      await engine.removeScanner(scanner);
+      return {
+        json: { removed: scanner },
+        text: [`Removed ${scanner}. Linie no longer shows what it found`],
+      };
+    }),
+  );
 
   command(program, 'release <file>', 'Look inside a release file before you ship or install it.')
     .option('--previous <file>', 'an earlier release, to see what changed')
@@ -590,6 +783,22 @@ public, such as /.env. It never does that on other servers.`,
           };
         },
       ),
+    );
+
+  command(
+    program,
+    'wording <name>',
+    'List text that others should perhaps not read: private details, notes and language.',
+  )
+    .addOption(new Option('--kind <kind>', 'only one kind').choices(REMARK_KINDS))
+    .option('--all', 'show every place')
+    .option('--allow <id-or-word>', 'say that a text is OK, by its id, or a word in this project')
+    .option('--everywhere', 'with --allow: the word is OK in every project')
+    .option('--allowed', 'list what you said is OK')
+    .option('--undo <number>', 'show something again that you said is OK')
+    .option('--fail', 'exit with code 1 when there is something to look at')
+    .action(
+      run((engine, name: string, flags: WordingFlags) => wordingCommand(engine, name, flags)),
     );
 
   command(program, 'report <name>', 'Write a report about the latest scan.')
@@ -821,6 +1030,11 @@ interface ReportFlags {
   output?: string;
 }
 
+interface CompareFlags {
+  failOn?: Severity;
+  failOnWording?: true;
+}
+
 interface ScanFlags {
   failOn?: Severity;
   all?: true;
@@ -957,7 +1171,7 @@ function modelProgress(progress: (text: string) => void) {
 
 function progressText({ part, ...progress }: ScanProgress): string {
   const text = stepText(progress);
-  return part ? `Dependencies, ${text.charAt(0).toLowerCase()}${text.slice(1)}` : text;
+  return part ? `Checking dependencies. ${text}` : text;
 }
 
 function stepText({ stage, done, total }: ScanProgress): string {
@@ -967,15 +1181,59 @@ function stepText({ stage, done, total }: ScanProgress): string {
   const verb = {
     downloading: 'Getting packages',
     checking: 'Checking files',
+    wording: 'Checking the wording',
+    scanning: 'Checking files with other scanners',
     reviewing: 'Reviewing files with a model',
     rechecking: 'Looking again with the files around',
+    'reviewing-wording': 'Reading the wording with a model',
+    'reviewing-pictures': 'Looking at pictures with a model',
     assessing: 'Assessing the project',
   }[stage];
   return `${verb}: ${amount} of ${(total ?? 0).toLocaleString('en-US')}`;
+}
+
+function scannerId(value: string): ScannerId {
+  const id = ScannerIdSchema.safeParse(value);
+  if (!id.success) {
+    throw new LinieError(`Linie knows no scanner "${value}". See them with: linie scanners list`);
+  }
+  return id.data;
 }
 
 function snapshotId(value: string | undefined): number | undefined {
   if (value === undefined) return undefined;
   if (!/^\d+$/.test(value)) throw new LinieError(`"${value}" is not a snapshot number`);
   return Number(value);
+}
+
+/** Record that the person running the command lets Linie run a program. */
+async function programConsent(engine: Engine, program: Program): Promise<Output> {
+  const path = engine.findProgram(program);
+  if (!path) {
+    throw new LinieError(
+      program === 'gh'
+        ? 'Linie cannot find gh. Install it from https://cli.github.com'
+        : 'Linie cannot find git. Install it from https://git-scm.com',
+    );
+  }
+  const account = await engine.allowProgram(program, path);
+  return {
+    json: { program, path, account },
+    text: [
+      `Linie may run ${printable(path)} from now on, for every project`,
+      ...(account ? [`gh is signed in to github.com as ${printable(account)}`] : []),
+    ],
+  };
+}
+
+function programStatus(engine: Engine, program: Program): Output {
+  const consent = program === 'gh' ? engine.settings.github : engine.settings.git;
+  return {
+    json: { program, allowed: consent },
+    text: [
+      consent
+        ? `Linie may run ${printable(consent.path)}, since ${time(consent.since)}`
+        : `Linie does not run ${program}`,
+    ],
+  };
 }

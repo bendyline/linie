@@ -299,8 +299,10 @@ test('keeps settings, and leads to them when a model is needed', async () => {
   const read = async () =>
     JSON.parse(await readFile(join(scratch, 'home', 'settings.json'), 'utf8'));
   const saved = {
-    ...{ model: null, modelName: null, elsewhere: null },
-    ...{ reviewWhen: 'overnight', recheckDaily: false },
+    ...{ model: null, modelName: null, elsewhere: null, github: null, git: null },
+    ...{ reviewWhen: 'overnight', recheckDaily: false, scanners: {} },
+    useGezel: false,
+    ...{ checkWording: true, reviewWording: false, reviewPictures: false, privateNames: [] },
   };
   await expect.poll(read).toEqual(saved);
 

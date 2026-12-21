@@ -9,7 +9,7 @@ import {
   printable,
 } from '@bendyline/linie';
 import { FindingDetail, SeverityMark } from '../finding-detail.tsx';
-import { PLACE_NAMES, ago, amount } from '../text.ts';
+import { PLACE_NAMES, ago, amount, unreadText } from '../text.ts';
 import { STATUS_NOTES } from './file-tree.tsx';
 
 export interface FileFactsProps {
@@ -78,7 +78,10 @@ function FindingButtons({ findings, onSelect }: Pick<FileFactsProps, 'findings' 
         <li key={finding.fingerprint}>
           <button type="button" onClick={() => onSelect(finding)}>
             <SeverityMark severity={finding.severity} /> {printable(finding.title)}
-            <small>Line {finding.line.toLocaleString()}</small>
+            <small>
+              {finding.where && `${printable(finding.where)}, `}
+              {finding.where ? 'line' : 'Line'} {finding.line.toLocaleString()}
+            </small>
           </button>
         </li>
       ))}
@@ -179,9 +182,15 @@ function Mentions({ path, assessment }: { path: string; assessment: Assessment }
 }
 
 function Facts({ details }: { details: FileDetails }) {
-  const { status, problem, kind, place, lines, capabilities, change, firstSeenAt, hash } = details;
+  const { status, problem, kind, place, lines, capabilities, change, firstSeenAt, hash, unread } =
+    details;
   const facts = [
-    ['Checked', STATUS_NOTES[status] ?? 'Yes, by the built-in checks'],
+    [
+      'Checked',
+      STATUS_NOTES[status] ??
+        (unread ? 'Its text, by the built-in checks' : 'Yes, by the built-in checks'),
+    ],
+    ['Not read', unread && unreadText(unread)],
     ['Problem', problem && printable(problem)],
     ['Kind', kind],
     ['Where', PLACE_NAMES[place]],

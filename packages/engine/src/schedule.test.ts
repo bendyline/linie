@@ -1,14 +1,12 @@
-import type { CorpusSummary, Settings } from '@bendyline/linie';
+import { type CorpusSummary, DEFAULT_SETTINGS, type Settings } from '@bendyline/linie';
 import { expect, it } from 'vitest';
 import { isDueForRecheck, mayReviewUnattended, nextToReview } from './index.ts';
 
 const at = (hour: number) => new Date(2026, 0, 5, hour);
 const settings = (reviewWhen: Settings['reviewWhen'], model: string | null = 'm') => ({
+  ...DEFAULT_SETTINGS,
   model,
-  modelName: null,
-  elsewhere: null,
   reviewWhen,
-  recheckDaily: true,
 });
 
 it('reviews unattended only when the user allowed it', () => {

@@ -11,3 +11,7 @@ export {
 } from './engine.ts';
 export { isDueForRecheck, mayReviewUnattended, nextToReview } from './schedule.ts';
 export { FolderWatcher } from './watcher.ts';
+export { FakeGitHub, type FakePullRequest } from './github/fake-github.ts';
+export type { RunProgram, RunRequest, RunResult } from './programs/run.ts';
+export { FakeScanner, type FakeRun } from './scanners/fake-scanner.ts';
+export type { Sandbox, Scanner } from './scanners/index.ts';

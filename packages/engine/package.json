@@ -55,6 +55,7 @@
     "@bendyline/linie-store": "workspace:*",
     "@bendyline/squisq": "2.14.10",
     "@bendyline/squisq-formats": "2.8.33",
+    "cuss": "2.2.0",
     "tar": "8.1.7",
     "zod": "4.6.7"
   }

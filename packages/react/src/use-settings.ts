@@ -4,6 +4,7 @@ import {
   type Settings,
   type SettingsChanges,
   changeSettings,
+  withoutGezel,
 } from '@bendyline/linie';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { createHostLibrary } from './model-library.ts';
@@ -19,6 +20,10 @@ export interface SettingsControl {
   /** Why the last change did not work. */
   problem: string | null;
   change(changes: SettingsChanges): Promise<void>;
+  /** Start or stop using the user's own Gezel. Gezel itself asks them to approve it. */
+  connectGezel(isOn: boolean): Promise<void>;
+  /** Load them again, after the app changed them on the user's word, such as by allowing a program. */
+  reload(): Promise<void>;
   /** Somebody looks at the settings now. */
   look(): void;
 }
@@ -67,6 +72,22 @@ export function useSettings(host: LinieHost): SettingsControl {
     );
     if (failed || changes.model !== undefined) await load();
   };
+  const connectGezel = async (isOn: boolean) => {
+    setProblem(null);
+    setSettings(
+      (current) => current && (isOn ? { ...current, useGezel: true } : withoutGezel(current)),
+    );
+    await (isOn ? host.connectGezel() : host.disconnectGezel()).catch((error: Error) =>
+      setProblem(error.message),
+    );
+    await load();
+  };
   const look = () => setHasFailedDownload(false);
-  return { settings, library, download, hasFailedDownload, problem, change, look };
+  const reload = useCallback(async () => {
+    await load();
+  }, [load]);
+  return {
+    ...{ settings, library, download, hasFailedDownload, problem },
+    ...{ change, connectGezel, reload, look },
+  };
 }

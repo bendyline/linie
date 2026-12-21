@@ -6,6 +6,7 @@ import {
   type HostMethod,
   type LinieHost,
   type SavedReportFormat,
+  bytes,
   printable,
 } from '@bendyline/linie';
 import { BrowserWindow, app, dialog, ipcMain } from 'electron';
@@ -75,6 +76,67 @@ export function registerHostMethods(engine: EngineClient): void {
     rememberScan: (corpusId, profile) => engine.call('rememberScan', corpusId, profile),
     discardResults: (corpusId) => engine.call('discardResults', corpusId),
     checkDependencies: (corpusId) => engine.call('checkDependencies', corpusId),
+    compareBranch: (corpusId, base, head) => engine.call('compareBranch', corpusId, base, head),
+    checkUncommitted: (corpusId, staged) => engine.call('checkUncommitted', corpusId, staged),
+    listPullRequests: (corpusId) => engine.call('listPullRequests', corpusId),
+    checkPullRequest: (corpusId, number) => engine.call('checkPullRequest', corpusId, number),
+    getFindingCommit: (corpusId, fingerprint) =>
+      engine.call('getFindingCommit', corpusId, fingerprint),
+    connectGitHub: async () => {
+      const path = await engine.call('findProgram', 'gh');
+      if (!path) {
+        throw new Error(
+          'Linie cannot find gh. Install it from cli.github.com, sign in, and try again.',
+        );
+      }
+      // gh holds a sign-in and reaches the network, so only a person may let Linie run it.
+      const { response } = await dialog.showMessageBox(focusedWindow(), {
+        type: 'question',
+        message: 'Let Linie use gh to read from GitHub?',
+        detail: `${printable(path)}\n\nLinie asks gh only to read: the pull requests of a project's repository, and the files they change. It starts gh in an empty folder, never in a project, and records each request in the network log. gh keeps your sign-in, and GitHub decides what it may read.\n\nThis holds for every project, until you disconnect it in the settings. gh is a program of GitHub's. Linie does not put it in a sandbox.`,
+        buttons: ['Use gh', 'Cancel'],
+        defaultId: 1,
+        cancelId: 1,
+      });
+      return response === 0 ? engine.call('useProgram', 'gh', path) : null;
+    },
+    allowGit: async () => {
+      const path = await engine.call('findProgram', 'git');
+      if (!path)
+        throw new Error('Linie cannot find git. Install it from git-scm.com, and try again.');
+      const { response } = await dialog.showMessageBox(focusedWindow(), {
+        type: 'question',
+        message: 'Let git read repositories that Linie cannot?',
+        detail: `${printable(path)}\n\nLinie reads most repositories itself. It cannot yet read those that name objects with SHA-256, or keep their branches in a reftable. For those, it can run git with a fixed list of commands that only read: without your settings, hooks or the network.\n\nGit does not run in a repository whose own settings would start a program. This holds for every project, until you turn it off in the settings.`,
+        buttons: ['Let git read them', 'Cancel'],
+        defaultId: 1,
+        cancelId: 1,
+      });
+      if (response !== 0) return false;
+      await engine.call('useProgram', 'git', path);
+      return true;
+    },
+    forgetProgram: (program) => engine.call('forgetProgram', program),
+    getScanners: () => engine.call('getScanners'),
+    addScanner: async (id) => {
+      const scanner = (await engine.call('getScanners')).find((item) => item.id === id);
+      if (!scanner) throw new Error('Linie does not know this scanner.');
+      const { name, version, what, origin, license, downloadBytes, problem } = scanner;
+      if (downloadBytes === null) throw new Error(`${problem}.`);
+      // It is a program from the internet, so only a person may let Linie download and run it.
+      const { response } = await dialog.showMessageBox(focusedWindow(), {
+        type: 'question',
+        message: `Download ${name} and check your projects with it?`,
+        detail: `${what}\n\nLinie downloads ${name} ${version} from ${origin} (${bytes(downloadBytes)}, ${license} license), and uses it only if it is exactly the one that Linie knows. ${name} is a program of others. It runs in a sandbox of macOS: it reads copies of your files, and can reach neither the network nor your other files.\n\nThis holds for every project, until you remove it in the settings.`,
+        buttons: [`Add ${name}`, 'Cancel'],
+        defaultId: 1,
+        cancelId: 1,
+      });
+      if (response !== 0) return false;
+      await engine.call('useScanner', id);
+      return true;
+    },
+    removeScanner: (id) => engine.call('removeScanner', id),
     assess: (corpusId) => engine.call('assess', corpusId),
     stopScan: (corpusId) => engine.call('stopScan', corpusId),
     getResult: (corpusId) => engine.call('getResult', corpusId),
@@ -82,6 +144,9 @@ export function registerHostMethods(engine: EngineClient): void {
     getFiles: (corpusId) => engine.call('getFiles', corpusId),
     getFile: (corpusId, path) => engine.call('getFile', corpusId, path),
     decideFinding: (...args) => engine.call('decideFinding', ...args),
+    getWording: (corpusId) => engine.call('getWording', corpusId),
+    allowWording: (...args) => engine.call('allowWording', ...args),
+    disallowWording: (...args) => engine.call('disallowWording', ...args),
     getReport: (corpusId) => engine.call('getReport', corpusId),
     saveReport: async (corpusId, format) => {
       const { filePath } = await dialog.showSaveDialog(focusedWindow(), {
@@ -119,6 +184,10 @@ export function registerHostMethods(engine: EngineClient): void {
       if (filePaths.length === 0) return { ok: true, value: null };
       return engine.call('reviewModelFiles', filePaths);
     },
+    getGezelState: () => engine.call('getGezelState'),
+    // Linie asks nothing here: the user approves it in Gezel, with a code that no page can type in.
+    connectGezel: () => engine.call('connectGezel'),
+    disconnectGezel: () => engine.call('disconnectGezel'),
     // The UI asks this all the time, and only to look must not start a stopped engine again.
     getAiActivity: async () => (engine.isRunning ? engine.call('getAiActivity') : null),
     getNetworkLog: () => engine.call('getNetworkLog'),

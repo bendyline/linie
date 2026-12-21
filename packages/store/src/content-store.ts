@@ -3,6 +3,8 @@ import { join } from 'node:path';
 import type { DatabaseSync, StatementSync } from 'node:sqlite';
 import { zstdCompressSync, zstdDecompressSync } from 'node:zlib';
 import {
+  type Allowance,
+  AllowanceSchema,
   type Corpus,
   CorpusSchema,
   type CorpusSettings,
@@ -653,6 +655,44 @@ export class ContentStore {
         .prepare('DELETE FROM triage WHERE corpus_id = ? AND fingerprint = ?')
         .run(corpusId, fingerprint);
     }
+  }
+
+  /** What the user said is OK in a corpus and everywhere, the latest first. */
+  listAllowedWording(corpusId: string): Allowance[] {
+    return this.#db
+      .prepare(
+        'SELECT * FROM wording_allowed WHERE corpus_id = ? OR corpus_id IS NULL ORDER BY id DESC',
+      )
+      .all(corpusId)
+      .map((row) =>
+        AllowanceSchema.parse({
+          id: row.id,
+          scope: row.corpus_id === null ? 'everywhere' : row.text === null ? 'project' : 'text',
+          term: row.term,
+          text: row.text,
+          since: row.allowed_at,
+        }),
+      );
+  }
+
+  /** Remember that some wording is OK, in one corpus or, without one, in all. */
+  allowWording(corpusId: string | null, term: string | null, text: string | null): void {
+    transaction(this.#db, () => {
+      const known = this.#db
+        .prepare('SELECT 1 FROM wording_allowed WHERE corpus_id IS ? AND term IS ? AND text IS ?')
+        .get(corpusId, term, text);
+      if (known) return;
+      this.#db
+        .prepare(
+          'INSERT INTO wording_allowed (corpus_id, term, text, allowed_at) VALUES (?, ?, ?, ?)',
+        )
+        .run(corpusId, term, text, Date.now());
+    });
+  }
+
+  /** Take that back. */
+  disallowWording(id: number): void {
+    this.#db.prepare('DELETE FROM wording_allowed WHERE id = ?').run(id);
   }
 
   readonly #readTree = (hash: string): TreeEntry[] => {

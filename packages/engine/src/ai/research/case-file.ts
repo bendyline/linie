@@ -231,6 +231,7 @@ function describeFile(file: ResearchFile, project: ResearchProject, except: stri
     file.unreadable
       ? `Not readable as text: ${file.unreadable}`
       : `Lines: ${file.lines ?? 'not counted yet'}`,
+    ...(file.document ? [file.document] : []),
     `Can: ${file.capabilities.length > 0 ? file.capabilities.join(', ') : 'nothing that Linie looks for'}`,
     purpose
       ? `What it does, said a model that read only this file: ${cut(purpose, PURPOSE_CHARS)}`

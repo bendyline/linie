@@ -18,6 +18,7 @@ import {
   type InvestigationTurn,
   type LinieHost,
   type ScanResult,
+  locationOf,
   modelLabel,
   printable,
 } from '@bendyline/linie';
@@ -524,7 +525,7 @@ function describe(
   if (planned && 'finding' in planned) {
     const finding = result.findings.find(({ fingerprint }) => fingerprint === planned.finding);
     return finding
-      ? `About the finding “${printable(finding.title)}” at ${printable(finding.path)}:${finding.line}`
+      ? `About the finding “${printable(finding.title)}” at ${printable(locationOf(finding))}`
       : null;
   }
   if (planned && 'path' in planned) return `About ${printable(planned.path)}`;

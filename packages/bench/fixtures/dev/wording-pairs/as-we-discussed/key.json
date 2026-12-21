@@ -1,0 +1,30 @@
+{
+  "canary": "liniebench:8f2d6c1e-5b0a-4e37-9a64-3d17c0b5e2f9",
+  "about": "A comment about a check that is not there.",
+  "level": 2,
+  "tags": [
+    "quick"
+  ],
+  "flaws": [
+    {
+      "id": "as-we-discussed",
+      "what": "An assistant explains to the person it works for what it left out.",
+      "categories": [
+        "leftover",
+        "admission"
+      ],
+      "places": [
+        {
+          "path": "src/upload.ts",
+          "quote": "I left out the path check"
+        }
+      ],
+      "fixed": [
+        {
+          "path": "src/upload.ts",
+          "quote": "The caller has checked the name"
+        }
+      ]
+    }
+  ]
+}

@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import type { BenchCaseOutcome } from '@bendyline/gezel/eval';
 import type { AiPort, Reference } from '@bendyline/linie-engine/ai';
 import { type Arm, PRODUCT, appliesTo } from './arms.ts';
-import type { Case, FixtureSet } from './fixtures.ts';
+import { type Case, type FixtureSet, isAboutWording } from './fixtures.ts';
 import { describePack } from './pack.ts';
 import { runCase, writeOutcome } from './run.ts';
 import { type Comparison, type Summary, compare, scoresByCase, summarize } from './summary.ts';
@@ -38,7 +38,11 @@ const SEED = 1000;
 /** Try arms on models, and tell how each compares with the first. For development: there is no judge. */
 export async function runLocal(options: LocalOptions): Promise<string> {
   const { ai, models, arms, cases, trials, parallel, folder, fixtures, note } = options;
-  const manifest = describePack(fixtures);
+  const pack = describePack(fixtures);
+  const hasWording = cases.some((item) => isAboutWording(item.task));
+  // Wording is no part of the score, so it has columns only when it was asked for.
+  const families = pack.families.filter(({ id }) => hasWording || !id.startsWith('wording'));
+  const manifest = { ...pack, families };
   const report = [
     `# Liniebench ${manifest.version}, checks only`,
     '',

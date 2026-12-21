@@ -10,7 +10,7 @@ work pays off, and makes every step resumable.
 | --- | --- | --- | --- |
 | 0 Inventory | Walk, hash, compare, classify | Seconds | Worker threads |
 | 1 Hotspots | Built-in checks, dependency list, ranking | Seconds to minutes | Worker threads |
-| 2 Static analysis (not built yet) | External scanners with pinned rules | Minutes | Sandboxed processes |
+| 2 [Other scanners](#other-scanners) | Scanners of others that you added, in a pinned version | Seconds to minutes | Sandboxed processes |
 | 3 File review | AI report on each file, most important first | Hours to days | Gezel host |
 | 4 Whole project | Overview, threats and investigations, when you ask for them | Minutes | Gezel host |
 
@@ -50,12 +50,74 @@ The rules live in `packages/engine/src/analyzers`. When one changes, `version.te
 old results are never mistaken for new ones. Try a change on several real projects before keeping it: a rule that is
 usually wrong teaches people to ignore the rest.
 
+## Documents
+
+Word files, workbooks and slide decks are archives, so Linie reads the text in them first
+([0018](decisions/0018-text-of-documents.md)). PDF files are not read yet.
+
+- **All of the text counts**, also hidden sheets, comments, notes, deleted text that is still in the file, link addresses and
+  properties. Each part gets a heading, and a finding names it: `costs.xlsx:12 (Sheet "Old" (hidden))`.
+- **The checks for any text run on it**: secrets, hidden Unicode and text that instructs an AI. Other scanners get it too.
+- **Each document is read in a process of its own**, two at a time, with a limit on time and memory. One that stalls or fills the
+  parser ends its process and nothing else.
+- **What was not read is listed**: pictures, macros, damaged parts, and parts over 16 MB or after the first 4 MB of text. A
+  password or a format from before 2007 is given as the reason why a file was not read.
+- **The text is never stored.** The Files tab and a model's tools read it again when they need it.
+
+The code is in `document.ts`, `read-document.ts` and `document-worker.ts` in `packages/engine/src/analyzers`, and
+`extractDocumentText` in squisq does the reading.
+
+## Other scanners
+
+`linie scanners add gitleaks`, or **Settings…** in the app, adds [Gitleaks](https://github.com/gitleaks/gitleaks), which knows
+more than 200 kinds of secrets. From then on, every scan uses it, `light` ones too. So far this works only on macOS
+([0016](decisions/0016-scanners-of-others.md)).
+
+- It gets every file that the built-in checks could read, except in npm packages. A secret there is for its author to revoke.
+- It gets copies under neutral names, in batches of up to 500 files, in a sandbox. Nothing in the scanned folder can
+  change what it does.
+- Results are kept for each content, as for the built-in checks, so it sees only what is new.
+- `linie scan` and the report say how many files it checked, which ones it could not read, and why it did not run.
+
+An adapter in `packages/engine/src/scanners` says how to ask a scanner and how to read its answer. Raise its `revision` when you
+change one. A new scanner needs a way to prove that it read a file: read its source for what makes it skip one.
+
+## Wording
+
+Text that others should not read is no security problem, so it has a check, results and a tab of its own
+([0019](decisions/0019-wording-apart-from-findings.md)). `linie wording <name>` shows the same on the command line. The check
+looks for:
+
+| Group | Examples |
+| --- | --- |
+| Private details | An export of customers used as a test file, card and account numbers, email addresses, your user name and home folder, internal host names, and names that you list in the settings |
+| Security notes | "known insecure", "disable auth for now" |
+| Language | Swear words and slurs, what an AI agent left behind, text that was to be replaced |
+| Pictures | Where a photo was taken and who made it, as its file says. Linie does not look at what a picture shows. |
+
+- **Only your own text.** Packages, third-party folders and generated files are left out and counted. Example addresses, and
+  contact details in files meant for them, such as `LICENSE`, are counted and not listed.
+- **It knows how a file is built.** A word counts in comments, texts and names, also inside `camelCase`, and not as a part of
+  another word.
+- **Each remark says who gets to see it**: users, readers of the documents, or developers.
+- **"It's OK"** holds for a text wherever it is, or for a word in the project or in every project.
+- **Comparisons** list what the change adds, and check commit messages too. `linie compare --fail-on-wording` stops a push or a
+  build.
+- **Words are English**, from the package `cuss`. In translations, Linie looks for private details only.
+
+The code is in `packages/engine/src/wording`, with a version number of its own, so a new word never makes security checks run
+again. Words that are ordinary in code go into `ORDINARY` in `words.ts`. Try a change on several real projects here too.
+
+If you turn it on, a model [reads the wording as well](ai-pipeline.md#reading-the-wording), after the security review of a
+`project` or `full` scan.
+
 ## Priority
 
 A model reads the files that matter most first. A file's score goes up if:
 
 - it changed since the last snapshot
 - the built-in checks found something in it
+- it has a note that something is not secure
 - it uses sensitive abilities, such as network, processes, credentials or sign-in
 - its name suggests that outside data enters there, such as `routes` or `upload`
 
@@ -71,6 +133,12 @@ good next signal.
 - It can also have a model review files on its own: never (the default), at night, or whenever there are files left. It never
   does so on battery. The packages that projects depend on come last, when no project has files left, and only if someone had
   Linie check them.
+- Comparisons in a project's repository are parts of the project, as its dependencies are: a branch compared with its
+  base, work not committed yet, and pull requests. After a check of the project, Linie takes each comparison again and
+  checks it only if the files changed. A pull request that is open is asked about again every 15 minutes, with one
+  request when nothing changed.
+- A comparison holds the files that changed, as they were and as they are. Its findings are those that the change adds or
+  removes.
 - A scan can be stopped at any time and continues where it was.
 - Hashing and built-in checks use a pool of worker threads. A model reads up to three files at once.
 - Scans should give way to the user's own AI work. Gezel has no way to ask for that yet; see

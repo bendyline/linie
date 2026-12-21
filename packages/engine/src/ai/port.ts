@@ -1,6 +1,6 @@
-import type { AiLibraryModel } from '@bendyline/gezel-app-kit';
+import type { AiGezelLinkState, AiLibraryModel } from '@bendyline/gezel-app-kit';
 import type { HostModelLibrary } from '@bendyline/gezel-app-kit/host';
-import type { AiActivity, AiModel, ModelProgress } from '@bendyline/linie';
+import { type AiActivity, type AiModel, LinieError, type ModelProgress } from '@bendyline/linie';
 
 /**
  * The only way the engine reaches a model. Gezel implements it; tests use a
@@ -30,8 +30,25 @@ export interface AiPort {
    * and does not measure memory for someone who uses no model here.
    */
   activity?(usesModel: boolean): Promise<AiActivity | null>;
+  /** The Gezel that the user has open, whose models join those above while it is connected. */
+  readonly gezel?: UserGezel;
   close(): Promise<void>;
 }
+
+/** The connection to the user's own Gezel. None of these reject: the state says what went wrong. */
+export interface UserGezel {
+  /** Call it only when the user asks, because Gezel then asks them to approve Linie. */
+  connect(): Promise<AiGezelLinkState>;
+  /** Look for it now, with the permission it gave before. Asks nobody anything. */
+  resume(): Promise<AiGezelLinkState>;
+  /** Give the permission back and forget it. */
+  disconnect(): Promise<void>;
+  /** Tells one listener of each change. */
+  onState(listener: (state: AiGezelLinkState) => void): void;
+}
+
+/** A model that cannot be reached any more, which says nothing about the file it was asked about. */
+export class ModelGoneError extends LinieError {}
 
 export interface LibraryHooks {
   /** A download was asked for and starts. */
@@ -50,6 +67,11 @@ export interface AiRequest {
   /** Linie's instructions. Never put text from a scanned file here. */
   system: string;
   prompt: string;
+  /**
+   * PNG files to look at with the prompt. Only ones that Linie wrote itself, never a scanned file,
+   * and only for a model on this computer (decision 0020).
+   */
+  pictures?: readonly Uint8Array[] | undefined;
   /** JSON Schema that the reply must follow. */
   schema: object;
   maxTokens: number;

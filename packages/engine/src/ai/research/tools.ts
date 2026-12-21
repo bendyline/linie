@@ -86,6 +86,7 @@ interface Shelf {
   files: readonly ResearchFile[];
   byPath: ReadonlyMap<string, ResearchFile>;
   read(path: string): string | null;
+  open(paths: readonly string[]): Promise<void>;
 }
 
 /** Most of a page. A larger result leaves the model less room to look further. */
@@ -135,6 +136,7 @@ export function researchTools(options: ToolOptions): TurnTool[] {
     files: project.files,
     byPath: new Map(project.files.map((file) => [file.path, file])),
     read: (path) => project.read(path),
+    open: async (paths) => project.open?.(paths),
   };
   const attachedShelf: Shelf | null =
     kind === 'chat' && attached && attached.files.length > 0
@@ -143,6 +145,7 @@ export function researchTools(options: ToolOptions): TurnTool[] {
           files: attached.files,
           byPath: new Map(attached.files.map((file) => [file.path, file])),
           read: (path) => attached.read(path),
+          open: async () => {},
         }
       : null;
   const shelfOf = (where: 'project' | 'attached' | undefined): Shelf =>
@@ -155,8 +158,12 @@ export function researchTools(options: ToolOptions): TurnTool[] {
   const wrap = (introduction: string, text: string) => fence({ seed: 0 }, introduction, text);
   const find = (wanted: string, shelf: Shelf = projectShelf) =>
     resolvePath(shelf.files, shelf.byPath, wanted);
-  const textOf = (file: ResearchFile, shelf: Shelf = projectShelf): string[] | null => {
+  const textOf = async (
+    file: ResearchFile,
+    shelf: Shelf = projectShelf,
+  ): Promise<string[] | null> => {
     if (file.unreadable) return null;
+    await shelf.open([file.path]);
     const text = shelf.read(file.path);
     return text === null ? null : linesOf(text);
   };
@@ -232,8 +239,10 @@ export function researchTools(options: ToolOptions): TurnTool[] {
       );
       const searchable: Searchable[] = [];
       let unreadable = 0;
+      // All at once, as several documents can be read at the same time.
+      await shelf.open(chosen.map(({ path }) => path));
       for (const file of chosen) {
-        const lines = textOf(file, shelf);
+        const lines = await textOf(file, shelf);
         if (lines) searchable.push({ path: file.path, lines });
         else unreadable += 1;
       }
@@ -292,12 +301,12 @@ export function researchTools(options: ToolOptions): TurnTool[] {
     core: true,
     description: `Read lines of a file of the project, with their numbers: ${PAGE_LINES} at a time from the start, or the lines you name. Find files with list_files or grep first.`,
     schema: ReadLinesWhere,
-    run({ path, start = 1, end, in: where }, room) {
+    async run({ path, start = 1, end, in: where }, room) {
       const shelf = shelfOf(where);
       const found = find(path, shelf);
       if ('error' in found) return failed(found.error);
       const { file, note } = found;
-      const lines = textOf(file, shelf);
+      const lines = await textOf(file, shelf);
       if (!lines) {
         return failed(
           `${file.path} cannot be read as text (${file.unreadable ?? 'its content is missing'}). file_info tells what is known about it.`,
@@ -325,7 +334,7 @@ export function researchTools(options: ToolOptions): TurnTool[] {
       const to = start + part.length - 1;
       return {
         text: [
-          `${note}${file.path} has ${lines.length} lines. These are lines ${start} to ${to}.`,
+          `${note}${file.path} has ${lines.length} lines. These are lines ${start} to ${to}.${file.document ? ` ${file.document}` : ''}`,
           wrap(
             `This is part of the ${shelf.name === 'attached' ? 'attached ' : ''}file ${JSON.stringify(file.path)}.`,
             numberLines(part, start - 1),
@@ -368,6 +377,7 @@ export function researchTools(options: ToolOptions): TurnTool[] {
         file.unreadable
           ? `Not readable as text: ${file.unreadable}`
           : `Lines: ${file.lines ?? 'not counted yet'}`,
+        ...(file.document ? [file.document] : []),
         `Can: ${file.capabilities.length > 0 ? file.capabilities.join(', ') : 'nothing that Linie looks for'}`,
         ...(notes
           ? [
@@ -492,7 +502,7 @@ export function researchTools(options: ToolOptions): TurnTool[] {
     core: true,
     description: `Report a security problem that the code you read shows. Quote the line where it goes wrong and the line where data from outside enters, each copied exactly. Linie checks both quotations, and another reviewer checks the problem before it is reported. Log each problem once.${isChat ? ' Both lines must be in the project, not in an attached file.' : ''}`,
     schema: LogIssueInput,
-    run(input) {
+    async run(input) {
       if (state.issues.length >= MAX_ISSUES) {
         return failed(
           `That is ${MAX_ISSUES} issues, the most one ${isChat ? 'answer' : 'threat'} may have. ${thenFinish}`,
@@ -500,7 +510,7 @@ export function researchTools(options: ToolOptions): TurnTool[] {
       }
       const found = find(input.path);
       if ('error' in found) return failed(found.error);
-      const lines = textOf(found.file);
+      const lines = await textOf(found.file);
       const line = lines && findQuote(lines, input.quote, input.line);
       if (!lines || line === null) {
         return failed(
@@ -509,7 +519,7 @@ export function researchTools(options: ToolOptions): TurnTool[] {
       }
       const entryFound = find(input.entryPath ?? found.file.path);
       if ('error' in entryFound) return failed(`entryPath: ${entryFound.error}`);
-      const entryLines = textOf(entryFound.file);
+      const entryLines = await textOf(entryFound.file);
       const near = entryFound.file === found.file ? line : 1;
       const entryLine = entryLines && findQuote(entryLines, input.entryQuote, near);
       if (!entryLines || entryLine === null) {
@@ -545,8 +555,8 @@ export function researchTools(options: ToolOptions): TurnTool[] {
     core: true,
     description: `Write one section of the report: ${REPORT_SECTIONS.join(', ')}. Cite the lines of code that show what it says, each copied exactly. Writing a section again replaces it.`,
     schema: WriteReportInput,
-    run({ section, text, cites = [] }) {
-      const { kept, missing } = checkCites(cites);
+    async run({ section, text, cites = [] }) {
+      const { kept, missing } = await checkCites(cites);
       state.sections.set(section, { text: text.trim(), cites: kept });
       const left = REPORT_SECTIONS.filter((name) => !state.sections.has(name));
       return {
@@ -566,7 +576,7 @@ export function researchTools(options: ToolOptions): TurnTool[] {
   };
 
   /** The cites whose line Linie finds, and the paths of those it does not. */
-  function checkCites(
+  async function checkCites(
     cites: readonly { path: string; quote: string; in?: 'project' | 'attached' | undefined }[],
   ) {
     const kept: InvestigationCitation[] = [];
@@ -574,7 +584,7 @@ export function researchTools(options: ToolOptions): TurnTool[] {
     for (const cite of cites.slice(0, MAX_CITES)) {
       const shelf = shelfOf(cite.in);
       const found = find(cite.path, shelf);
-      const lines = 'file' in found ? textOf(found.file, shelf) : null;
+      const lines = 'file' in found ? await textOf(found.file, shelf) : null;
       const line = lines && findQuote(lines, cite.quote, 1);
       if ('error' in found || !lines || line === null) {
         missing.push(cite.path);
@@ -614,8 +624,8 @@ export function researchTools(options: ToolOptions): TurnTool[] {
     name: 'write_report',
     description: `Write one section of a remediation report, when the person asks for a report: ${REMEDIATION_SECTIONS.join(', ')}. Cite the lines that show what it says, each copied exactly. Writing a section again replaces it.`,
     schema: RemediationInput,
-    run({ section, text, cites = [] }) {
-      const { kept, missing } = checkCites(
+    async run({ section, text, cites = [] }) {
+      const { kept, missing } = await checkCites(
         cites as { path: string; quote: string; in?: 'project' | 'attached' }[],
       );
       state.sections.set(section, { text: text.trim(), cites: kept });

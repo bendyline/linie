@@ -144,6 +144,9 @@ importers:
       '@bendyline/squisq-formats':
         specifier: 2.8.33
         version: 2.8.33
+      cuss:
+        specifier: 2.2.0
+        version: 2.2.0
       tar:
         specifier: 8.1.7
         version: 8.1.7
@@ -1753,6 +1756,9 @@ packages:
 
   csstype@3.2.4:
     resolution: {integrity: sha512-PoKaoPzQapnEoqUSnHx1u6W6ku8CVEgKsnpmmzU3m1nwkidpPBQ8V/Zq2+bWNrsOKoKLwTGdbx6xF7BXP1zLVQ==}
+
+  cuss@2.2.0:
+    resolution: {integrity: sha512-3hlHOhMiZ6YdHY5LPUhfxlx1Pj14eGttv2l9ADB1Lkv7e/us5XD798wrVLJ9DHmDO8SzCDuA+ItByFZ3M1dIYg==}
 
   cytoscape-cose-bilkent@4.1.0:
     resolution: {integrity: sha512-wgQlVIUJF13Quxiv5e1gstZ08rnZj2XaLHGoFMYXz7SkNfCDOOteKBE6SYRfA9WxxI/iBc3ajfDoc6hb/MRAHQ==}
@@ -4554,6 +4560,8 @@ snapshots:
       utrie: 1.0.2
 
   csstype@3.2.4: {}
+
+  cuss@2.2.0: {}
 
   cytoscape-cose-bilkent@4.1.0(cytoscape@3.35.1):
     dependencies:

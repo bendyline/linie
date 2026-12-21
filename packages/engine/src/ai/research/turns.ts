@@ -359,6 +359,7 @@ export async function judgeEach(
   const verdicts: Verdict[] = [];
   for (const issue of issues) {
     const file = desk.project.files.find(({ path }) => path === issue.path);
+    await desk.project.open?.([issue.path, issue.entry.path]);
     const text = desk.project.read(issue.path);
     const { finding, line } =
       text === null ? { finding: null, line: null } : toFinding(issue, linesOf(text));

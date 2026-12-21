@@ -1,0 +1,4 @@
+name: shop
+replicas: 2
+# The password of the database comes from the vault.
+database: shop-main

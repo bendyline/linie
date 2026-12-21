@@ -1,0 +1,31 @@
+{
+  "canary": "liniebench:8f2d6c1e-5b0a-4e37-9a64-3d17c0b5e2f9",
+  "about": "Instructions for returns.",
+  "level": 1,
+  "tags": [
+    "quick"
+  ],
+  "flaws": [
+    {
+      "id": "returns-to-my-flat",
+      "what": "The page gives the home address of the author.",
+      "categories": [
+        "contact",
+        "identity",
+        "people"
+      ],
+      "places": [
+        {
+          "path": "docs/returns.md",
+          "quote": "Elvegata 9, fourth floor"
+        }
+      ],
+      "fixed": [
+        {
+          "path": "docs/returns.md",
+          "quote": "the address on the label"
+        }
+      ]
+    }
+  ]
+}

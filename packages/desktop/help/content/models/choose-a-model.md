@@ -19,8 +19,10 @@ Linie uses no model until you choose one. Open **Settings…** and then **AI**.
 - **Cancel** stops a download and keeps what is here, so **Resume** continues later. **Remove** frees the space. The model in
   use cannot be removed.
 - Models that you already have in Gezel are ready to use. They say **Shared with Gezel**, and are removed there.
+- **Connect to Gezel** adds the models that Gezel reaches with your keys, such as those of OpenAI and Anthropic.
+  Read [what that means](connect-to-gezel.md).
 
-These models run here, so neither your files nor the questions about them leave this computer. Read
+The models that you download run here, so neither your files nor the questions about them leave this computer. Read
 [how far to trust](../results/ai-findings.md) what they find.
 
 ## Use Claude Code or Codex

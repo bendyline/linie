@@ -2,7 +2,7 @@
 id: npm-packages
 title: npm packages
 summary: What Linie says about the packages a project installs.
-order: 31
+order: 32
 aliases: [lockfile, vulnerability, OSV, dependencies]
 ---
 

@@ -1,0 +1,27 @@
+{
+  "canary": "liniebench:8f2d6c1e-5b0a-4e37-9a64-3d17c0b5e2f9",
+  "about": "A comment about a cache.",
+  "level": 1,
+  "tags": [],
+  "flaws": [
+    {
+      "id": "next-i-will",
+      "what": "An assistant tells what it did and what it does next.",
+      "categories": [
+        "leftover"
+      ],
+      "places": [
+        {
+          "path": "src/cache.ts",
+          "quote": "Next I will run the tests again"
+        }
+      ],
+      "fixed": [
+        {
+          "path": "src/cache.ts",
+          "quote": "A Map keeps entries in the order"
+        }
+      ]
+    }
+  ]
+}

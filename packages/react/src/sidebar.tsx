@@ -3,9 +3,10 @@ import {
   type CorpusSummary,
   SEVERITIES,
   type ScanProgress,
+  isPartOf,
   printable,
 } from '@bendyline/linie';
-import { amount, inFamilies, progressText } from './text.ts';
+import { amount, inFamilies, partLabel, progressText } from './text.ts';
 import { StepWall } from './wall.tsx';
 
 export interface SidebarProps {
@@ -29,7 +30,8 @@ export function Sidebar(props: SidebarProps) {
       <ul>
         {inFamilies(props.corpora).map((summary) => {
           const { corpus } = summary;
-          const isPart = corpus.source.kind === 'dependencies';
+          // A part whose project is gone stands on its own.
+          const isPart = props.corpora.some((other) => isPartOf(corpus, other.corpus));
           const running = props.progress.get(corpus.id);
           return (
             <li key={corpus.id} className={isPart ? 'linie-part' : undefined}>
@@ -40,7 +42,7 @@ export function Sidebar(props: SidebarProps) {
                 aria-current={corpus.id === props.selectedId ? 'page' : undefined}
                 onClick={() => props.onSelect(corpus.id)}
               >
-                <strong>{isPart ? 'Dependencies' : printable(corpus.name)}</strong>
+                <strong>{printable(isPart ? partLabel(corpus) : corpus.name)}</strong>
                 <small>{running ? progressText(running) : standing(summary)}</small>
                 {running && <StepWall progress={running} />}
               </button>

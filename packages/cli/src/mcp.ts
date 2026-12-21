@@ -65,7 +65,7 @@ const TOOLS: Record<string, Tool> = {
     },
     required: ['corpus'],
     run: (engine, input) => {
-      const { findings, coverage } = engine.result(text(input, 'corpus'));
+      const { findings, coverage, scanners } = engine.result(text(input, 'corpus'));
       const minimum = (input.minimumSeverity ?? 'info') as Severity;
       const place = input.place ?? 'source';
       if (!SEVERITIES.includes(minimum)) throw new LinieError('Unknown severity');
@@ -81,6 +81,7 @@ const TOOLS: Record<string, Tool> = {
         offset,
         findings: open.slice(offset, offset + MAX_FINDINGS).map(brief),
         coverage,
+        scanners,
       };
     },
   },
@@ -88,7 +89,7 @@ const TOOLS: Record<string, Tool> = {
     description: 'Explain one finding, with the code around it as it was when scanned.',
     properties: { corpus, id: { type: 'string', description: 'Id from list_findings' } },
     required: ['corpus', 'id'],
-    run: (engine, input) => {
+    run: async (engine, input) => {
       const name = text(input, 'corpus');
       const id = text(input, 'id');
       const finding = engine.result(name).findings.find((item) => item.fingerprint === id);
@@ -101,7 +102,7 @@ const TOOLS: Record<string, Tool> = {
         confidence,
         writtenBy: isFromModel(finding) ? 'an AI model, not confirmed' : 'a fixed rule',
         dismissed: triage,
-        code: engine.codeAround(name, finding, CONTEXT_LINES),
+        code: await engine.codeAround(name, finding, CONTEXT_LINES),
       };
     },
   },
@@ -115,7 +116,7 @@ const TOOLS: Record<string, Tool> = {
 };
 
 function brief(finding: Finding) {
-  const { fingerprint, severity, title, path, line, evidence, rule, place } = finding;
+  const { fingerprint, severity, title, path, line, where, evidence, rule, place } = finding;
   const { perhapsPreventedBy } = finding;
   return {
     id: fingerprint,
@@ -123,6 +124,7 @@ function brief(finding: Finding) {
     title,
     path,
     line,
+    where,
     evidence,
     rule,
     place,
@@ -158,16 +160,16 @@ export async function serveMcp(
     // Notifications have no id and get no answer.
     if (typeof request !== 'object' || request === null || request.id === undefined) continue;
     const params = (request.params ?? {}) as Record<string, unknown>;
-    send({ id: request.id, ...answer(engine, version, request.method, params) });
+    send({ id: request.id, ...(await answer(engine, version, request.method, params)) });
   }
 }
 
-function answer(
+async function answer(
   engine: Engine,
   version: string,
   method: unknown,
   params: Record<string, unknown>,
-): object {
+): Promise<object> {
   switch (method) {
     case 'initialize': {
       const wanted = params.protocolVersion as string;
@@ -198,7 +200,7 @@ function answer(
       const tool = Object.hasOwn(TOOLS, name) ? TOOLS[name] : undefined;
       if (!tool) return { error: { code: -32602, message: `There is no tool "${name}"` } };
       try {
-        const value = tool.run(engine, (params.arguments ?? {}) as Record<string, unknown>);
+        const value = await tool.run(engine, (params.arguments ?? {}) as Record<string, unknown>);
         return { result: { content: [{ type: 'text', text: JSON.stringify(value, null, 2) }] } };
       } catch (error) {
         const message = error instanceof LinieError ? error.message : 'Linie could not answer';

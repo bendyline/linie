@@ -2,7 +2,7 @@
 id: investigate
 title: Investigate with a model
 summary: Ask a model about a project, show it logs, and have it write a remediation report.
-order: 28
+order: 29
 aliases: [chat, conversation, logs, attach, remediation, trace]
 ---
 

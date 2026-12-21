@@ -1,7 +1,7 @@
 import type { Corpus, Scan, ScanProgress, Snapshot } from '@bendyline/linie';
 import type { ContentStore, ResultKey } from '@bendyline/linie-store';
 import { type FileReview, fileReviewVersion, reviewFile } from './ai/file-review.ts';
-import type { AiPort } from './ai/port.ts';
+import { type AiPort, ModelGoneError } from './ai/port.ts';
 import { type Candidate, isReviewable, reviewPriority } from './ai/priority.ts';
 import type { Reference } from './ai/reference.ts';
 import { type Strategy, strategyFor } from './ai/strategy.ts';
@@ -10,6 +10,7 @@ import { fileKind, placeOf } from './analyzers/file-kind.ts';
 import { contentOf, contentRequest } from './content.ts';
 import { FILE_REVIEW, builtInKey, placeIn } from './findings.ts';
 import type { Tally } from './tally.ts';
+import { admitsProblem } from './wording/collect.ts';
 
 export interface ReviewOptions {
   ai: AiPort;
@@ -23,6 +24,8 @@ export interface ReviewOptions {
   seed?: number | undefined;
   /** What a file looks like to a model that is not on this computer. */
   redact?: ((text: string) => string) | undefined;
+  /** Whether the model can look at pictures and is on this computer. */
+  seesPictures?: boolean | undefined;
 }
 
 /** This many failures in a row mean the model host is in trouble, not the files. */
@@ -51,60 +54,85 @@ export async function reviewFiles(
   const { jobs, total } = planReviews(store, corpus, snapshot, review);
   const deadline = review.minutes ? Date.now() + review.minutes * 60_000 : Number.POSITIVE_INFINITY;
   let done = total - jobs.length;
-  let failures = 0;
   const report = () => {
     store.updateScan(scan.id, { done, total });
     options.onProgress?.({ stage: 'reviewing', done, total });
   };
   report();
 
-  // A lane that gives up stops the others, also in the middle of a question.
-  const stop = new AbortController();
-  const signal = options.signal ? AbortSignal.any([options.signal, stop.signal]) : stop.signal;
-
-  const reviewOne = async (job: Job): Promise<void> => {
+  const save = (job: Job, value: FileReview) => {
+    store.putResults([{ key: job.key, value }]);
+    options.tally.reviewed(job.key, value);
+    done += 1;
+    report();
+  };
+  const reviewOne = async (job: Job, signal: AbortSignal): Promise<void> => {
     const whole = read(store, corpus, job);
     // Before anything else, so that a quotation of the model still matches.
     const content = whole && review.redact ? review.redact(whole) : whole;
     // It changed since the snapshot. The next scan sees the new content.
     if (content === null) return;
 
-    let value: FileReview;
+    const value = await reviewFile(review.ai, {
+      model: review.model,
+      path: job.path,
+      text: content,
+      known: job.analysis.findings,
+      signal,
+      strategy: review.strategy,
+      reference: review.reference,
+      seed: review.seed,
+    });
+    save(job, value);
+  };
+  await askInLanes(jobs, {
+    lanes: review.ai.parallel,
+    deadline,
+    signal: options.signal,
+    work: reviewOne,
+    onFailed: (job, reason) => save(job, { status: 'failed', reason }),
+  });
+}
+
+interface LaneOptions<Item> {
+  /** Questions worth having open at once. */
+  lanes: number;
+  /** Nothing new starts after this time. */
+  deadline: number;
+  signal?: AbortSignal | undefined;
+  work: (item: Item, signal: AbortSignal) => Promise<void>;
+  /** The model could not be asked about this one, and the others can still be tried. */
+  onFailed: (item: Item, reason: string) => void;
+}
+
+/** Have a model work through items, best first. Ends early when the model host is in trouble. */
+export async function askInLanes<Item>(
+  items: Iterable<Item>,
+  { lanes, deadline, signal: outer, work, onFailed }: LaneOptions<Item>,
+): Promise<void> {
+  // A lane that gives up stops the others, also in the middle of a question.
+  const stop = new AbortController();
+  const signal = outer ? AbortSignal.any([outer, stop.signal]) : stop.signal;
+  let failures = 0;
+  const workOn = async (item: Item) => {
     try {
-      value = await reviewFile(review.ai, {
-        model: review.model,
-        path: job.path,
-        text: content,
-        known: job.analysis.findings,
-        signal,
-        strategy: review.strategy,
-        reference: review.reference,
-        seed: review.seed,
-      });
+      await work(item, signal);
       failures = 0;
     } catch (error) {
       signal.throwIfAborted();
       failures += 1;
-      if (failures >= MAX_FAILURES_IN_A_ROW) {
-        stop.abort(error);
-        throw error;
-      }
-      value = { status: 'failed', reason: (error as Error).message };
+      if (error instanceof ModelGoneError || failures >= MAX_FAILURES_IN_A_ROW) throw error;
+      onFailed(item, (error as Error).message);
     }
-    store.putResults([{ key: job.key, value }]);
-    options.tally.reviewed(job.key, value);
-    done += 1;
-    report();
   };
-
-  // Each lane takes the next best file, so the order holds even when lanes differ in speed.
-  const queue = jobs.values();
+  // Each lane takes the next best item, so the order holds even when lanes differ in speed.
+  const queue = items[Symbol.iterator]();
   const lane = async () => {
     try {
-      for (const job of queue) {
+      for (let next = queue.next(); !next.done; next = queue.next()) {
         if (Date.now() >= deadline) return;
         signal.throwIfAborted();
-        await reviewOne(job);
+        await workOn(next.value);
       }
     } catch (error) {
       stop.abort(error);
@@ -112,8 +140,8 @@ export async function reviewFiles(
     }
   };
   // Every lane has ended before the scan does, so none goes on reading for a scan that stopped.
-  await Promise.allSettled(Array.from({ length: review.ai.parallel }, lane));
-  options.signal?.throwIfAborted();
+  await Promise.allSettled(Array.from({ length: lanes }, lane));
+  outer?.throwIfAborted();
   stop.signal.throwIfAborted();
 }
 
@@ -152,6 +180,7 @@ export function planReviews(
       place: placeIn(source)({ path: file.path, rule: '', place: placeOf(file.path) }).place,
       analysis,
       changed: changed.has(file.path),
+      admits: admitsProblem(store, file.hash),
     };
     all.set(file.hash, {
       ...candidate,
@@ -174,7 +203,7 @@ export function planReviews(
   };
 }
 
-function changedPaths(store: ContentStore, snapshot: Snapshot): Set<string> {
+export function changedPaths(store: ContentStore, snapshot: Snapshot): Set<string> {
   const parent = snapshot.parentId === null ? null : store.getSnapshot(snapshot.parentId);
   if (!parent) return new Set();
   return new Set(store.diff(parent.root, snapshot.root).map((change) => change.path));

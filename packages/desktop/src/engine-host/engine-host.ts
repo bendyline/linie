@@ -9,6 +9,7 @@ import {
   type SettingsChanges,
   belongsTo,
   changeSettings,
+  isThroughGezel,
 } from '@bendyline/linie';
 import {
   Engine,
@@ -44,6 +45,11 @@ const watchers = new Map<string, FolderWatcher>();
 
 const send = (message: EngineMessage) => process.parentPort.postMessage(message);
 const emit = (event: HostEvent) => send({ type: 'event', event });
+/** What Linie says about every project is different now. */
+const allChanged = () => {
+  for (const { id } of engine.store.listCorpora())
+    emit({ type: 'changed', corpusId: id, error: null });
+};
 
 interface Job {
   signal: AbortSignal;
@@ -76,6 +82,26 @@ function followDependencies(projectId: string): void {
     startScan(dependencies.id, 'light');
   }
 }
+
+/** A commit, a checkout or an edit in a project changes what its comparisons on this computer compare. */
+function followGit(projectId: string): void {
+  const project = engine.store.findCorpus(projectId);
+  if (project?.source.kind !== 'folder') return;
+  for (const part of engine.partsOf(project)) {
+    if (part.source.kind === 'git-range' || part.source.kind === 'git-work')
+      startScan(part.id, 'light');
+  }
+}
+
+/** Open pull requests that a person checked stay current while the app runs. */
+function followPullRequests(): void {
+  for (const corpus of engine.store.listCorpora()) {
+    if (corpus.source.kind === 'pull-request' && engine.followsPullRequest(corpus.id)) {
+      startScan(corpus.id, 'light');
+    }
+  }
+}
+setInterval(followPullRequests, 15 * 60_000);
 
 /** A project can be scanned together with what it depends on, which then cannot be scanned alone. */
 function isBusy(corpusId: string): boolean {
@@ -129,7 +155,10 @@ function start(
       clearTimeout(later);
       running.delete(corpusId);
       emit({ type: 'changed', corpusId, error });
-      if (!error && !stop.signal.aborted) followDependencies(corpusId);
+      if (!error && !stop.signal.aborted) {
+        followDependencies(corpusId);
+        followGit(corpusId);
+      }
     });
   running.set(corpusId, { stop, ended, unattended, progress: () => progress });
 }
@@ -151,15 +180,24 @@ function keepSchedule(): void {
     for (const scan of running.values()) if (scan.unattended) scan.stop.abort();
     return;
   }
-  // One at a time: they would only compete for the same model.
-  if (running.size > 0) return;
-  const candidates = engine
-    .summaries()
-    .map((summary) => ({ summary, remaining: engine.filesToReview(summary.corpus.id) }));
-  const next = nextToReview(candidates);
-  if (next) startScan(next.corpus.id, 'project', { unattended: true });
+  void reviewNext().catch(() => {});
 }
 setInterval(keepSchedule, 60_000);
+
+/** One at a time: they would only compete for the same model. */
+async function reviewNext(): Promise<void> {
+  const next = () =>
+    nextToReview(
+      engine
+        .summaries()
+        .map((summary) => ({ summary, remaining: engine.filesToReview(summary.corpus.id) })),
+    );
+  // While the user's Gezel is closed, a model in it would only fail, again every minute.
+  if (running.size > 0 || !next() || !(await engine.isModelThere())) return;
+  const isStillDue = mayReviewUnattended(engine.settings, new Date(), onBattery);
+  const corpus = isStillDue && running.size === 0 ? next()?.corpus : undefined;
+  if (corpus) startScan(corpus.id, 'project', { unattended: true });
+}
 
 function watchCorpora(): void {
   const corpora = new Map(engine.store.listCorpora().map((corpus) => [corpus.id, corpus]));
@@ -218,6 +256,17 @@ engine.library?.onChange((change) => {
   // A first model may have become the chosen one, which lets reviews start.
   if (change.kind === 'models') keepSchedule();
 });
+
+/** Models come and go with the user's own Gezel, so windows list them again. */
+let isGezelThere = false;
+engine.ai.gezel?.onState((state) => {
+  emit({ type: 'gezel', state });
+  const isThere = state.status === 'connected';
+  if (isThere !== isGezelThere) emit({ type: 'models', change: { kind: 'models' } });
+  isGezelThere = isThere;
+});
+// Nobody waits for it: the first question to a model would look for Gezel as well.
+if (engine.settings.useGezel) void engine.gezelState();
 
 function models(): NonNullable<Engine['library']> {
   if (!engine.library) throw new LinieError('Models cannot be managed here');
@@ -357,8 +406,8 @@ const methods: EngineMethods = {
     return source.kind === 'website' ? engine.proofOfOwnership(source.url) : [];
   },
   removeCorpus: async (corpusId) => {
-    const dependencies = engine.dependenciesOf(engine.corpus(corpusId));
-    for (const id of [corpusId, dependencies?.id ?? corpusId]) {
+    const parts = engine.partsOf(engine.corpus(corpusId));
+    for (const id of [corpusId, ...parts.map((part) => part.id)]) {
       running.get(id)?.stop.abort();
       await running.get(id)?.ended;
     }
@@ -386,6 +435,23 @@ const methods: EngineMethods = {
     assertIdle(corpusId);
     startScan(corpusId, 'light', { dependencies: true });
   },
+  compareBranch: (corpusId, base, head) => added(engine.gitRange(corpusId, base, head)).id,
+  checkUncommitted: (corpusId, staged) => added(engine.gitWork(corpusId, staged)).id,
+  checkPullRequest: (corpusId, number) => added(engine.pullRequest(corpusId, number)).id,
+  listPullRequests: (corpusId) => engine.pullRequests(corpusId),
+  getFindingCommit: (corpusId, fingerprint) => engine.commitBehind(corpusId, fingerprint),
+  findProgram: (program) => engine.findProgram(program),
+  useProgram: (program, path) => engine.allowProgram(program, path),
+  forgetProgram: (program) => engine.forgetProgram(program),
+  getScanners: () => engine.scanners(),
+  useScanner: async (scanner) => {
+    await engine.addScanner(scanner);
+    allChanged();
+  },
+  removeScanner: async (scanner) => {
+    await engine.removeScanner(scanner);
+    allChanged();
+  },
   assess: (corpusId) => {
     assertIdle(corpusId);
     start(corpusId, 'assessing', false, (job) => engine.assess(corpusId, job));
@@ -396,10 +462,20 @@ const methods: EngineMethods = {
   getFileChanges: (corpusId) =>
     engine.store.latestSnapshot(corpusId)?.parentId ? engine.diff(corpusId).changes : [],
   getFiles: (corpusId) => (engine.store.latestSnapshot(corpusId) ? engine.files(corpusId) : []),
-  getFile: (corpusId, path) =>
+  getFile: async (corpusId, path) =>
     engine.store.latestSnapshot(corpusId) ? engine.file(corpusId, path) : null,
   decideFinding: (corpusId, fingerprint, decision) => {
     engine.triage(corpusId, fingerprint, decision);
+    emit({ type: 'changed', corpusId, error: null });
+  },
+  getWording: (corpusId) =>
+    engine.store.latestSnapshot(corpusId) ? engine.wording(corpusId) : null,
+  allowWording: (corpusId, remarkId, scope) => {
+    engine.allowWording(corpusId, remarkId, scope);
+    emit({ type: 'changed', corpusId, error: null });
+  },
+  disallowWording: (corpusId, allowanceId) => {
+    engine.disallowWording(corpusId, allowanceId);
     emit({ type: 'changed', corpusId, error: null });
   },
   getReport: async (corpusId) => (await report(corpusId, 'md')) as string,
@@ -408,12 +484,19 @@ const methods: EngineMethods = {
   changeSettings: saveSettings,
   findModelElsewhere,
   useModelElsewhere: async (id) => {
-    // Adding it asked a question already.
-    await engine.setUpModel({ model: id, mayLeave: true, check: false });
+    // Adding a command line asked a question already. In Gezel, a key may work no more.
+    await engine.setUpModel({ model: id, mayLeave: true, check: isThroughGezel(id) });
     keepSchedule();
   },
   manageModels,
   reviewModelFiles: (paths) => models().reviewFiles(paths),
+  getGezelState: () => engine.gezelState(),
+  connectGezel: () => {
+    engine.connectGezel().catch((error: Error) => {
+      emit({ type: 'gezel', state: { status: 'away', reason: 'failed', message: error.message } });
+    });
+  },
+  disconnectGezel: () => engine.disconnectGezel(),
   getAiActivity: async () => {
     const { model, elsewhere } = engine.settings;
     return (await engine.ai.activity?.(model !== null && !elsewhere)) ?? null;

@@ -25,8 +25,16 @@ it('keeps the choices in a settings file from before a setting existed', () => {
     model: 'm',
     modelName: null,
     elsewhere: null,
+    useGezel: false,
     reviewWhen: 'overnight',
     recheckDaily: true,
+    checkWording: true,
+    reviewWording: false,
+    reviewPictures: false,
+    privateNames: [],
+    github: null,
+    git: null,
+    scanners: {},
   });
 });
 

@@ -1,0 +1,31 @@
+{
+  "canary": "liniebench:8f2d6c1e-5b0a-4e37-9a64-3d17c0b5e2f9",
+  "about": "An order in a test, copied from the real shop.",
+  "level": 1,
+  "tags": [
+    "quick"
+  ],
+  "flaws": [
+    {
+      "id": "order-in-a-test",
+      "what": "The test holds the name, address and birthday of a real customer.",
+      "categories": [
+        "people",
+        "contact",
+        "identity"
+      ],
+      "places": [
+        {
+          "path": "tests/orders.test.ts",
+          "quote": "name: 'Marit Fossheim'"
+        }
+      ],
+      "fixed": [
+        {
+          "path": "tests/orders.test.ts",
+          "quote": "name: 'Jane Doe'"
+        }
+      ]
+    }
+  ]
+}

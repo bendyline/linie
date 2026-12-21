@@ -2,7 +2,7 @@
 //
 // Only links inside node_modules change, never a manifest or the lockfile, so
 // a link cannot end up in a commit. A linked package finds its own dependencies
-// in the sibling, so linking what Linie itself declares is enough. Name folders
+// in the sibling, so linking what Linie itself uses is enough. Name folders
 // of the sibling's `packages` to link only those.
 import {
   existsSync,
@@ -20,6 +20,11 @@ import {
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 
 const SIBLINGS = ['gezel', 'squisq'];
+/**
+ * Packages that npm does not have yet. Declaring one would make every `pnpm` command fail, as
+ * pnpm first tries to install it. Once it is on npm, declare it and take it off this list.
+ */
+const UNPUBLISHED = { '@bendyline/linie-engine': ['@bendyline/gezel-sandbox'] };
 const root = resolve(import.meta.dirname, '..');
 const [mode, sibling, ...only] = process.argv.slice(2);
 
@@ -38,7 +43,10 @@ function packagesIn(checkout) {
 function findPlaces(checkout) {
   const targets = new Map(packagesIn(checkout).map(({ path, manifest }) => [manifest.name, path]));
   return packagesIn(root).flatMap(({ path, manifest }) =>
-    Object.keys({ ...manifest.dependencies, ...manifest.devDependencies })
+    [
+      ...Object.keys({ ...manifest.dependencies, ...manifest.devDependencies }),
+      ...(UNPUBLISHED[manifest.name] ?? []),
+    ]
       .filter((name) => targets.has(name))
       .map((name) => ({ place: join(path, 'node_modules', name), target: targets.get(name) })),
   );

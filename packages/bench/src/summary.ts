@@ -1,4 +1,5 @@
 import type { BenchCaseOutcome, BenchPackManifest } from '@bendyline/gezel/eval';
+import { isAboutWording } from './fixtures.ts';
 import { signTest } from './score.ts';
 
 /** How one model did with one arm. Shares are from 0 to 1, or null where nothing was measured. */
@@ -106,7 +107,10 @@ export function summarize(
     outcomes.reduce((all, outcome) => all + pick(outcome), 0);
   const tokens = (of: 'promptTokens' | 'completionTokens') =>
     sum((outcome) => outcome.calls.reduce((all, call) => all + (call[of] ?? 0), 0));
-  const pairs = counted.filter((outcome) => familyOf.get(outcome.taskId) !== 'quiet');
+  // Those with a flaw in the code.
+  const pairs = counted.filter(
+    ({ taskId }) => familyOf.get(taskId) !== 'quiet' && !isAboutWording(taskId),
+  );
   return {
     score: weight > 0 ? (100 * total) / weight : null,
     families,

@@ -7,6 +7,7 @@ import {
   SEVERITIES,
   type ScanResult,
   type Severity,
+  locationOf,
   printable,
   severityRank,
 } from '@bendyline/linie';
@@ -134,7 +135,7 @@ export function FindingsTab({ host, result, first, onDecide }: FindingsTabProps)
                 >
                   <SeverityMark severity={finding.severity} /> {printable(finding.title)}
                   <small>
-                    {printable(finding.path)}:{finding.line}
+                    {printable(locationOf(finding))}
                     {finding.perhapsPreventedBy && ', perhaps prevented'}
                   </small>
                 </button>

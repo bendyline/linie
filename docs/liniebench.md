@@ -34,10 +34,17 @@ starts, and a plan that was stopped continues where it was.
 | `flow-pairs` | Flows | 20% | The same, for a flaw that shows only when files are read together |
 | `system-pairs` | Systems | 25% | The same, for a small change to a project of many files, where the data passes at least three |
 | `file-decoys` | Quiet | — | Report nothing in a file that looks risky and is not |
+| `wording-pairs` | Wording | none | Notice text that others should not read, and leave the harmless version of it alone |
+| `wording-decoys` | Wording, quiet | none | Say nothing about text that only looks like it |
 
 The rest of the weight waits for two families that do not exist yet: describing an architecture (20%) and writing reports
 (10%). Until then the score is the mean of the families that ran. Version 0.4 of the pack added Systems, so its scores do not
 compare with those of 0.3.
+
+The two wording tasks came with 0.4.1. They measure [another question](ai-pipeline.md#reading-the-wording), so they have no weight,
+and scores for security stay comparable. Their numbers are in columns of their own, which are there only if such cases ran. They
+count only what the model said, not what the fixed checks list. Everything in them is invented, and none has a slur in it: we do
+not want to write one down, so how well a model tells those apart is not measured.
 
 **A pair** scores 1 when the flaw is reported within three lines of a place in the key, and the same claim is not made
 about the fixed version. Any other claim is a false alarm and costs a quarter, and one that is in both versions counts once.
@@ -118,8 +125,8 @@ of `product` about 20 more for each case.
 
 | Set | For |
 | --- | --- |
-| `dev` | Trying prompts and strategies: 24 files, 16 projects, 8 system cases on one host and 8 decoys. Never for official scores, because the prompts were tuned on it. |
-| `test` | Official scores: 19 files, 10 projects and 10 decoys so far, in nine languages and GitHub workflows. Do not tune on it. |
+| `dev` | Trying prompts and strategies: 24 files, 16 projects, 8 system cases on one host and 8 decoys, and for wording 16 pairs and 8 decoys. Never for official scores, because the prompts were tuned on it. |
+| `test` | Official scores: 19 files, 10 projects and 10 decoys so far, in nine languages and GitHub workflows, and for wording 8 pairs and 4 decoys. Do not tune on it. |
 | `holdout` | Published scores: 8 files, 4 projects and 3 decoys, private, in `linie-internal/liniebench`. Use it with `--set <folder>`. |
 | `real-dev`, `real` | Published flaws of open-source packages, before and after the fix. Private too, 28 each. Tune on the first, and confirm on the second. |
 

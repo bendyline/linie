@@ -6,6 +6,8 @@ import {
   type LinieHost,
   type ScanProgress,
   belongsTo,
+  isComparison,
+  isPartOf,
   modelLabel,
 } from '@bendyline/linie';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -116,6 +118,17 @@ export function LinieApp({ host, appInfo }: LinieAppProps) {
   const place = typeof page === 'string' ? null : page;
   const selected = place && corpora?.find(({ corpus }) => corpus.id === place.target.corpusId);
   const part = selected && corpora?.find(({ corpus }) => belongsTo(corpus, selected.corpus));
+  const comparisons =
+    (selected &&
+      corpora?.filter(
+        ({ corpus }) => isComparison(corpus.source) && isPartOf(corpus, selected.corpus),
+      )) ||
+    [];
+  /** A part the window has not heard of yet would lead to the home page. */
+  const openAdded = async (corpusId: string) => {
+    await reload();
+    open({ corpusId });
+  };
   const openCorpus = (corpusId: string) => {
     if (corpusId !== selected?.corpus.id) open({ corpusId });
   };
@@ -185,6 +198,8 @@ export function LinieApp({ host, appInfo }: LinieAppProps) {
               target={place.target}
               progress={progress.get(selected.corpus.id) ?? null}
               partProgress={(part && progress.get(part.corpus.id)) ?? null}
+              comparisons={comparisons}
+              isGitHubConnected={settings?.github != null}
               failure={failures.get(selected.corpus.id) ?? null}
               attempt={attempt}
               hasModel={control.settings?.model !== null}
@@ -195,6 +210,8 @@ export function LinieApp({ host, appInfo }: LinieAppProps) {
               }
               onChooseModel={() => setSettingsTab('AI')}
               onOpen={open}
+              onAdded={openAdded}
+              onSettingsChanged={control.reload}
               onRemoved={reload}
             />
           </OpenReference.Provider>
@@ -221,6 +238,10 @@ export function LinieApp({ host, appInfo }: LinieAppProps) {
           appInfo={appInfo}
           control={control}
           firstTab={settingsTab}
+          onHelp={(articleId) => {
+            setSettingsTab(null);
+            openArticle('help')(articleId);
+          }}
           onClose={() => setSettingsTab(null)}
         />
       )}

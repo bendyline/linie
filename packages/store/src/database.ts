@@ -134,6 +134,19 @@ const MIGRATIONS = [
   UPDATE scans SET profile = 'core' WHERE profile = 'standard';
   UPDATE scans SET profile = 'project' WHERE profile = 'comprehensive';
   `,
+  `
+  -- Wording that the user said is OK, by what is written and not by where.
+  CREATE TABLE wording_allowed (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    -- Without one, it is OK in every corpus.
+    corpus_id TEXT REFERENCES corpora (id) ON DELETE CASCADE,
+    term TEXT,
+    text TEXT,
+    allowed_at INTEGER NOT NULL,
+    CHECK (term IS NOT NULL OR text IS NOT NULL)
+  ) STRICT;
+  CREATE INDEX wording_allowed_by_corpus ON wording_allowed (corpus_id);
+  `,
 ];
 
 /**

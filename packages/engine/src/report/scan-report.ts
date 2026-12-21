@@ -11,8 +11,10 @@ import {
   type ReviewCoverage,
   SEVERITIES,
   type ScanResult,
+  type ScannerCoverage,
   type Severity,
   isFromModel,
+  locationOf,
   modelLabel,
   modelPlace,
   severityRank,
@@ -46,6 +48,7 @@ const OMISSION_REASONS: Record<Omission['reason'], string> = {
   'not-downloaded': 'could not be downloaded',
   'not-opened': 'recorded, but Linie could not look inside',
   'not-requested': 'not asked for',
+  conflict: 'in a merge conflict',
 };
 
 const number = (value: number) => value.toLocaleString('en-US');
@@ -224,7 +227,13 @@ function siteCoverage(askedForHidden: boolean): string {
     : `${seen} It did not look for hidden files, which it does only for a site that is proven to be yours.`;
 }
 
-function coverage({ coverage, review, snapshot, askedForHidden }: ScanResult): MarkdownBlockNode[] {
+function coverage({
+  coverage,
+  scanners,
+  review,
+  snapshot,
+  askedForHidden,
+}: ScanResult): MarkdownBlockNode[] {
   const gaps: string[] = [];
   if (coverage.pending > 0) gaps.push(`${files(coverage.pending)} not checked yet`);
   if (coverage.failed > 0) {
@@ -233,6 +242,11 @@ function coverage({ coverage, review, snapshot, askedForHidden }: ScanResult): M
   if (coverage.tooLarge > 0) gaps.push(`${files(coverage.tooLarge)} too large for the text checks`);
   if (coverage.binary > 0)
     gaps.push(`${files(coverage.binary)} not text; only recorded, not checked`);
+  if (coverage.partlyRead > 0) {
+    gaps.push(
+      `parts of ${number(coverage.partlyRead)} ${coverage.partlyRead === 1 ? 'document' : 'documents'}, such as pictures or macros; the text around them was checked`,
+    );
+  }
 
   const omitted = Map.groupBy(snapshot.omissions, (omission) => omission.reason);
   return [
@@ -241,6 +255,7 @@ function coverage({ coverage, review, snapshot, askedForHidden }: ScanResult): M
       `Linie's built-in checks read ${number(coverage.analyzed)} of ${files(coverage.files)}. They look for known patterns, and a problem that matches none is not reported. Nothing was run.`,
     ),
     ...(askedForHidden === null ? [] : [paragraph(siteCoverage(askedForHidden))]),
+    ...scanners.map(scannerCoverage),
     reviewCoverage(review),
     ...(gaps.length > 0 ? [paragraph('Not checked:'), list(gaps.map((gap) => [gap]))] : []),
     ...(omitted.size > 0
@@ -259,6 +274,17 @@ function coverage({ coverage, review, snapshot, askedForHidden }: ScanResult): M
         ]
       : []),
   ];
+}
+
+/** What a scanner of others read. One that could not run must not look like one that found nothing. */
+function scannerCoverage(scanner: ScannerCoverage): MarkdownBlockNode {
+  const { name, version, checked, skipped, problem } = scanner;
+  const open = scanner.files - checked - skipped;
+  return paragraph(
+    `${name} ${version}, a scanner of others, read ${number(checked)} of ${files(scanner.files)}.${checked > 0 ? ' It ran in a sandbox, on copies.' : ''}`,
+    skipped > 0 ? ` It could not read ${files(skipped)} to the end.` : '',
+    open > 0 ? ` It has not checked ${files(open)}${problem ? `: ${problem}` : ' yet'}.` : '',
+  );
 }
 
 /** `qwen on this computer`, because a reader wants to know who saw the code. */
@@ -354,7 +380,7 @@ function elsewhere(findings: readonly Finding[]): MarkdownBlockNode[] {
 }
 
 function at(finding: Finding) {
-  return quoted(`${finding.path}:${finding.line}`);
+  return quoted(locationOf(finding));
 }
 
 function date(ms: number): string {

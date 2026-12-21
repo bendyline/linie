@@ -2,7 +2,7 @@
 id: your-own-website
 title: If the website is yours
 summary: Prove it, and Linie looks for files that should not be public.
-order: 34
+order: 35
 aliases: [ownership, proof, DNS]
 ---
 

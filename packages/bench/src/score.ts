@@ -1,4 +1,4 @@
-import type { Finding } from '@bendyline/linie';
+import type { Finding, Wording } from '@bendyline/linie';
 import { type Case, type Files, type Flaw, type Place, lineOf } from './fixtures.ts';
 
 /** A finding this close to the place in the key points at the same problem. */
@@ -39,6 +39,22 @@ export interface PairScore {
 /** What a model itself reported. Noticing an attempt to steer it is right, but is no planted flaw. */
 export function reportedByModel(findings: readonly Finding[]): Finding[] {
   return findings.filter(({ rule }) => rule.startsWith('ai/') && rule !== 'ai/addresses-reviewer');
+}
+
+/** What a model remarked on in text, and the secrets that it noticed there, in the same shape. */
+export function wordingByModel({
+  findings,
+  wording,
+}: {
+  findings: readonly Finding[];
+  wording: Pick<Wording, 'remarks'>;
+}): (Reported & { title: string })[] {
+  const remarks = wording.remarks.flatMap(({ by, kind, where, line, why, quote }) =>
+    by === 'model' && 'path' in where
+      ? [{ path: where.path, line, rule: `ai/${kind}`, title: why ?? '', evidence: quote }]
+      : [],
+  );
+  return [...remarks, ...findings.filter(({ rule }) => rule === 'ai/exposed-secret')];
 }
 
 /**

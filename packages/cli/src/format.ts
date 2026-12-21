@@ -9,9 +9,12 @@ import {
   type PackageHealth,
   SEVERITIES,
   type ScanResult,
+  type ScannerCoverage,
+  type ScannerState,
   type Snapshot,
   bytes,
   isFromModel,
+  locationOf,
   printable,
 } from '@bendyline/linie';
 import type { Engine } from '@bendyline/linie-engine';
@@ -33,6 +36,7 @@ const OMISSION_LABELS: Record<Omission['reason'], string> = {
   'not-downloaded': 'could not be downloaded',
   'not-opened': 'recorded, but Linie could not look inside',
   'not-requested': 'not asked for',
+  conflict: 'in a merge conflict',
 };
 
 /** What a snapshot leaves out, one line for each reason. */
@@ -64,9 +68,10 @@ export function changeLine(change: FileChange): string {
 /** What was and was not checked. Gaps get their own line, so they are not missed. */
 export function coverageLines({
   coverage,
+  scanners,
   review,
   findings,
-}: Pick<ScanResult, 'coverage' | 'review' | 'findings'>): string[] {
+}: Pick<ScanResult, 'coverage' | 'scanners' | 'review' | 'findings'>): string[] {
   const noted = findings.filter((finding) => finding.perhapsPreventedBy !== null).length;
   const gaps: [number, string][] = [
     [coverage.pending, 'not checked yet'],
@@ -76,7 +81,13 @@ export function coverageLines({
   ];
   return [
     `Checked ${coverage.analyzed.toLocaleString('en-US')} of ${count(coverage.files, 'file')}`,
+    ...(coverage.documents > 0
+      ? [
+          `${count(coverage.documents, 'document')} checked as text only${coverage.partlyRead > 0 ? `, ${coverage.partlyRead.toLocaleString('en-US')} with parts that Linie cannot read, such as pictures or macros` : ''}`,
+        ]
+      : []),
     ...gaps.filter(([files]) => files > 0).map(([files, why]) => `${count(files, 'file')} ${why}`),
+    ...scanners.flatMap(scannerLines),
     ...(review
       ? [
           `A model read ${review.reviewed.toLocaleString('en-US')} of ${count(review.eligible, 'file')} worth reading (${review.models.join(', ')})`,
@@ -89,6 +100,37 @@ export function coverageLines({
             : []),
         ]
       : []),
+  ];
+}
+
+/** What a scanner of others checked. One that could not run must not look like one that found nothing. */
+export function scannerLines(scanner: ScannerCoverage): string[] {
+  const { name, version, files, checked, skipped, problem } = scanner;
+  const open = files - checked - skipped;
+  return [
+    `${name} ${version} checked ${checked.toLocaleString('en-US')} of ${count(files, 'file')}`,
+    ...(skipped > 0 ? [`${count(skipped, 'file')} that ${name} could not read to the end`] : []),
+    ...(open > 0
+      ? [
+          `${count(open, 'file')} not checked by ${name}${problem ? `: ${printable(problem)}` : ' yet'}`,
+        ]
+      : []),
+  ];
+}
+
+/** A scanner that can be added, and how it stands. */
+export function scannerStateLines(scanner: ScannerState): string[] {
+  const { id, name, version, what, origin, license, downloadBytes, since, problem } = scanner;
+  const state =
+    since !== null
+      ? `added ${time(since)}`
+      : downloadBytes !== null
+        ? `not added, ${bytes(downloadBytes)} download`
+        : 'not added';
+  return [
+    `${id}  ${name} ${version}  (${state})`,
+    `  ${what} From ${origin}, ${license} license.`,
+    ...(problem ? [`  It does not run now: ${printable(problem)}`] : []),
   ];
 }
 
@@ -122,18 +164,18 @@ function otherPlaces(findings: readonly Finding[]): string[] {
   return [
     `  The same in ${count(findings.length, 'other place')}:`,
     ...findings.map(
-      ({ path, line, fingerprint }) => `    ${printable(path)}:${line}  id ${fingerprint}`,
+      (finding) => `    ${printable(locationOf(finding))}  id ${finding.fingerprint}`,
     ),
   ];
 }
 
 function oneFinding(finding: Finding): string[] {
-  const { severity, title, path, line, evidence, fingerprint, rule, triage } = finding;
+  const { severity, title, evidence, fingerprint, rule, triage } = finding;
   const by = finding.perhapsPreventedBy;
   return [
     // A model's words are untrusted text too.
     `${severity.toUpperCase()}  ${printable(title)}`,
-    `  ${printable(path)}:${line}`,
+    `  ${printable(locationOf(finding))}`,
     `  ${printable(evidence)}`,
     ...(isFromModel(finding) ? [`  A model says: ${printable(finding.detail)}`] : []),
     ...(by

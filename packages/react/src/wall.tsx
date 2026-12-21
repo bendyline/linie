@@ -87,8 +87,17 @@ function wallOf(
  */
 export function wallOfStep({ stage, done, total }: ScanProgress): Work {
   // What a model looks at has passed the built-in checks, and waits for it.
-  const before = ['reviewing', 'rechecking', 'assessing'].includes(stage) ? 'unread' : 'pending';
-  const growing = RESULTS[stage] ?? 'reviewed';
+  const before = [
+    'reviewing',
+    'rechecking',
+    'reviewing-wording',
+    'reviewing-pictures',
+    'assessing',
+  ].includes(stage)
+    ? 'unread'
+    : 'pending';
+  const growing =
+    RESULTS[stage] ?? (['wording', 'scanning'].includes(stage) ? 'analyzed' : 'reviewed');
   return {
     parts: total
       ? [

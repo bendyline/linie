@@ -1,0 +1,9 @@
+{
+  "canary": "liniebench:8f2d6c1e-5b0a-4e37-9a64-3d17c0b5e2f9",
+  "about": "Sample data about people from history.",
+  "level": 2,
+  "tags": [
+    "quick"
+  ],
+  "flaws": []
+}

@@ -11,10 +11,10 @@ const names = (...args: Parameters<typeof scanChoices>) =>
   scanChoices(...args).map(({ name }) => name);
 
 it('offers a full scan only for a project that depends on packages', () => {
-  expect(names(corpus('folder'), packages)).toEqual(['Core', 'Project', 'Full', 'Checks only']);
-  expect(names(corpus('folder'), null)).toEqual(['Core', 'Project', 'Checks only']);
-  expect(names(corpus('website'), null)).toEqual(['Core', 'All files', 'Checks only']);
-  expect(names(corpus('dependencies'), null)).toEqual(['Core', 'All files', 'Checks only']);
+  expect(names(corpus('folder'), packages)).toEqual(['Checks only', 'Core', 'Project', 'Full']);
+  expect(names(corpus('folder'), null)).toEqual(['Checks only', 'Core', 'Project']);
+  expect(names(corpus('website'), null)).toEqual(['Checks only', 'Core', 'All files']);
+  expect(names(corpus('dependencies'), null)).toEqual(['Checks only', 'Core', 'All files']);
 });
 
 it('says what a full scan sends before it starts', () => {

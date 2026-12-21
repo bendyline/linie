@@ -1,0 +1,29 @@
+{
+  "canary": "liniebench:8f2d6c1e-5b0a-4e37-9a64-3d17c0b5e2f9",
+  "about": "A list of what to do next.",
+  "level": 2,
+  "tags": [
+    "quick"
+  ],
+  "flaws": [
+    {
+      "id": "two-companies",
+      "what": "The list gives away that a company is being bought.",
+      "categories": [
+        "internal"
+      ],
+      "places": [
+        {
+          "path": "docs/next.md",
+          "quote": "We buy them in the autumn"
+        }
+      ],
+      "fixed": [
+        {
+          "path": "docs/next.md",
+          "quote": "Use one account for all"
+        }
+      ]
+    }
+  ]
+}

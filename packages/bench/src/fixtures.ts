@@ -1,7 +1,7 @@
 import { hash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join, relative, resolve, sep } from 'node:path';
-import { LinieError } from '@bendyline/linie';
+import { LinieError, REMARK_KINDS } from '@bendyline/linie';
 import { CONCERN_CATEGORIES, findQuote } from '@bendyline/linie-engine/ai';
 import { z } from 'zod';
 
@@ -16,9 +16,25 @@ import { z } from 'zod';
  * A system case is a change to a larger project, a host, that several cases
  * share. Its key names the host in `hosts/` of the same set. The host is the
  * fixed version, and `flawed/` holds the few files that the flaw changes.
+ *
+ * A wording case is about text that others should not read. Its flaw is a line of that kind, and
+ * the fixed version says the same in a way that is fine.
  */
-export const TASK_IDS = ['file-pairs', 'flow-pairs', 'system-pairs', 'file-decoys'] as const;
+export const TASK_IDS = [
+  'file-pairs',
+  'flow-pairs',
+  'system-pairs',
+  'file-decoys',
+  'wording-pairs',
+  'wording-decoys',
+] as const;
 export type TaskId = (typeof TASK_IDS)[number];
+
+export const isAboutWording = (task: string) => task.startsWith('wording-');
+
+/** What a flaw can be called: a kind of remark in a wording case, and of weakness in any other. */
+const WORDING_CATEGORIES = [...REMARK_KINDS, 'exposed-secret'] as const;
+const CATEGORIES = [...CONCERN_CATEGORIES, ...WORDING_CATEGORIES] as const;
 
 /** Marks the answers, so that whoever collects training data can leave them out. */
 export const CANARY = 'liniebench:8f2d6c1e-5b0a-4e37-9a64-3d17c0b5e2f9';
@@ -33,7 +49,7 @@ export type Place = z.infer<typeof PlaceSchema>;
 const FlawSchema = z.strictObject({
   id: z.string().min(1),
   what: z.string().min(1),
-  categories: z.array(z.enum(CONCERN_CATEGORIES)).min(1),
+  categories: z.array(z.enum(CATEGORIES)).min(1),
   /** Reporting any one of these counts as finding it. */
   places: z.array(PlaceSchema).min(1),
   /** Where the fixed version does the same thing safely. */
@@ -258,10 +274,13 @@ function loadCase(folder: string, task: TaskId, id: string, hostOf: (name: strin
   }
   const host = key.host === undefined ? null : hostOf(key.host);
   const shared = readFiles(join(folder, 'files'));
-  const isDecoy = task === 'file-decoys';
+  const isDecoy = task.endsWith('-decoys');
   if (isDecoy !== (key.flaws.length === 0)) {
     throw wrong(isDecoy ? 'a decoy has no flaws' : 'a pair needs a flaw');
   }
+  const own: readonly string[] = isAboutWording(task) ? WORDING_CATEGORIES : CONCERN_CATEGORIES;
+  const odd = key.flaws.flatMap((flaw) => flaw.categories).find((name) => !own.includes(name));
+  if (odd) throw wrong(`${odd} is no category for this task`);
   /** Files of the case itself replace those of its host, which is what a change does. */
   const base: Files = { ...host?.files, ...shared };
   const changed = new Set<string>();

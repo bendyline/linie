@@ -19,6 +19,8 @@ export interface ResearchFile {
   lines: number | null;
   capabilities: readonly Capability[];
   notes: FileNotes | null;
+  /** What to know about the text of a document, as a sentence. Any other file has none. */
+  document?: string | undefined;
 }
 
 /**
@@ -29,8 +31,10 @@ export interface ResearchFile {
 export interface ResearchProject {
   /** Every file, the most important first. */
   files: readonly ResearchFile[];
-  /** The text of a file, or null when it has none. */
+  /** The text of a file, or null when it has none. That of a document only after `open`. */
   read(path: string): string | null;
+  /** Read the documents among these files, which takes a while. */
+  open?(paths: readonly string[]): Promise<void>;
   /** Open findings, of the fixed checks and of models. */
   findings: readonly Finding[];
   /** Files of the project that a file imports, and that import it. */

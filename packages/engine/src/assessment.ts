@@ -26,6 +26,7 @@ import { type Strategy, strategyFor } from './ai/strategy.ts';
 import { type FileAnalysis, decode } from './analyzers/analyze-content.ts';
 import { fileKind, placeOf } from './analyzers/file-kind.ts';
 import { contentOf, contentRequest } from './content.ts';
+import type { Documents } from './documents.ts';
 import { builtInKey, newestReview } from './findings.ts';
 import { keptTurnsIn, openResearch } from './research.ts';
 import { planReviews } from './review.ts';
@@ -53,6 +54,7 @@ export interface AssessCorpusOptions {
   findings?: readonly Finding[] | undefined;
   /** Where finished turns are kept. Defaults to the store. */
   turns?: KeptTurns | undefined;
+  documents: Documents;
   /** Steps to start from instead of asking a model for them. */
   given?: Given | undefined;
 }
@@ -84,6 +86,7 @@ export async function assessCorpus(
             order: material.files.map((file) => file.path),
             findings: options.findings ?? [],
             reference,
+            documents: options.documents,
           }),
           keep: options.turns ?? keptTurnsIn(store, snapshot),
         }

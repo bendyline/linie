@@ -3,6 +3,7 @@ import {
   type Finding,
   type LinieHost,
   type ScanResult,
+  locationOf,
   printable,
 } from '@bendyline/linie';
 import { useEffect, useState } from 'react';
@@ -61,9 +62,7 @@ function FindingList({ findings, none }: { findings: readonly Finding[]; none: s
       {findings.map((finding) => (
         <li key={finding.fingerprint}>
           <SeverityMark severity={finding.severity} /> {printable(finding.title)}{' '}
-          <code>
-            {printable(finding.path)}:{finding.line}
-          </code>
+          <code>{printable(locationOf(finding))}</code>
         </li>
       ))}
     </ul>

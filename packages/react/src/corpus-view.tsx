@@ -8,6 +8,7 @@ import {
   type ScanResult,
   describeSource,
   holdsPackages,
+  isComparison,
   printable,
   stageCounts,
 } from '@bendyline/linie';
@@ -16,7 +17,9 @@ import { ChangesTab } from './changes-tab.tsx';
 import { DependenciesTab } from './dependencies-tab.tsx';
 import { ErrorMessage } from './error-message.tsx';
 import { FilesTab } from './files/files-tab.tsx';
+import { FindingCommit } from './finding-commit.ts';
 import { FindingsTab } from './findings-tab.tsx';
+import { GitTab } from './git-tab.tsx';
 import { InvestigateFrom } from './investigate/investigate-from.ts';
 import { type InvestigateRequest, InvestigateTab } from './investigate/investigate-tab.tsx';
 import { Ownership } from './ownership.tsx';
@@ -26,11 +29,14 @@ import { ScanButton, firstChoice, scanChoices } from './scan-button.tsx';
 import type { Target } from './search.tsx';
 import { ago, amount, progressText } from './text.ts';
 import { Ground, Wall } from './wall.tsx';
+import { WordingTab } from './wording-tab.tsx';
 
 type Tab =
   | 'Packages'
   | 'Findings'
+  | 'Wording'
   | 'Dependencies'
+  | 'Git'
   | 'Files'
   | 'Changes'
   | 'Report'
@@ -44,6 +50,10 @@ export interface CorpusViewProps {
   progress: ScanProgress | null;
   /** The same for what this project depends on, when Linie checks only that. */
   partProgress: ScanProgress | null;
+  /** The comparisons of the project's repository that Linie keeps. */
+  comparisons: readonly CorpusSummary[];
+  /** The user has let Linie use `gh`. */
+  isGitHubConnected: boolean;
   /** Why the last check failed, if it did. */
   failure: string | null;
   /** Run something that may fail, and show the problem if it does. */
@@ -54,6 +64,10 @@ export interface CorpusViewProps {
   /** Nothing can be reviewed without a model, so let the user pick one. */
   onChooseModel(): void;
   onOpen(target: Target): void;
+  /** Open a part that was just made, once the list of everything has it. */
+  onAdded(corpusId: string): Promise<void>;
+  /** The settings changed somewhere else than in the settings, such as a program the user allowed. */
+  onSettingsChanged(): Promise<void>;
   onRemoved(): void;
 }
 
@@ -63,12 +77,16 @@ export function CorpusView({
   target,
   progress,
   partProgress,
+  comparisons,
+  isGitHubConnected,
   failure,
   attempt,
   hasModel,
   model,
   onChooseModel,
   onOpen,
+  onAdded,
+  onSettingsChanged,
   onRemoved,
 }: CorpusViewProps) {
   const withModel = (work: () => Promise<unknown>) => (hasModel ? attempt(work) : onChooseModel());
@@ -78,7 +96,10 @@ export function CorpusView({
   const tabs: Tab[] = [
     ...(isNpm ? ['Packages' as const] : []),
     'Findings',
+    // Others wrote the packages.
+    ...(isNpm ? [] : ['Wording' as const]),
     ...(result?.dependencies ? ['Dependencies' as const] : []),
+    ...(result?.git ? ['Git' as const] : []),
     'Files',
     'Changes',
     'Report',
@@ -108,6 +129,11 @@ export function CorpusView({
     setTab('Findings');
   }, []);
   const findingsAdded = useCallback(() => setChanges((count) => count + 1), []);
+  const isCompared = isComparison(corpus.source);
+  const findCommit = useCallback(
+    (fingerprint: string) => host.getFindingCommit(corpus.id, fingerprint),
+    [host, corpus.id],
+  );
   // What goes on now: a scan of the project, which can also be busy with what it depends on, and a
   // check of what it depends on that runs on its own.
   const doing = [
@@ -164,136 +190,181 @@ export function CorpusView({
 
   return (
     <InvestigateFrom.Provider value={result ? investigate : null}>
-      <header className="linie-header">
-        <div>
-          <h1>{printable(corpus.name)}</h1>
-          <p>{printable(describeSource(corpus.source))}</p>
-        </div>
-        <div className="linie-doing">
-          {/* biome-ignore lint/a11y/useSemanticElements: a fieldset is for parts of a form */}
-          <div className="linie-actions" role="group" aria-label="Actions">
-            {progress ? (
-              <button type="button" onClick={() => attempt(() => host.stopScan(corpus.id))}>
-                Stop
-              </button>
-            ) : (
-              <>
-                <ScanButton
-                  choices={choices}
-                  chosen={firstChoice(corpus, choices, hasModel)}
-                  onScan={scan}
-                  onChoose={choose}
-                  onDiscard={result ? discard : undefined}
-                />
-                {result && !isNpm && (
-                  <button type="button" onClick={() => withModel(() => host.assess(corpus.id))}>
-                    Assess as a whole
-                  </button>
-                )}
-              </>
-            )}
-            <button type="button" onClick={remove}>
-              Remove
-            </button>
+      <FindingCommit.Provider value={isCompared ? findCommit : null}>
+        <header className="linie-header">
+          <div>
+            <h1>{printable(corpus.name)}</h1>
+            <p>{printable(describeSource(corpus.source))}</p>
           </div>
-          {/* What goes on now, in words, below the button that stops it. */}
-          <output className="linie-now">
-            {doing.map((step) => (
-              <span key={step.part ?? 'project'}>{progressText(step)}</span>
-            ))}
-          </output>
-        </div>
-      </header>
-
-      {failure && <ErrorMessage text={failure} />}
-      {result?.askedForHidden === false && (
-        <Ownership host={host} corpusId={corpus.id} attempt={attempt} />
-      )}
-
-      <nav className="linie-tabs" aria-label="Views">
-        {tabs.map((name) => (
-          <button
-            key={name}
-            type="button"
-            aria-current={name === tab ? 'page' : undefined}
-            onClick={() => showTab(name)}
-          >
-            {name}
-          </button>
-        ))}
-      </nav>
-
-      {/* Until the first check is done, this is all there is to see on any tab. */}
-      {(tab === 'Findings' || summary.files === null) && (
-        <>
-          <Wall
-            progress={forFiles}
-            packagesProgress={forPackages}
-            counts={latest.current.files ?? (result && stageCounts(result))}
-            packages={packages}
-          />
-          {(result || doing.length === 0) && (
-            <output className="linie-status">
-              {result ? standing(result) : 'Not checked yet'}
+          <div className="linie-doing">
+            {/* biome-ignore lint/a11y/useSemanticElements: a fieldset is for parts of a form */}
+            <div className="linie-actions" role="group" aria-label="Actions">
+              {progress ? (
+                <button type="button" onClick={() => attempt(() => host.stopScan(corpus.id))}>
+                  Stop
+                </button>
+              ) : (
+                <>
+                  <ScanButton
+                    choices={choices}
+                    chosen={firstChoice(corpus, choices, hasModel)}
+                    onScan={scan}
+                    onChoose={choose}
+                    onDiscard={result ? discard : undefined}
+                  />
+                  {result && !isNpm && (
+                    <button type="button" onClick={() => withModel(() => host.assess(corpus.id))}>
+                      Assess as a whole
+                    </button>
+                  )}
+                </>
+              )}
+              <button type="button" onClick={remove}>
+                Remove
+              </button>
+            </div>
+            {/* What goes on now, in words, below the button that stops it. */}
+            <output className="linie-now">
+              {doing.map((step) => (
+                <span key={step.part ?? 'project'}>{progressText(step)}</span>
+              ))}
             </output>
-          )}
-        </>
-      )}
-      {result?.packages && tab === 'Packages' && <PackagesTab packages={result.packages} />}
-      {result && tab === 'Findings' && (
-        <FindingsTab host={host} result={result} first={firstFinding} onDecide={decide} />
-      )}
-      {result?.dependencies && tab === 'Dependencies' && (
-        <>
-          {/* Before the first check, the whole wall above stands on them already. */}
-          {summary.files !== null && <Ground progress={forPackages} packages={packages} />}
-          <DependenciesTab
-            dependencies={result.dependencies}
-            isBusy={doing.length > 0}
-            onCheck={() => attempt(() => host.checkDependencies(corpus.id))}
-            onOpen={(corpusId) => onOpen({ corpusId })}
-          />
-        </>
-      )}
-      {result && tab === 'Files' && (
-        <FilesTab
-          host={host}
-          result={result}
-          path={openFile}
-          onOpen={setOpenFile}
-          onDecide={decide}
-          attempt={attempt}
-        />
-      )}
-      {result && tab === 'Changes' && <ChangesTab host={host} result={result} attempt={attempt} />}
-      {result && tab === 'Report' && <ReportTab host={host} result={result} attempt={attempt} />}
-      {result && hasInvestigated && (
-        <div className="linie-fill" hidden={tab !== 'Investigate'}>
-          <InvestigateTab
+          </div>
+        </header>
+
+        {failure && <ErrorMessage text={failure} />}
+        {result?.askedForHidden === false && (
+          <Ownership host={host} corpusId={corpus.id} attempt={attempt} />
+        )}
+
+        <nav className="linie-tabs" aria-label="Views">
+          {tabs.map((name) => (
+            <button
+              key={name}
+              type="button"
+              aria-current={name === tab ? 'page' : undefined}
+              onClick={() => showTab(name)}
+            >
+              {name}
+            </button>
+          ))}
+        </nav>
+
+        {/* Until the first check is done, this is all there is to see on any tab. */}
+        {(tab === 'Findings' || summary.files === null) && (
+          <>
+            <Wall
+              progress={forFiles}
+              packagesProgress={forPackages}
+              counts={latest.current.files ?? (result && stageCounts(result))}
+              packages={packages}
+            />
+            {(result || doing.length === 0) && (
+              <output className="linie-status">
+                {result ? standing(result) : 'Not checked yet'}
+              </output>
+            )}
+          </>
+        )}
+        {result?.packages && tab === 'Packages' && <PackagesTab packages={result.packages} />}
+        {result && tab === 'Findings' && (
+          <FindingsTab host={host} result={result} first={firstFinding} onDecide={decide} />
+        )}
+        {result && tab === 'Wording' && (
+          <WordingTab
             host={host}
             result={result}
-            request={request}
-            model={model}
-            scanning={progress !== null}
             attempt={attempt}
-            onChooseModel={onChooseModel}
-            onShowFinding={showFinding}
-            onFindingsAdded={findingsAdded}
+            onOpenFile={(path) => {
+              setOpenFile(path);
+              setTab('Files');
+            }}
           />
-        </div>
-      )}
+        )}
+        {result?.dependencies && tab === 'Dependencies' && (
+          <>
+            {/* Before the first check, the whole wall above stands on them already. */}
+            {summary.files !== null && <Ground progress={forPackages} packages={packages} />}
+            <DependenciesTab
+              dependencies={result.dependencies}
+              isBusy={doing.length > 0}
+              onCheck={() => attempt(() => host.checkDependencies(corpus.id))}
+              onOpen={(corpusId) => onOpen({ corpusId })}
+            />
+          </>
+        )}
+        {result?.git && tab === 'Git' && (
+          <GitTab
+            host={host}
+            corpus={corpus}
+            git={result.git}
+            parts={comparisons}
+            isConnected={isGitHubConnected}
+            attempt={attempt}
+            onOpen={(corpusId) => onOpen({ corpusId })}
+            onAdded={onAdded}
+            onChanged={findingsAdded}
+            onSettingsChanged={onSettingsChanged}
+          />
+        )}
+        {result && tab === 'Files' && (
+          <FilesTab
+            host={host}
+            result={result}
+            path={openFile}
+            onOpen={setOpenFile}
+            onDecide={decide}
+            attempt={attempt}
+          />
+        )}
+        {result && tab === 'Changes' && (
+          <ChangesTab host={host} result={result} attempt={attempt} />
+        )}
+        {result && tab === 'Report' && <ReportTab host={host} result={result} attempt={attempt} />}
+        {result && hasInvestigated && (
+          <div className="linie-fill" hidden={tab !== 'Investigate'}>
+            <InvestigateTab
+              host={host}
+              result={result}
+              request={request}
+              model={model}
+              scanning={progress !== null}
+              attempt={attempt}
+              onChooseModel={onChooseModel}
+              onShowFinding={showFinding}
+              onFindingsAdded={findingsAdded}
+            />
+          </div>
+        )}
+      </FindingCommit.Provider>
     </InvestigateFrom.Provider>
   );
 }
 
 /** What there is, and when Linie last looked at it. The labels of the wall have the rest. */
-function standing({ coverage, dependencies, packages, review, snapshot }: ScanResult): string {
+function standing({
+  coverage,
+  scanners,
+  dependencies,
+  packages,
+  review,
+  snapshot,
+}: ScanResult): string {
   const files = amount(coverage.files, 'file');
   const serious = (dependencies?.packages ?? []).filter(
     ({ verdict }) => verdict === 'danger' || verdict === 'attention',
   ).length;
   return [
     `${packages ? `${files} in ${amount(packages.length, 'package')}` : files}, last checked ${ago(snapshot.checkedAt)}`,
+    ...scanners.flatMap(({ name, files, checked, skipped, problem }) => {
+      const open = files - checked - skipped;
+      return [
+        ...(open > 0
+          ? [`${name} has not checked ${amount(open, 'file')}${problem ? `: ${problem}` : ' yet'}`]
+          : []),
+        ...(skipped > 0 ? [`${name} could not read ${amount(skipped, 'file')} to the end`] : []),
+      ];
+    }),
     ...(review
       ? [
           `A model read ${review.reviewed.toLocaleString()} of ${amount(review.eligible, 'file')} worth reading`,

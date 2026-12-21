@@ -186,7 +186,9 @@ through Gezel ([G-8](gezel-workstream.md)).
 ### Later: code quality
 
 The index, the summaries and the artifacts say nothing about security, so a review of code quality can use them with its own
-categories, questions and cases. Nothing is built for it yet beyond keeping those layers neutral.
+categories, questions and cases. Nothing is built for it yet beyond keeping those layers neutral. The
+[wording check](decisions/0019-wording-apart-from-findings.md) shows one shape it could take: results of its own, a question of
+its own after the security review, and "It's OK" for what is meant to be so.
 
 ## What Gezel needs to do
 

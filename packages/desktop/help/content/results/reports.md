@@ -2,7 +2,7 @@
 id: reports
 title: Reports, and getting it fixed
 summary: Hand the findings to whoever does the work.
-order: 27
+order: 28
 aliases: [PDF, SARIF, fix]
 ---
 

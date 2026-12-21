@@ -63,10 +63,21 @@ function result(findings: Finding[], change: Partial<ScanResult> = {}): ScanResu
       bytes: 100,
       omissions: [{ path: 'node_modules', reason: 'ignored' }],
     },
-    coverage: { files: 10, analyzed: 7, binary: 1, tooLarge: 0, failed: 0, pending: 2 },
+    coverage: {
+      files: 10,
+      analyzed: 7,
+      documents: 3,
+      partlyRead: 1,
+      binary: 1,
+      tooLarge: 0,
+      failed: 0,
+      pending: 2,
+    },
+    scanners: [],
     review: null,
     packages: null,
     dependencies: null,
+    git: null,
     assessment: null,
     askedForHidden: null,
     findings,
@@ -379,5 +390,24 @@ describe('SARIF', () => {
     expect(runs[0].results[0]).not.toHaveProperty('relatedLocations');
     expect(runs[0].results[0]).not.toHaveProperty('suppressions');
     expect(runs[0].results[1].suppressions).toMatchObject([{ justification: 'a constant' }]);
+  });
+});
+
+describe('what other scanners covered', () => {
+  const scanner = { id: 'gitleaks', name: 'Gitleaks', version: '8.0.0', files: 7 } as const;
+
+  it('says how far each one got', async () => {
+    const scanners = [{ ...scanner, checked: 6, skipped: 1, problem: null }];
+    const text = await markdown(result([], { scanners }));
+    expect(text).toContain('Gitleaks 8.0.0, a scanner of others, read 6 of 7 files.');
+    expect(text).toContain('It could not read 1 file to the end.');
+    expect(await markdown(result([]))).not.toContain('scanner of others');
+  });
+
+  it('says why one did not run', async () => {
+    const scanners = [{ ...scanner, checked: 0, skipped: 0, problem: 'There is no sandbox' }];
+    const text = await markdown(result([], { scanners }));
+    expect(text).toContain('It has not checked 7 files: There is no sandbox.');
+    expect(text).not.toContain('It ran in a sandbox');
   });
 });

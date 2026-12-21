@@ -4,14 +4,17 @@ Linie is a free, open-source security scanner that runs on your own computer. It
 code over time, checks it with static analysis and local AI models, and writes reports about what
 needs defending.
 
-> **Status: early.** The command line and the desktop app work, but there is no release yet. Linie cannot run other
-> scanners or open installers so far; see the [roadmap](docs/roadmap.md).
+> **Status: early.** The command line and the desktop app work, but there is no release yet. Linie cannot open
+> installers so far, and runs [other scanners](docs/scan-pipeline.md#other-scanners) only on macOS; see the
+> [roadmap](docs/roadmap.md).
 
 ## What it does
 
 - **Watch folders** and rescan only what changed.
 - **Check what they depend on**, too: a [bill of health](docs/npm.md) for every npm package that a project installs.
 - **Look inside [release files](docs/releases.md)** such as zip, tgz, deb and asar.
+- **Look at the [wording](docs/scan-pipeline.md#wording)** of your own files before others do: private details, swear words, and
+  what AI agents leave behind.
 - **Check [websites](docs/websites.md)** for risky scripts, missing protection and unexpected changes, and your own sites for
   exposed files.
 - **Assess a project as a whole** with a local AI model: how it is built, what could go wrong, and whether the code allows it.
@@ -49,6 +52,9 @@ Try a scan with the command line after `pnpm build`:
 node packages/cli/dist/bin.js scan ../some-project
 node packages/cli/dist/bin.js findings some-project
 node packages/cli/dist/bin.js report some-project --format html --output report.html
+
+# Private details, swear words and what AI agents left in its text
+node packages/cli/dist/bin.js wording some-project
 
 # Check a project and every package it installs, only the packages, or a single one
 node packages/cli/dist/bin.js scan ../some-project --dependencies

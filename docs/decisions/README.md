@@ -20,3 +20,9 @@ one as superseded.
 | [0012](0012-models-outside-this-computer.md) | Models outside this computer, chosen once and without keys in Linie |
 | [0013](0013-dependencies-belong-to-a-project.md) | What a project depends on belongs to the project, and is read from npm |
 | [0014](0014-liniebench-systems.md) | Liniebench: system cases, a funnel, and arms that are handed answers |
+| [0015](0015-git-and-github.md) | Git and GitHub, through `git` and `gh` once the user allows them. Proposed. |
+| [0016](0016-scanners-of-others.md) | Scanners of others, added by the user and run in a sandbox on copies. Proposed. |
+| [0017](0017-the-persons-own-gezel.md) | The person's own Gezel, beside Linie's host, and never another model by itself. Proposed. |
+| [0018](0018-text-of-documents.md) | Documents are read as text, all of it, through squisq, in a process of their own |
+| [0019](0019-wording-apart-from-findings.md) | Wording that others should not read is checked apart from findings. Proposed. |
+| [0020](0020-pictures-for-a-model.md) | A model may look at pictures, once Linie has redrawn them. Proposed, not built. |

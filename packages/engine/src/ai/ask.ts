@@ -22,11 +22,15 @@ export interface Asker {
 }
 
 export interface Question<Schema extends z.ZodType> {
+  /** For a question that is not about security. It never holds text from a scanned file. */
+  system?: string;
   schema: Schema;
   jsonSchema: object;
   maxTokens: number;
   /** It judges a claim. Strategies can let a model think about these alone. */
   isSecondLook?: boolean;
+  /** Redrawn by Linie, for a model on this computer. */
+  pictures?: readonly Uint8Array[];
   /** Put in this order. Questions that start with the same parts are answered faster. */
   parts: readonly string[];
 }
@@ -47,8 +51,9 @@ export async function ask<Schema extends z.ZodType>(
   const complete = (parts: readonly string[], thinks: boolean) =>
     ai.complete({
       model,
-      system: SYSTEM,
+      system: question.system ?? SYSTEM,
       prompt: parts.join('\n\n'),
+      ...(question.pictures && { pictures: question.pictures }),
       schema: question.jsonSchema,
       maxTokens: question.maxTokens + (thinks ? THINKING_TOKENS : 0),
       thinking: thinks,

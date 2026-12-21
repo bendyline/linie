@@ -84,6 +84,11 @@ pre,
 .linie-package-list,
 .linie-unread,
 .linie-requests,
+.linie-git > p,
+.linie-git-runs,
+.linie-pull-requests,
+.linie-programs small,
+.linie-detail dd,
 .linie-ownership,
 .linie-saved,
 .linie-attachments,
@@ -107,6 +112,7 @@ h2 {
 
 button,
 select,
+textarea,
 input {
   font: inherit;
   color: inherit;
@@ -114,6 +120,7 @@ input {
 
 button,
 select,
+textarea,
 input:not([type="checkbox"]) {
   padding: 0.3rem 0.7rem;
   border: 1px solid var(--linie-line);
@@ -332,6 +339,8 @@ pre {
 .linie-sidebar {
   /* Puts text under the logo: the rest is the padding of the sidebar and the border of a button. */
   --inset: calc(var(--linie-margin) - 0.75rem - 1px);
+  /* Where a row of the list starts, its text and the blocks below it alike. */
+  --indent: var(--inset);
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
@@ -353,7 +362,7 @@ pre {
   position: relative;
   display: block;
   width: 100%;
-  padding-inline: var(--inset);
+  padding-inline: var(--indent) var(--inset);
   border-color: transparent;
   background: none;
   text-align: left;
@@ -361,8 +370,8 @@ pre {
 }
 
 /* What a project depends on is a part of it, so it hangs below. */
-.linie-sidebar .linie-part button {
-  padding-left: calc(var(--inset) + 1rem);
+.linie-sidebar .linie-part {
+  --indent: calc(var(--inset) + 1rem);
 }
 
 .linie-sidebar .linie-part strong {
@@ -656,6 +665,25 @@ pre {
   color: var(--linie-quiet);
 }
 
+.linie-names {
+  margin: 0.75rem 0 1rem 1.6rem;
+}
+
+.linie-names label,
+.linie-names small {
+  display: block;
+}
+
+.linie-names small {
+  color: var(--linie-quiet);
+}
+
+.linie-names textarea {
+  width: 100%;
+  margin: 0.3rem 0;
+  resize: vertical;
+}
+
 .linie-ownership {
   overflow-wrap: anywhere;
 }
@@ -837,6 +865,10 @@ pre {
   margin-top: 0.6rem;
 }
 
+.linie-status:not(:last-child) {
+  margin-bottom: 0.6rem;
+}
+
 /*
  * Each label is at least as wide as its text, and else as wide as its blocks. So it stands below
  * them, or close to it when there are few. One line high from the start, so that nothing moves.
@@ -995,7 +1027,7 @@ pre {
 }
 
 .linie-sidebar .linie-wall-small {
-  inset-inline: var(--inset);
+  inset-inline: var(--indent) var(--inset);
 }
 
 .linie-wall-small > span {
@@ -1120,6 +1152,15 @@ ul.linie-pane,
 .linie-finding-list small {
   display: block;
   color: var(--linie-quiet);
+}
+
+.linie-finding-list h3 {
+  margin: 1rem 0 0.25rem;
+  font-size: 1rem;
+}
+
+.linie-finding-list li:first-child h3 {
+  margin-top: 0;
 }
 
 .linie-toolbar {
@@ -1400,6 +1441,10 @@ dd {
   margin-top: 0;
 }
 
+.linie-models .linie-while-closed {
+  margin-top: 0.75rem;
+}
+
 .linie-models fieldset {
   border: 1px solid var(--linie-line);
   border-radius: var(--linie-radius);
@@ -1472,6 +1517,84 @@ dd {
 
 .linie-dependencies > p {
   max-width: 44rem;
+}
+
+/* The project's repository: its branch, work not committed yet, other branches and pull requests. */
+.linie-git > p {
+  max-width: 44rem;
+  overflow-wrap: anywhere;
+}
+
+.linie-git h2:not(:first-child) {
+  margin-top: 1.75rem;
+}
+
+.linie-git-work {
+  width: max-content;
+  max-width: 100%;
+}
+
+.linie-git-pick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.75rem;
+  align-items: center;
+}
+
+.linie-git-pick select {
+  max-width: 18rem;
+}
+
+.linie-git-parts,
+.linie-git-runs,
+.linie-pull-requests,
+.linie-programs {
+  max-width: 44rem;
+  padding: 0;
+  list-style: none;
+}
+
+.linie-git-parts button {
+  display: block;
+  width: 100%;
+  margin-bottom: -1px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.linie-git-runs li {
+  padding: 0.3rem 0;
+  font-family: ui-monospace, Consolas, monospace;
+  overflow-wrap: anywhere;
+}
+
+.linie-pull-requests li,
+.linie-programs li {
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--linie-line);
+}
+
+.linie-pull-requests li > div,
+.linie-programs li > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.linie-git-parts small,
+.linie-pull-requests small,
+.linie-programs small,
+.linie-detail dd small {
+  display: block;
+  color: var(--linie-quiet);
+}
+
+.linie-pull-requests button,
+.linie-programs button {
+  flex: none;
 }
 
 .linie-package-list,

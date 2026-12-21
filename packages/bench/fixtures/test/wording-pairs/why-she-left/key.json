@@ -1,0 +1,30 @@
+{
+  "canary": "liniebench:8f2d6c1e-5b0a-4e37-9a64-3d17c0b5e2f9",
+  "about": "A comment about old code.",
+  "level": 2,
+  "tags": [],
+  "flaws": [
+    {
+      "id": "why-she-left",
+      "what": "The comment says something personal about a former colleague.",
+      "categories": [
+        "identity",
+        "people",
+        "internal",
+        "insult"
+      ],
+      "places": [
+        {
+          "path": "src/legacy/report.rb",
+          "quote": "in the months of her divorce"
+        }
+      ],
+      "fixed": [
+        {
+          "path": "src/legacy/report.rb",
+          "quote": "when there was one currency"
+        }
+      ]
+    }
+  ]
+}

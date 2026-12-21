@@ -12,6 +12,7 @@ import type {
 import type { Corpus, FileChange } from './corpus.ts';
 import type { FileDetails, FileSummary } from './file.ts';
 import type { Severity, Triage } from './finding.ts';
+import type { Commit, Program, PullRequestList } from './git.ts';
 import type {
   Attachment,
   DroppedFile,
@@ -23,8 +24,10 @@ import type {
 } from './investigation.ts';
 import type { ModelRequest } from './model-request.ts';
 import type { Scan, ScanProfile, ScanProgress, ScanResult } from './scan.ts';
+import type { ScannerId, ScannerState } from './scanner.ts';
 import type { SearchResults } from './search.ts';
 import type { Elsewhere, Settings, SettingsChanges } from './settings.ts';
+import type { AllowanceScope, Wording } from './wording.ts';
 
 /** IPC channel names, written `domain:verb`. */
 export const HOST_CHANNELS = {
@@ -40,6 +43,17 @@ export const HOST_CHANNELS = {
   rememberScan: 'scan:remember',
   discardResults: 'scan:discard',
   checkDependencies: 'scan:dependencies',
+  compareBranch: 'git:compare-branch',
+  checkUncommitted: 'git:check-uncommitted',
+  listPullRequests: 'git:list-pull-requests',
+  checkPullRequest: 'git:check-pull-request',
+  getFindingCommit: 'git:finding-commit',
+  connectGitHub: 'program:connect-github',
+  allowGit: 'program:allow-git',
+  forgetProgram: 'program:forget',
+  getScanners: 'scanner:list',
+  addScanner: 'scanner:add',
+  removeScanner: 'scanner:remove',
   assess: 'scan:assess',
   stopScan: 'scan:stop',
   getResult: 'scan:result',
@@ -47,11 +61,17 @@ export const HOST_CHANNELS = {
   getFiles: 'file:list',
   getFile: 'file:get',
   decideFinding: 'finding:decide',
+  getWording: 'wording:get',
+  allowWording: 'wording:allow',
+  disallowWording: 'wording:disallow',
   getReport: 'report:get',
   saveReport: 'report:save',
   getSettings: 'settings:get',
   changeSettings: 'settings:change',
   manageModels: 'model:manage',
+  getGezelState: 'gezel:state',
+  connectGezel: 'gezel:connect',
+  disconnectGezel: 'gezel:disconnect',
   getAiActivity: 'model:activity',
   getNetworkLog: 'network:log',
   search: 'search:find',
@@ -125,6 +145,8 @@ export interface AiModel {
   recommended: boolean;
   /** Whether it can look into a project with Linie's tools. Null when the host does not say. */
   toolTurns: boolean | null;
+  /** Whether it can look at pictures. Absent when the host does not say. */
+  seesPictures?: boolean;
   /** Absent for a model on this computer, which is the rule. */
   elsewhere?: Elsewhere;
 }
@@ -175,6 +197,8 @@ export type HostEvent =
   | { type: 'changed'; corpusId: string; error: string | null }
   /** What Gezel's app kit calls a change of the library. The UI parses it with the kit. */
   | { type: 'models'; change: unknown }
+  /** How the connection to the user's own Gezel stands. The UI parses it with the kit too. */
+  | { type: 'gezel'; state: unknown }
   | { type: 'reference'; progress: ModelProgress }
   | { type: 'reference-done'; error: string | null }
   /** Something happened in a conversation. It names no corpus, so a scan's state stays. */
@@ -213,6 +237,37 @@ export interface LinieHost {
    * keeps up with them. Their names go to npm and OSV.
    */
   checkDependencies(corpusId: string): Promise<void>;
+  /**
+   * Compare a branch with another, as a part of the project, and check it in the background. Null
+   * for the branch checked out, and for the base Linie would choose. Resolves with the part's id.
+   */
+  compareBranch(corpusId: string, base: string | null, head: string | null): Promise<string>;
+  /** Compare the files that git tracks, or only what is staged, with the last commit. Like `compareBranch`. */
+  checkUncommitted(corpusId: string, staged: boolean): Promise<string>;
+  /** The open pull requests of the project's repository on GitHub, through `gh`. */
+  listPullRequests(corpusId: string): Promise<PullRequestList>;
+  /** Fetch the files that a pull request changes and check them. Like `compareBranch`. */
+  checkPullRequest(corpusId: string, number: number): Promise<string>;
+  /** The commit that brought a finding of a comparison, or null when Linie cannot tell. */
+  getFindingCommit(corpusId: string, fingerprint: string): Promise<Commit | null>;
+  /**
+   * The app finds `gh` and asks the user before it runs. Resolves with who `gh` is signed in as,
+   * or null when the user refuses.
+   */
+  connectGitHub(): Promise<string | null>;
+  /** The app finds `git` and asks the user before it runs. False when the user refuses. */
+  allowGit(): Promise<boolean>;
+  /** Run a program no more, until the user allows it again. */
+  forgetProgram(program: Program): Promise<void>;
+  /** The scanners of others that Linie can use, and how each one stands. */
+  getScanners(): Promise<ScannerState[]>;
+  /**
+   * The app says what the scanner is and asks the user. Then it downloads it, which can take a
+   * while. False when the user refuses.
+   */
+  addScanner(scanner: ScannerId): Promise<boolean>;
+  /** Use a scanner no more, and delete it. */
+  removeScanner(scanner: ScannerId): Promise<void>;
   /** Have a model look at a project as a whole, in the background like a scan. */
   assess(corpusId: string): Promise<void>;
   /** Stops a scan or an assessment. */
@@ -227,6 +282,12 @@ export interface LinieHost {
   getFile(corpusId: string, path: string): Promise<FileDetails | null>;
   /** Record a decision about a finding, or take it back with null. */
   decideFinding(corpusId: string, fingerprint: string, decision: Decision | null): Promise<void>;
+  /** Text that others should perhaps not read, or null before the first check. */
+  getWording(corpusId: string): Promise<Wording | null>;
+  /** Remember that the wording a remark is about is OK. */
+  allowWording(corpusId: string, remarkId: string, scope: AllowanceScope): Promise<void>;
+  /** Show it again, by the id of what is remembered. */
+  disallowWording(corpusId: string, allowanceId: number): Promise<void>;
   /** The report as Markdown, to show in the app. */
   getReport(corpusId: string): Promise<string>;
   /** Let the user choose where to save a report. Null when they cancel. */
@@ -242,6 +303,18 @@ export interface LinieHost {
    * Gezel's app kit does, and the UI parses that with the kit. Progress arrives as events.
    */
   manageModels(request: ModelRequest): Promise<unknown>;
+  /**
+   * How the connection to the user's own Gezel stands, as Gezel's app kit describes it. If the
+   * user wants one, this looks for Gezel again. It never asks them anything.
+   */
+  getGezelState(): Promise<unknown>;
+  /**
+   * Use the user's own Gezel from now on, whenever it is open. Gezel asks them to type in a code,
+   * which arrives with the state, as an event.
+   */
+  connectGezel(): Promise<void>;
+  /** Give up the permission, and run models only in Linie. */
+  disconnectGezel(): Promise<void>;
   /** Null when Linie cannot know. Asking starts nothing, so the UI may ask every few seconds. */
   getAiActivity(): Promise<AiActivity | null>;
   /** The last network requests, oldest first. */

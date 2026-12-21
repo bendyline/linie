@@ -2,6 +2,8 @@ import { z } from 'zod';
 import type { Assessment } from './assessment.ts';
 import type { Corpus, Snapshot } from './corpus.ts';
 import type { Coverage, Finding } from './finding.ts';
+import type { GitState } from './git.ts';
+import type { ScannerCoverage } from './scanner.ts';
 
 /** How deep a scan goes. */
 export const ScanProfileSchema = z.enum([
@@ -31,7 +33,20 @@ export const ScanSchema = z.strictObject({
 export type Scan = z.infer<typeof ScanSchema>;
 
 export interface ScanProgress {
-  stage: 'reading' | 'downloading' | 'checking' | 'reviewing' | 'rechecking' | 'assessing';
+  stage:
+    | 'reading'
+    | 'downloading'
+    | 'checking'
+    /** The wording check looks for text that others should not read. */
+    | 'wording'
+    /** Scanners of others that the user added check the files. */
+    | 'scanning'
+    | 'reviewing'
+    | 'rechecking'
+    /** A model reads what people wrote, for the wording check. */
+    | 'reviewing-wording'
+    | 'reviewing-pictures'
+    | 'assessing';
   /** Includes what was already done before this scan. */
   done: number;
   /** Not known while reading files or a website. */
@@ -94,6 +109,8 @@ export interface ScanResult {
   corpus: Corpus;
   snapshot: Snapshot;
   coverage: Coverage;
+  /** The scanners of others that the user added, where they have something to look for. */
+  scanners: ScannerCoverage[];
   /** What a model has read, or null when none was used. */
   review: ReviewCoverage | null;
   /** A model's view of the project as a whole, possibly of an earlier snapshot. */
@@ -104,6 +121,8 @@ export interface ScanResult {
   packages: PackageHealth[] | null;
   /** What a folder depends on, or null when it names nothing, and for other kinds of corpus. */
   dependencies: Dependencies | null;
+  /** The repository a folder is in, or null when it is in none, and for other kinds of corpus. */
+  git: GitState | null;
   /**
    * Whether Linie also asked a website for files it does not link to, which it
    * does only for the owner. Null for other kinds of corpus.

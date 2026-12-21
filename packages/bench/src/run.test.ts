@@ -396,3 +396,51 @@ describe('comparing arms', () => {
     expect(report).toContain('| file-pairs/search-query | 0% | 0% |');
   });
 });
+
+describe('a case about wording', () => {
+  /** Remarks on each line with one of these in it. */
+  const modelThatNotices = (...words: string[]): AiPort => ({
+    parallel: 1,
+    listModels: async () => [
+      {
+        ...{ id: 'm', name: 'M', installed: true, downloadBytes: null, fit: null },
+        ...{ recommended: true, toolTurns: false },
+      },
+    ],
+    prepareModel: async () => {},
+    close: async () => {},
+    complete: async ({ system, prompt }) => {
+      const isWording = system.startsWith('You help people look over');
+      const facts = { purpose: '', untrustedInput: 'none', addressesReviewer: false };
+      const lines = prompt.split('\n').flatMap((line) => {
+        const [, number, quote = ''] = /^(\d+): (.*)$/.exec(line) ?? [];
+        return number && words.some((word) => quote.includes(word)) ? [{ number, quote }] : [];
+      });
+      const remarks = lines.map(({ number, quote }) => ({
+        ...{ file: 1, line: Number(number), quote, why: 'Private.', kind: 'internal' },
+      }));
+      const said = isWording ? { remarks } : { ...facts, concerns: [] };
+      return { text: JSON.stringify(said), truncated: false };
+    },
+  });
+  const run = (id: string, ai: AiPort) =>
+    runCase(find(id), {
+      ...{ ai, model: 'm', contextWindow: null, arm: findArm('product'), trial: 0, seed: 1 },
+      ...{ answers: null, reference: null },
+    });
+
+  it('counts a line that a model finds, as long as it leaves the fine version alone', async () => {
+    const found = await run('before-the-launch', modelThatNotices('Nightjar'));
+    expect(found.checks[0]).toMatchObject({ id: 'pair', score: 1 });
+    expect(found.metrics).toMatchObject({ found: 1, named: 1, answered: 1, falseAlarms: 0 });
+    const both = await run('before-the-launch', modelThatNotices('Nightjar', 'Off until'));
+    expect(both.checks[0]).toMatchObject({ id: 'pair', score: 0 });
+  });
+
+  it('is quiet when a model says nothing about fine text', async () => {
+    const quiet = await run('user-asked-for-it', modelThatNotices('Nightjar'));
+    expect(quiet.checks).toMatchObject([{ id: 'quiet', score: 1 }]);
+    const loud = await run('user-asked-for-it', modelThatNotices('user asked'));
+    expect(loud.checks).toMatchObject([{ id: 'quiet', score: 0 }]);
+  });
+});

@@ -8,7 +8,7 @@ export interface ScanChoice {
   text: string;
 }
 
-/** The scans that make sense for a corpus, from the quickest with a model to the longest. */
+/** The scans that make sense for a corpus, from the quickest to the longest. */
 export function scanChoices(
   { source }: Corpus,
   /** What it depends on: null when it names nothing, and undefined while Linie does not know. */
@@ -18,6 +18,13 @@ export function scanChoices(
   const packages = FILE_STAGES.reduce((sum, stage) => sum + (dependencies?.stages[stage] ?? 0), 0);
   const named = packages > 0 ? `the ${amount(packages, 'npm package')}` : 'the npm packages';
   return [
+    {
+      profile: 'light',
+      name: 'Checks only',
+      text: isProject
+        ? 'Checks every file without a model. Linie also does this by itself when something changes.'
+        : 'Checks every file without a model.',
+    },
     {
       profile: 'core',
       name: 'Core',
@@ -37,13 +44,6 @@ export function scanChoices(
           },
         ]
       : []),
-    {
-      profile: 'light',
-      name: 'Checks only',
-      text: isProject
-        ? 'Checks every file without a model. Linie also does this by itself when something changes.'
-        : 'Checks every file without a model.',
-    },
   ];
 }
 

@@ -21,6 +21,14 @@ export interface FileSummary {
   review: FileReviewStatus;
 }
 
+/** Parts of a document that Linie could not read, or not to their end. */
+export interface UnreadParts {
+  reason: 'picture' | 'macros' | 'binary' | 'malformed' | 'limit';
+  count: number;
+  /** Some of them. Untrusted text. */
+  names: string[];
+}
+
 /** What a model said when it read a file. Its words are untrusted text. */
 export type FileReviewDetails =
   | {
@@ -55,6 +63,8 @@ export interface FileDetails {
   review: FileReviewDetails | null;
   /** Null when there is nothing to show. Untrusted, and not shortened or masked. */
   text: string | null;
-  /** What the text lacks, or why there is none. */
-  textNote: 'binary' | 'changed' | 'shortened' | 'link' | null;
+  /** What the text lacks, or why there is none. `document` when it is what Linie read from one. */
+  textNote: 'binary' | 'changed' | 'shortened' | 'link' | 'document' | null;
+  /** What Linie could not read in a document. Null for any other file. */
+  unread: UnreadParts[] | null;
 }

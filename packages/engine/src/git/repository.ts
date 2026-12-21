@@ -8,19 +8,32 @@ import {
   readdirSync,
   statSync,
 } from 'node:fs';
-import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { inflateSync } from 'node:zlib';
-import { LinieError } from '@bendyline/linie';
+import { type GitBranch, LinieError } from '@bendyline/linie';
+import { readGitConfig, settingOf } from './config.ts';
+import { type GitLocation, locateGit, readText } from './locate.ts';
+import {
+  type CommitObject,
+  type GitChange,
+  type GitFile,
+  type GitRemote,
+  type GitSource,
+  UnsupportedRepositoryError,
+  isGitName,
+  parseCommit,
+} from './source.ts';
 
 /**
- * Reads git's own files. Linie never runs `git`: the settings of a repository
- * can make it start programs, and the repository may be hostile. For the same
- * reason everything here has a limit.
+ * Reads git's own files. Linie does not run `git` for this: the settings of a repository can
+ * make it start programs, and the repository may be hostile. For the same reason everything here
+ * has a limit.
  */
 
 const MAX_OBJECT_BYTES = 100_000_000;
 const MAX_DELTA_DEPTH = 200;
 const MAX_COMMITS = 200_000;
+const MAX_REFS = 20_000;
 const ID = /^[0-9a-f]{40}$/;
 
 type ObjectType = 'commit' | 'tree' | 'blob' | 'tag';
@@ -28,36 +41,50 @@ interface GitObject {
   type: ObjectType;
   data: Buffer;
 }
-export interface GitFile {
-  path: string;
-  id: string;
-  kind: 'file' | 'link' | 'submodule';
-}
+export type { GitFile } from './source.ts';
 
 const PACK_TYPES: Record<number, ObjectType> = { 1: 'commit', 2: 'tree', 3: 'blob', 4: 'tag' };
 const OFFSET_DELTA = 6;
 const REFERENCE_DELTA = 7;
 
-export class GitRepository {
+export class GitRepository implements GitSource {
+  readonly location: GitLocation;
+  readonly hash = 'sha1';
+  readonly readBy = 'linie';
   /** The folder with HEAD. */
   readonly #folder: string;
   /** The folder with objects and shared refs. Another one in a linked worktree. */
   readonly #common: string;
   #packs: Pack[] | null = null;
+  readonly #commits = new Map<string, CommitObject>();
 
   constructor(project: string) {
-    this.#folder = findGitFolder(project);
-    const common = readText(join(this.#folder, 'commondir'))?.trim();
-    this.#common = common ? resolve(this.#folder, common) : this.#folder;
-    const config = readText(join(this.#common, 'config')) ?? '';
-    if (/^\s*objectformat\s*=\s*sha256/im.test(config)) {
-      throw new LinieError('Linie cannot read git repositories that use SHA-256 yet');
+    const location = locateGit(project);
+    if (!location) throw new LinieError(`${project} is not in a git repository`);
+    this.location = location;
+    this.#folder = location.folder;
+    this.#common = location.common;
+    const config = readGitConfig(readText(join(this.#common, 'config')) ?? '');
+    if (settingOf(config, 'extensions', 'objectformat')?.toLowerCase() === 'sha256') {
+      throw new UnsupportedRepositoryError(
+        'Linie cannot read git repositories that use SHA-256 yet',
+      );
+    }
+    if (settingOf(config, 'extensions', 'refstorage')?.toLowerCase() === 'reftable') {
+      throw new UnsupportedRepositoryError(
+        'Linie cannot read git repositories that keep their branches in a reftable yet',
+      );
     }
   }
 
   close(): void {
     for (const pack of this.#packs ?? []) pack.close();
     this.#packs = null;
+  }
+
+  branch(): string | null {
+    const text = readText(join(this.#folder, 'HEAD'))?.trim() ?? '';
+    return /^ref: refs\/heads\/(\S+)$/.exec(text)?.[1] ?? null;
   }
 
   /** The commit a branch, tag or full commit id stands for. */
@@ -74,17 +101,155 @@ export class GitRepository {
     return commit;
   }
 
-  /** The newest commit that two branches share, where their work parted. */
+  tryResolve(name: string): string | null {
+    try {
+      return this.resolve(name);
+    } catch {
+      return null;
+    }
+  }
+
+  branches(limit: number): GitBranch[] {
+    const refs = new Map<string, string>();
+    for (const line of (readText(join(this.#common, 'packed-refs')) ?? '').split('\n')) {
+      const match = /^([0-9a-f]{40}) (refs\/(?:heads|remotes)\/\S+)$/.exec(line);
+      if (match) refs.set(match[2] as string, match[1] as string);
+      if (refs.size >= MAX_REFS) break;
+    }
+    for (const kind of ['heads', 'remotes']) {
+      for (const [name, text] of looseRefs(join(this.#common, 'refs', kind), `refs/${kind}/`)) {
+        if (ID.test(text)) refs.set(name, text);
+      }
+    }
+    const branches = [...refs]
+      .map(([ref, commit]) => ({
+        name: ref.replace(/^refs\/(?:heads|remotes)\//, ''),
+        remote: ref.startsWith('refs/remotes/'),
+        commit,
+      }))
+      .filter((branch) => !(branch.remote && branch.name.endsWith('/HEAD')));
+    branches.sort((a, b) => Number(a.remote) - Number(b.remote) || a.name.localeCompare(b.name));
+    return branches.slice(0, limit);
+  }
+
+  remotes(): GitRemote[] {
+    return readRemotes(readText(join(this.#common, 'config')) ?? '');
+  }
+
+  remoteHead(remote: string): string | null {
+    if (!isGitName(remote)) return null;
+    const text = readText(join(this.#common, 'refs', 'remotes', remote, 'HEAD'))?.trim() ?? '';
+    const name = /^ref: refs\/remotes\/(\S+)$/.exec(text)?.[1];
+    return name && isGitName(name) && this.tryResolve(name) ? name : null;
+  }
+
+  /**
+   * The newest commit that two branches share, where their work parted. Both histories are walked
+   * at once, newest first, so only the commits since then are read.
+   */
   mergeBase(a: string, b: string): string | null {
-    const seen = new Set<string>();
-    for (const id of this.#ancestors(a)) seen.add(id);
-    for (const id of this.#ancestors(b)) if (seen.has(id)) return id;
-    return null;
+    let found: string | null = null;
+    this.#paint(
+      [
+        [a, 1],
+        [b, 2],
+      ],
+      (commit, flag) => {
+        if (flag === 3) found = commit.id;
+        return found !== null;
+      },
+    );
+    return found;
+  }
+
+  commits(from: string | null, to: string, limit: number): CommitObject[] {
+    // 1: reached from `to`. 2: reached from `from`, so not wanted.
+    const found: CommitObject[] = [];
+    const flags = this.#paint(
+      from
+        ? [
+            [to, 1],
+            [from, 2],
+          ]
+        : [[to, 1]],
+      (commit, flag, rest) => {
+        if (flag === 1) found.push(commit);
+        return rest().every((item) => item & 2) || found.length > 4 * limit;
+      },
+    );
+    return found
+      .filter((commit) => flags.get(commit.id) === 1)
+      .slice(0, limit)
+      .reverse();
+  }
+
+  /**
+   * Walk history from some commits at once, newest first, passing each one's marks on to its
+   * parents. A commit that gains a mark after it was visited is visited again, so commits made in
+   * the same second come out right. `visit` returns true to stop.
+   */
+  #paint(
+    starts: readonly (readonly [string, number])[],
+    visit: (commit: CommitObject, flag: number, rest: () => number[]) => boolean,
+  ): Map<string, number> {
+    const flags = new Map<string, number>();
+    const queue: CommitObject[] = [];
+    const queued = new Set<string>();
+    const mark = (id: string, flag: number) => {
+      const known = flags.get(id);
+      if (known !== undefined && (known | flag) === known) return;
+      // A shallow clone ends somewhere.
+      if (known === undefined && !this.#has(id)) return;
+      flags.set(id, (known ?? 0) | flag);
+      if (!queued.has(id)) {
+        queued.add(id);
+        queue.push(this.commit(id));
+      }
+    };
+    for (const [id, flag] of starts) mark(id, flag);
+    const rest = () => queue.map((item) => flags.get(item.id) ?? 0);
+    for (let visited = 0; queue.length > 0 && visited < MAX_COMMITS; visited++) {
+      const next = takeNewest(queue);
+      queued.delete(next.id);
+      const flag = flags.get(next.id) ?? 0;
+      for (const parent of next.parents) mark(parent, flag);
+      if (visit(next, flag, rest)) break;
+    }
+    return flags;
+  }
+
+  commit(id: string): CommitObject {
+    const known = this.#commits.get(id);
+    if (known) return known;
+    const object = this.#read(id);
+    if (object.type !== 'commit') throw new LinieError(`Object ${id} is not a commit`);
+    const commit = parseCommit(id, object.data);
+    if (this.#commits.size < MAX_COMMITS) this.#commits.set(id, commit);
+    return commit;
   }
 
   /** Files that differ between two commits. Folders with the same id are not opened. */
-  *changes(from: string, to: string): Generator<{ path: string; from?: GitFile; to?: GitFile }> {
+  *changes(from: string, to: string): Generator<GitChange> {
     yield* this.#compare(this.#treeOf(from), this.#treeOf(to), '');
+  }
+
+  *files(commit: string): Generator<GitFile> {
+    yield* this.#walk(this.#treeOf(commit), '');
+  }
+
+  fileAt(commit: string, path: string): GitFile | null {
+    let tree = this.#treeOf(commit);
+    const names = path.split('/');
+    for (const [index, name] of names.entries()) {
+      const item = this.#readTree(tree).find((entry) => entry.name === name);
+      if (!item) return null;
+      if (index === names.length - 1) {
+        return item.kind === 'folder' ? null : { path, id: item.id, kind: item.kind };
+      }
+      if (item.kind !== 'folder') return null;
+      tree = item.id;
+    }
+    return null;
   }
 
   readFile(id: string): Buffer {
@@ -93,11 +258,15 @@ export class GitRepository {
     return object.data;
   }
 
-  *#compare(
-    from: string | null,
-    to: string | null,
-    parent: string,
-  ): Generator<{ path: string; from?: GitFile; to?: GitFile }> {
+  *#walk(tree: string, parent: string): Generator<GitFile> {
+    for (const item of this.#readTree(tree)) {
+      const path = parent + item.name;
+      if (item.kind === 'folder') yield* this.#walk(item.id, `${path}/`);
+      else yield { path, id: item.id, kind: item.kind };
+    }
+  }
+
+  *#compare(from: string | null, to: string | null, parent: string): Generator<GitChange> {
     if (from === to) return;
     const before = new Map(from ? this.#readTree(from).map((item) => [item.name, item]) : []);
     const after = to ? this.#readTree(to) : [];
@@ -124,9 +293,7 @@ export class GitRepository {
   }
 
   #treeOf(commit: string): string {
-    const tree = /^tree ([0-9a-f]{40})$/m.exec(this.#read(commit).data.toString('latin1'))?.[1];
-    if (!tree) throw new LinieError(`Commit ${commit} is damaged`);
-    return tree;
+    return this.commit(commit).tree;
   }
 
   #readTree(id: string): { name: string; id: string; kind: GitFile['kind'] | 'folder' }[] {
@@ -140,8 +307,13 @@ export class GitRepository {
         throw new LinieError(`Folder ${id} is damaged`);
       }
       const mode = data.toString('latin1', at, space);
+      const name = data.toString('utf8', space + 1, end);
+      // Git refuses such names too. One that leaves the folder must not reach the store.
+      if (name === '' || name === '.' || name === '..' || name.includes('/')) {
+        throw new LinieError(`Folder ${id} is damaged`);
+      }
       entries.push({
-        name: data.toString('utf8', space + 1, end),
+        name,
         id: data.toString('hex', end + 1, end + 21),
         kind:
           mode === '40000'
@@ -157,36 +329,8 @@ export class GitRepository {
     return entries;
   }
 
-  /** A commit and everything before it, newest first. */
-  *#ancestors(start: string): Generator<string> {
-    const read = (id: string) => {
-      const text = this.#read(id).data.toString('latin1');
-      const header = text.slice(0, text.indexOf('\n\n'));
-      return {
-        id,
-        time: Number(/^committer .* (\d+) [+-]\d{4}$/m.exec(header)?.[1] ?? 0),
-        parents: [...header.matchAll(/^parent ([0-9a-f]{40})$/gm)].map(
-          (match) => match[1] as string,
-        ),
-      };
-    };
-    const seen = new Set([start]);
-    const queue = [read(start)];
-    while (queue.length > 0 && seen.size < MAX_COMMITS) {
-      const next = queue.reduce((best, item) => (item.time > best.time ? item : best));
-      queue.splice(queue.indexOf(next), 1);
-      yield next.id;
-      for (const parent of next.parents) {
-        // A shallow clone ends somewhere.
-        if (seen.has(parent) || !this.#has(parent)) continue;
-        seen.add(parent);
-        queue.push(read(parent));
-      }
-    }
-  }
-
   #readRef(name: string, depth = 0): string | null {
-    if (depth > 5 || !/^[\w./@+-]{1,250}$/.test(name) || name.includes('..')) return null;
+    if (depth > 5 || !isGitName(name)) return null;
     const packed = readText(join(this.#common, 'packed-refs')) ?? '';
     for (const prefix of ['', 'refs/', 'refs/heads/', 'refs/tags/', 'refs/remotes/']) {
       const full = prefix + name;
@@ -254,6 +398,43 @@ export class GitRepository {
   }
 }
 
+/** The remotes that a settings file names, with their addresses. */
+export function readRemotes(config: string): GitRemote[] {
+  const remotes = new Map<string, string>();
+  for (const setting of readGitConfig(config)) {
+    if (setting.section === 'remote' && setting.key === 'url' && setting.value) {
+      if (!remotes.has(setting.subsection)) remotes.set(setting.subsection, setting.value);
+    }
+  }
+  return [...remotes].map(([name, url]) => ({ name, url }));
+}
+
+/** Loose refs under a folder, by their full name, with what each file says. */
+function* looseRefs(folder: string, prefix: string, depth = 0): Generator<[string, string]> {
+  if (depth > 10) return;
+  let names: string[] = [];
+  try {
+    names = readdirSync(folder).slice(0, MAX_REFS);
+  } catch {
+    return;
+  }
+  for (const name of names) {
+    const path = join(folder, name);
+    const isFolder = statSync(path, { throwIfNoEntry: false })?.isDirectory();
+    if (isFolder) yield* looseRefs(path, `${prefix}${name}/`, depth + 1);
+    else yield [`${prefix}${name}`, readText(path)?.trim() ?? ''];
+  }
+}
+
+/** The newest of the commits in a queue, taken out of it. */
+function takeNewest(queue: CommitObject[]): CommitObject {
+  let best = 0;
+  for (let index = 1; index < queue.length; index++) {
+    if ((queue[index] as CommitObject).time > (queue[best] as CommitObject).time) best = index;
+  }
+  return queue.splice(best, 1)[0] as CommitObject;
+}
+
 /** One pack file with its index (version 2, which git has written since 2008). */
 class Pack {
   readonly #index: Buffer;
@@ -264,7 +445,7 @@ class Pack {
   constructor(path: string) {
     this.#index = readFileSync(`${path}.idx`);
     if (this.#index.readUInt32BE(0) !== 0xff744f63 || this.#index.readUInt32BE(4) !== 2) {
-      throw new LinieError('The git repository has a pack that Linie cannot read');
+      throw new UnsupportedRepositoryError('The git repository has a pack that Linie cannot read');
     }
     this.#count = this.#index.readUInt32BE(8 + 255 * 4);
     this.#file = openSync(`${path}.pack`, 'r');
@@ -397,27 +578,10 @@ function inflate(data: Buffer, maxOutputLength: number): Buffer {
   }
 }
 
-function findGitFolder(project: string): string {
-  for (let folder = resolve(project); ; folder = dirname(folder)) {
-    const path = join(folder, '.git');
-    if (existsSync(path)) {
-      if (statSync(path).isDirectory()) return path;
-      // Linked worktrees and submodules have a file that points to the real folder.
-      const target = /^gitdir: (.+)$/m.exec(readText(path) ?? '')?.[1]?.trim();
-      if (target) return isAbsolute(target) ? target : resolve(folder, target);
-    }
-    if (dirname(folder) === folder) throw new LinieError(`${project} is not in a git repository`);
-  }
-}
-
 function readBytes(path: string): Buffer | null {
   try {
     return readFileSync(path);
   } catch {
     return null;
   }
-}
-
-function readText(path: string): string | null {
-  return readBytes(path)?.toString('utf8') ?? null;
 }

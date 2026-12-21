@@ -32,6 +32,10 @@ Each result is stored under four things:
 The same file in ten projects is analyzed once. Updating one rule set invalidates only that analyzer's results.
 An analysis of a whole project also records every result it read, and runs again only when one of them changes.
 
+The [wording check](scan-pipeline.md#wording) looks for the user's own name and for names they listed, so its results depend on
+those too. The settings in the key hold a hash of them, never the names. What the user said is OK is not a result. It is kept
+by text or word, for one corpus or for all, and stays when results are discarded.
+
 ## Scans
 
 There is no queue on disk. Every file without a usable result is work to do, so each scan works out its plan from the
@@ -47,6 +51,8 @@ one takes over.
 | --- | --- |
 | Watched folder | Hashes, paths and short evidence quotes. Content is read from the folder and checked against its hash. Keeping full content is a setting. |
 | Packages, archives, websites | Full content, compressed, in a database of its own (`contents.db`) |
+
+The text that Linie reads from a document is not kept, whatever the source. It is read again when it is needed.
 
 Downloaded content never exists as loose files. Antivirus software would remove hostile ones in the middle of a scan, and
 someone could run them by accident. Linie's own 593 packages take 570 MB, most of it programs that come prebuilt for every

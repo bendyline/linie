@@ -2,7 +2,7 @@
 id: built-in-checks
 title: What the built-in checks look for
 summary: The fixed checks that read every file, and what each of them finds.
-order: 29
+order: 30
 aliases: [rules, fixed checks, static analysis, analyzers, secrets, invisible characters, prompt injection, install script, workflow]
 ---
 
@@ -26,6 +26,14 @@ Each finding names its **Rule**. The first part of it says which check found it:
 
 Linie tells what kind a file is by its name and where it sits. Files that are not text are only recorded, and files over
 4 MB are too large to check. See [Files and the wall](files-and-the-wall.md).
+
+## Word, Excel and PowerPoint files
+
+Linie reads all the text in them, also hidden sheets, comments, notes and deleted text that is still in the file. The checks
+for every text file run on it. A finding names the place, such as "Slide 2", and the Files tab shows the text that Linie read.
+
+Linie does not read pictures or macros in a document. The Files tab lists them under "Not read". A document with a password, or
+one from before Office 2007, is only recorded.
 
 ## Hidden characters
 

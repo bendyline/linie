@@ -1,0 +1,6 @@
+{
+  "people": [
+    { "name": "Ada Lovelace", "born": "1815-12-10", "city": "London", "died": "cancer, aged 36" },
+    { "name": "Alan Turing", "born": "1912-06-23", "city": "London", "died": "1954" }
+  ]
+}

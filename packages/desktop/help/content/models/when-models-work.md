@@ -20,3 +20,4 @@ Linie has to be open for this. When it works by itself, it takes turns between p
 **AI** at the top of the window shows how much memory the models hold. Select it to see which models are in memory, how
 many questions each works on at once, and when an idle one leaves memory. It is there once you have
 [chosen a model](choose-a-model.md) that runs on this computer. For one that does not, the title bar says where your files go.
+A model that only [Gezel](connect-to-gezel.md) has works only while Gezel is open, also overnight.

@@ -47,12 +47,12 @@ describe('files', () => {
     write('app/src/minified.js', 'x');
     write('app/readme.md', '# App');
     await engine.scan('app');
-    const review = (path: string, value: object) => {
-      const subject = engine.file('app', path)?.hash ?? '';
+    const review = async (path: string, value: object) => {
+      const subject = (await engine.file('app', path))?.hash ?? '';
       const key = { subject, analyzer: 'ai-file-review', version: '1', settings: '' };
       engine.store.putResults([{ key, value }]);
     };
-    review('src/server.js', {
+    await review('src/server.js', {
       status: 'reviewed',
       model: 'test:model',
       purpose: 'Serves pages.',
@@ -60,9 +60,9 @@ describe('files', () => {
       findings: [],
       setAside: [],
     });
-    review('src/minified.js', { status: 'skipped', reason: 'It is too long' });
+    await review('src/minified.js', { status: 'skipped', reason: 'It is too long' });
     // Not a kind of file that a model reads, even if one did.
-    review('readme.md', { status: 'failed', reason: 'No answer' });
+    await review('readme.md', { status: 'failed', reason: 'No answer' });
     const reviews = Object.fromEntries(engine.files('app').map((file) => [file.path, file.review]));
     expect(reviews).toEqual({
       'logo.bin': null,
@@ -76,7 +76,7 @@ describe('files', () => {
 
   it('tells everything about one of them', async () => {
     await engine.scan('app');
-    expect(engine.file('app', 'src/server.js')).toMatchObject({
+    expect(await engine.file('app', 'src/server.js')).toMatchObject({
       status: 'analyzed',
       kind: 'javascript',
       place: 'source',
@@ -88,19 +88,22 @@ describe('files', () => {
       text: "const http = require('http');\neval(input);\n",
       textNote: null,
     });
-    expect(engine.file('app', 'logo.bin')).toMatchObject({ text: null, textNote: 'binary' });
+    expect(await engine.file('app', 'logo.bin')).toMatchObject({ text: null, textNote: 'binary' });
 
     write('app/src/server.js', 'eval(other);');
     write('app/new.js', '1');
     // Never shows content other than what was checked.
-    expect(engine.file('app', 'src/server.js')).toMatchObject({ text: null, textNote: 'changed' });
+    expect(await engine.file('app', 'src/server.js')).toMatchObject({
+      text: null,
+      textNote: 'changed',
+    });
     await engine.scan('app');
-    expect(engine.file('app', 'src/server.js')).toMatchObject({
+    expect(await engine.file('app', 'src/server.js')).toMatchObject({
       change: 'modified',
       text: 'eval(other);',
     });
-    expect(engine.file('app', 'new.js')?.change).toBe('added');
-    expect(engine.file('app', 'logo.bin')?.change).toBeNull();
+    expect((await engine.file('app', 'new.js'))?.change).toBe('added');
+    expect((await engine.file('app', 'logo.bin'))?.change).toBeNull();
   });
 
   it('includes what a model said, with the concerns that did not hold up', async () => {
@@ -123,10 +126,10 @@ describe('files', () => {
       findings: [],
       setAside: [{ finding, why: 'speculative' }],
     };
-    const subject = engine.file('app', 'src/server.js')?.hash ?? '';
+    const subject = (await engine.file('app', 'src/server.js'))?.hash ?? '';
     const key = { subject, analyzer: 'ai-file-review', version: '1', settings: '' };
     engine.store.putResults([{ key, value: review }]);
-    expect(engine.file('app', 'src/server.js')?.review).toEqual({
+    expect((await engine.file('app', 'src/server.js'))?.review).toEqual({
       status: 'reviewed',
       model: 'test:model',
       purpose: 'Serves pages.',
@@ -137,7 +140,7 @@ describe('files', () => {
 
   it('forgets what scans worked out, and keeps what people did', async () => {
     await engine.scan('app');
-    const hash = engine.file('app', 'src/server.js')?.hash ?? '';
+    const hash = (await engine.file('app', 'src/server.js'))?.hash ?? '';
     engine.store.putResults([
       {
         key: { subject: hash, analyzer: 'ai-file-review', version: '1', settings: '' },
@@ -191,7 +194,7 @@ describe('files', () => {
       'src/server.js/x',
       '',
     ]) {
-      expect(engine.file('app', path), path).toBeNull();
+      expect(await engine.file('app', path), path).toBeNull();
     }
   });
 
@@ -200,6 +203,6 @@ describe('files', () => {
     const corpus = engine.release(join(scratch, 'release.gz'), null);
     await engine.scan(corpus.id);
     const [file] = engine.files(corpus.id);
-    expect(engine.file(corpus.id, file?.path ?? '')?.text).toBe('eval(atob(x))');
+    expect((await engine.file(corpus.id, file?.path ?? ''))?.text).toBe('eval(atob(x))');
   });
 });

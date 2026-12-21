@@ -19,6 +19,8 @@ function reopen(version: number, before: string) {
   old.exec(`
     INSERT INTO corpora VALUES ('c', 'app', '{}', '{}', 1);
     ${before}
+    -- Made by later versions.
+    DROP TABLE wording_allowed;
     PRAGMA user_version = ${version};
   `);
   old.close();

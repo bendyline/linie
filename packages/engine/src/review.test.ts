@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { type ScanProgress, noStages, stageCounts } from '@bendyline/linie';
+import { DEFAULT_SETTINGS, type ScanProgress, noStages, stageCounts } from '@bendyline/linie';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { type AiPort, type AiRequest, StrategySchema } from './ai/index.ts';
 import { Engine, type EngineScanOptions } from './index.ts';
@@ -122,7 +122,7 @@ describe('a scan with a model', () => {
       if (text !== seen.at(-1)) seen.push(text);
     };
     await scan({ onProgress });
-    expect(seen.filter((text) => !text.startsWith('checking'))).toEqual([
+    expect(seen.filter((text) => !/^(checking|wording)/.test(text))).toEqual([
       'reading: ',
       // A model does not read the notes.
       'reviewing: 3 unread, 1 analyzed, 1 binary',
@@ -141,6 +141,7 @@ describe('a scan with a model', () => {
     expect(seen.slice(1)).toEqual([
       'checking: 1 reviewed, 1 unread, 1 analyzed, 1 pending, 1 binary',
       'checking: 1 reviewed, 2 unread, 1 analyzed, 1 binary',
+      'wording: 1 reviewed, 2 unread, 1 analyzed, 1 binary',
     ]);
     expect(stageCounts(engine.result('app'))).toMatchObject({
       reviewed: 1,
@@ -240,11 +241,11 @@ describe('a scan with a model', () => {
     write({ 'login.js': 'login()', 'b.js': 'b()' });
     ai.answer = (path) => (path === 'login.js' ? 'I cannot help with that' : null);
     engine.settings = {
+      ...DEFAULT_SETTINGS,
       model: MODEL.id,
       modelName: MODEL.name,
       reviewWhen: 'always',
       recheckDaily: false,
-      elsewhere: null,
     };
     await engine.scan('app');
     expect(engine.filesToReview('app')).toBe(2);

@@ -40,6 +40,7 @@ import { SourceText } from './analyzers/source-text.ts';
 import type { Oddity } from './archive/entry.ts';
 import { openArchive } from './archive/open-archive.ts';
 import { latestAssessment } from './assessment.ts';
+import type { Documents } from './documents.ts';
 import { INVESTIGATION, addInvestigationFindings } from './findings.ts';
 import { openResearch } from './research.ts';
 import { planReviews } from './review.ts';
@@ -329,6 +330,7 @@ export interface AskOptions {
   reference: Reference | null;
   /** The project's open findings now. */
   findings: () => readonly Finding[];
+  documents: Documents;
   signal?: AbortSignal | undefined;
   onEvent?: ((event: InvestigationEvent) => void) | undefined;
 }
@@ -390,6 +392,7 @@ export async function askInInvestigation(
     order: planReviews(store, corpus, snapshot, { model }).order,
     findings,
     reference,
+    documents: options.documents,
     everyFinding: true,
   });
   const happen = (event: InvestigationEvent) => {
@@ -400,6 +403,7 @@ export async function askInInvestigation(
   let done: ChatTurn | null = null;
   let transcript: TurnMessage[] = [];
   try {
+    if (investigation.about) await project.open?.([investigation.about.path]);
     done = await runChatTurn({
       ai,
       model,

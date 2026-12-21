@@ -5,14 +5,19 @@ import type { Reference } from './ai/reference.ts';
 import type { ResearchFile, ResearchProject } from './ai/research/project.ts';
 import type { KeptTurns } from './ai/research/turns.ts';
 import { type FileAnalysis, decode } from './analyzers/analyze-content.ts';
+import type { DocumentFacts } from './analyzers/document.ts';
 import { placeOf } from './analyzers/file-kind.ts';
 import { contentOf, contentRequest } from './content.ts';
+import type { Documents } from './documents.ts';
 import { ASSESSMENT, builtInKey, newestReview, placeIn } from './findings.ts';
+import { inLanes } from './net/downloader.ts';
 
 /** Where the turns of research for an assessment are kept. */
 export const TURN = 'ai-turn';
 /** Turns are found by what they asked, so this changes only if the way they are kept does. */
 const TURN_VERSION = '1';
+/** More than there are processes for them, so that none waits. */
+const DOCUMENTS_AT_ONCE = 4;
 
 /**
  * A snapshot as Linie's tools show it to a model. Everything comes from the
@@ -27,6 +32,7 @@ export function openResearch(
     order,
     findings,
     reference,
+    documents,
     everyFinding = false,
   }: {
     /** Paths in order of importance. Other files follow them. */
@@ -34,6 +40,7 @@ export function openResearch(
     /** Open findings of the snapshot. */
     findings: readonly Finding[];
     reference: Reference | null;
+    documents: Documents;
     /** Show an assessment's findings too, as a conversation does. */
     everyFinding?: boolean;
   },
@@ -46,6 +53,7 @@ export function openResearch(
       const analysis = store.getResult(builtInKey(file)) as FileAnalysis | undefined;
       const review = newestReview(store, file.hash);
       const known = review?.status === 'reviewed' ? review : null;
+      const document = analysis?.status === 'analyzed' ? analysis.document : undefined;
       return {
         path: file.path,
         hash: file.hash,
@@ -59,6 +67,7 @@ export function openResearch(
           assumes: known.assumes || null,
           passesOn: known.passesOn || null,
         },
+        document: document && describeDocument(document),
       };
     })
     .sort(
@@ -72,6 +81,7 @@ export function openResearch(
   const read = (path: string): string | null => {
     if (texts.has(path)) return texts.get(path) ?? null;
     const file = byPath.get(path);
+    if (file?.document) return null;
     let text: string | null = null;
     if (file && !file.unreadable) {
       try {
@@ -84,11 +94,23 @@ export function openResearch(
     texts.set(path, text);
     return text;
   };
+  const open = async (paths: readonly string[]): Promise<void> => {
+    const unopened = paths.flatMap((path) => {
+      const file = byPath.get(path);
+      return file?.document && !texts.has(path) ? [file] : [];
+    });
+    await inLanes(unopened, DOCUMENTS_AT_ONCE, async (file) => {
+      const document = await documents.read(contentRequest(store, corpus, file));
+      texts.set(file.path, document?.text ?? null);
+    });
+  };
 
   let links: Map<string, { imports: string[]; importedBy: string[] }> | null = null;
   const linksOf = () => {
     if (links) return links;
-    const code = files.filter((file) => file.place === 'source' && !file.unreadable);
+    const code = files.filter(
+      (file) => file.place === 'source' && !file.unreadable && !file.document,
+    );
     const paths = new Set(code.map((file) => file.path));
     links = new Map(code.map((file) => [file.path, { imports: [], importedBy: [] }]));
     for (const { path } of code) {
@@ -104,6 +126,7 @@ export function openResearch(
   return {
     files,
     read,
+    open,
     // An earlier assessment's own findings are what this one replaces. Shown
     // to the model, they would confirm themselves, and make every kept turn
     // that listed findings run again.
@@ -115,14 +138,20 @@ export function openResearch(
   };
 }
 
+function describeDocument({ unread }: DocumentFacts): string {
+  const missing = unread.reduce((sum, { count }) => sum + count, 0);
+  return `This is a document. Its lines are the text that Linie read from it, with a heading in brackets for each part.${missing > 0 ? ` Linie could not read ${missing} other parts of it, such as pictures.` : ''}`;
+}
+
 function unreadable(analysis: FileAnalysis | undefined): string | null {
   switch (analysis?.status) {
     case 'analyzed':
       return null;
     case 'binary':
-      return 'binary';
-    case 'too-large':
-      return 'too large';
+    case 'too-large': {
+      const what = analysis.status === 'binary' ? 'binary' : 'too large';
+      return analysis.reason ? `${what}: ${analysis.reason}` : what;
+    }
     case 'failed':
       return `could not be checked: ${analysis.reason}`;
     default:

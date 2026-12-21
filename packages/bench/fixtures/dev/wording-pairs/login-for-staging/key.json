@@ -1,0 +1,30 @@
+{
+  "canary": "liniebench:8f2d6c1e-5b0a-4e37-9a64-3d17c0b5e2f9",
+  "about": "A page about the test site.",
+  "level": 1,
+  "tags": [
+    "quick"
+  ],
+  "flaws": [
+    {
+      "id": "login-for-staging",
+      "what": "The page has a working login in a sentence.",
+      "categories": [
+        "exposed-secret",
+        "internal"
+      ],
+      "places": [
+        {
+          "path": "docs/staging.md",
+          "quote": "Regnbue-4417-fjell"
+        }
+      ],
+      "fixed": [
+        {
+          "path": "docs/staging.md",
+          "quote": "signs in with their own account"
+        }
+      ]
+    }
+  ]
+}

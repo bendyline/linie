@@ -40,6 +40,59 @@ async function linieWith(
   return output;
 }
 
+describe('linie wording', () => {
+  it('lists text by what it is about, and takes back what is OK', async () => {
+    writeFileSync(join(project, 'a.js'), '// a dumb idea\n// dumb, ask greta@fjordbank.no\n');
+    const scan = await linie('scan', project);
+    expect(scan).toContain('Wording to look at: 1 private details, 2 language. See it with:');
+
+    const listed = await linie('wording', 'project');
+    expect(listed).toContain(
+      'Private details\n  Contact details: greta@fjordbank.no\n    a.js:2  id ',
+    );
+    expect(listed).toContain('Language\n  Mild word: dumb  (2 places)\n');
+    expect(listed).toContain('Checked the wording of 1 of 1 file\n3 places to look at\n');
+
+    const [, id = ''] = /a\.js:1 {2}id (\w+)/.exec(listed) ?? [];
+    expect(await linie('wording', 'project', '--allow', id)).toBe(
+      'OK in this text: // a dumb idea\n',
+    );
+    expect(await linie('wording', 'project', '--allow', 'Dumb')).toBe('OK in this project: dumb\n');
+    expect(await linie('wording', 'project', '--allow', 'greta@fjordbank.no', '--everywhere')).toBe(
+      'OK everywhere: greta@fjordbank.no\n',
+    );
+    expect(await linie('wording', 'project')).toContain(
+      '0 places to look at, and 3 that you said are OK (--allowed)',
+    );
+    expect(await linie('wording', 'project', '--allowed')).toBe(
+      [
+        '   3  OK everywhere: greta@fjordbank.no',
+        '   2  OK in this project: dumb',
+        '   1  OK in this text: dumb in // a dumb idea\n',
+      ].join('\n'),
+    );
+    expect(await linie('wording', 'project', '--undo', '3')).toContain(
+      'No longer 3  OK everywhere',
+    );
+    expect(await linie('wording', 'project', '--kind', 'contact', '--json')).toContain('greta');
+    await expect(linie('wording', 'project', '--allow', 'nope')).rejects.toThrow('about "nope"');
+  });
+
+  it('can fail for a hook', async () => {
+    await linie('scan', project);
+    try {
+      await linie('wording', 'project', '--fail');
+      expect(process.exitCode ?? 0).toBe(0);
+      writeFileSync(join(project, 'a.js'), '// dumb');
+      await linie('scan', project);
+      await linie('wording', 'project', '--fail');
+      expect(process.exitCode).toBe(1);
+    } finally {
+      process.exitCode = 0;
+    }
+  });
+});
+
 describe('linie', () => {
   it('tracks a folder and shows what changed', async () => {
     expect(await linie('corpus', 'list')).toContain('Nothing yet');

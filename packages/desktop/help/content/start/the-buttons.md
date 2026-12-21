@@ -15,10 +15,10 @@ The button does what you chose last for this project. Use the arrow next to it t
 
 | Choice | The model reads |
 | --- | --- |
+| Checks only | Nothing. This takes seconds to minutes, and works without a model. |
 | Core | The 40 most important files, for a first impression |
 | Project | Every file in which code can do harm. A large project can take hours. |
 | Full | The project, and then every npm package it depends on. That can take days. |
-| Checks only | Nothing. This takes seconds to minutes, and works without a model. |
 
 - You can stop at any time, and it continues where it was. What a model read for one choice counts for the others.
 - **Full** is there when the project depends on packages. **Checks only** includes them once you had Linie check the

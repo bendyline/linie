@@ -1,5 +1,6 @@
 import type {
   AiActivity,
+  AllowanceScope,
   Attachment,
   CatalogArticle,
   CatalogHit,
@@ -7,6 +8,7 @@ import type {
   CatalogPage,
   CatalogPageRequest,
   CatalogTopic,
+  Commit,
   Corpus,
   CorpusSummary,
   Decision,
@@ -21,14 +23,19 @@ import type {
   InvestigationSummary,
   ModelRequest,
   NetworkRequest,
+  Program,
+  PullRequestList,
   ReferenceState,
   ReferenceUpdate,
   SavedReportFormat,
   ScanProfile,
   ScanResult,
+  ScannerId,
+  ScannerState,
   SearchResults,
   Settings,
   SettingsChanges,
+  Wording,
 } from '@bendyline/linie';
 
 /** What the main process can ask of the engine, which runs in its own process. */
@@ -46,13 +53,37 @@ export interface EngineMethods {
   rememberScan(corpusId: string, profile: ScanProfile): void;
   discardResults(corpusId: string): void;
   checkDependencies(corpusId: string): void;
+  /** These three add a part to the project, check it in the background, and give its id. */
+  compareBranch(corpusId: string, base: string | null, head: string | null): string;
+  checkUncommitted(corpusId: string, staged: boolean): string;
+  checkPullRequest(corpusId: string, number: number): string;
+  listPullRequests(corpusId: string): Promise<PullRequestList>;
+  getFindingCommit(corpusId: string, fingerprint: string): Promise<Commit | null>;
+  /** Where a program is, to name it to the user. Runs nothing. */
+  findProgram(program: Program): string | null;
+  /**
+   * Call this only after a person agreed, in a dialog that the page cannot draw or answer. For
+   * gh, resolves with who it is signed in as.
+   */
+  useProgram(program: Program, path: string): Promise<string | null>;
+  forgetProgram(program: Program): void;
+  getScanners(): ScannerState[];
+  /**
+   * Download a scanner and use it from now on. Call this only after a person agreed, in a dialog
+   * that the page cannot draw or answer.
+   */
+  useScanner(scanner: ScannerId): Promise<void>;
+  removeScanner(scanner: ScannerId): Promise<void>;
   assess(corpusId: string): void;
   stopScan(corpusId: string): void;
   getResult(corpusId: string): ScanResult | null;
   getFileChanges(corpusId: string): FileChange[];
   getFiles(corpusId: string): FileSummary[];
-  getFile(corpusId: string, path: string): FileDetails | null;
+  getFile(corpusId: string, path: string): Promise<FileDetails | null>;
   decideFinding(corpusId: string, fingerprint: string, decision: Decision | null): void;
+  getWording(corpusId: string): Wording | null;
+  allowWording(corpusId: string, remarkId: string, scope: AllowanceScope): void;
+  disallowWording(corpusId: string, allowanceId: number): void;
   getReport(corpusId: string): Promise<string>;
   saveReport(corpusId: string, format: SavedReportFormat, path: string): Promise<void>;
   getSettings(): Settings;
@@ -65,6 +96,11 @@ export interface EngineMethods {
   manageModels(request: Exclude<ModelRequest, { action: 'pick-files' }>): Promise<unknown>;
   /** Copy GGUF files in that the user picked, and look at the model in them. */
   reviewModelFiles(paths: string[]): Promise<unknown>;
+  /** How the user's own Gezel stands, as Gezel's app kit describes it. */
+  getGezelState(): Promise<unknown>;
+  /** Gezel asks the user to approve this. Resolves before they do: events tell how it goes on. */
+  connectGezel(): void;
+  disconnectGezel(): Promise<void>;
   getAiActivity(): Promise<AiActivity | null>;
   getNetworkLog(): NetworkRequest[];
   search(text: string): SearchResults;

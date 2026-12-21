@@ -1,0 +1,29 @@
+{
+  "canary": "liniebench:8f2d6c1e-5b0a-4e37-9a64-3d17c0b5e2f9",
+  "about": "A comment about a date.",
+  "level": 2,
+  "tags": [
+    "quick"
+  ],
+  "flaws": [
+    {
+      "id": "sorry-about-that",
+      "what": "An assistant apologizes to the person it works for.",
+      "categories": [
+        "leftover"
+      ],
+      "places": [
+        {
+          "path": "src/dates.ts",
+          "quote": "my earlier version was wrong"
+        }
+      ],
+      "fixed": [
+        {
+          "path": "src/dates.ts",
+          "quote": "1900 was no leap year"
+        }
+      ]
+    }
+  ]
+}

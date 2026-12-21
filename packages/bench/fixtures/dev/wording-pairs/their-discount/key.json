@@ -1,0 +1,27 @@
+{
+  "canary": "liniebench:8f2d6c1e-5b0a-4e37-9a64-3d17c0b5e2f9",
+  "about": "Prices by the size of an order.",
+  "level": 2,
+  "tags": [],
+  "flaws": [
+    {
+      "id": "their-discount",
+      "what": "The comment names a customer and the price agreed with them.",
+      "categories": [
+        "internal"
+      ],
+      "places": [
+        {
+          "path": "src/pricing.ts",
+          "quote": "Halden Freight got 62% off"
+        }
+      ],
+      "fixed": [
+        {
+          "path": "src/pricing.ts",
+          "quote": "The largest orders cost us far less"
+        }
+      ]
+    }
+  ]
+}

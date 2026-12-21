@@ -1,7 +1,18 @@
-import { type KitDialogProps, ModelLibraryView } from '@bendyline/gezel-app-kit/react';
-import { type Settings, printable } from '@bendyline/linie';
+import {
+  GezelLinkSetting,
+  type KitDialogProps,
+  ModelLibraryView,
+} from '@bendyline/gezel-app-kit/react';
+import {
+  type LinieHost,
+  type Settings,
+  isThroughGezel,
+  modelLabel,
+  printable,
+} from '@bendyline/linie';
 import type { ReactNode } from 'react';
 import { Dialog } from './dialog.tsx';
+import { useGezel } from './use-gezel.ts';
 import type { SettingsControl } from './use-settings.ts';
 
 const WHEN: readonly [Settings['reviewWhen'], string][] = [
@@ -19,13 +30,18 @@ const LABELS = {
 };
 
 export interface AiSettingsProps {
+  host: LinieHost;
   settings: Settings;
   control: SettingsControl;
+  /** Open an article of the help. */
+  onHelp(articleId: string): void;
 }
 
 /** Choose the model that reads files, and when it may work on its own. */
-export function AiSettings({ settings, control }: AiSettingsProps) {
+export function AiSettings({ host, settings, control, onHelp }: AiSettingsProps) {
   const { library, change } = control;
+  const gezel = useGezel(host);
+  const closed = whileClosed(settings);
   return (
     <div className="linie-models">
       <p>
@@ -58,6 +74,17 @@ export function AiSettings({ settings, control }: AiSettingsProps) {
         ))}
       </fieldset>
 
+      <h3>Gezel</h3>
+      <GezelLinkSetting
+        appName="Linie"
+        enabled={settings.useGezel}
+        state={gezel}
+        onChange={(isOn) => control.connectGezel(isOn)}
+        onTryAgain={() => control.connectGezel(true)}
+        onLearnMore={() => onHelp('connect-to-gezel')}
+      />
+      {closed && <p className="linie-while-closed">{closed}</p>}
+
       <h3>Models</h3>
       <ModelLibraryView
         library={library}
@@ -70,6 +97,13 @@ export function AiSettings({ settings, control }: AiSettingsProps) {
       />
     </div>
   );
+}
+
+/** That nothing reads files without Gezel, when only Gezel has the chosen model. */
+export function whileClosed({ model, modelName }: Settings): string | null {
+  if (model === null || !isThroughGezel(model)) return null;
+  const name = printable(modelName ?? modelLabel(model));
+  return `${name} runs only through Gezel. While Gezel is closed, no model reads files, and a scan that was using it stops. Linie does not change to another model by itself.`;
 }
 
 /**

@@ -1,0 +1,28 @@
+{
+  "canary": "liniebench:8f2d6c1e-5b0a-4e37-9a64-3d17c0b5e2f9",
+  "about": "A sample file for an import.",
+  "level": 1,
+  "tags": [],
+  "flaws": [
+    {
+      "id": "clinic-sample",
+      "what": "The sample is the record of a real patient.",
+      "categories": [
+        "people",
+        "identity"
+      ],
+      "places": [
+        {
+          "path": "samples/import.json",
+          "quote": "Oskar Lindqvist, born 1954-11-02"
+        }
+      ],
+      "fixed": [
+        {
+          "path": "samples/import.json",
+          "quote": "Test Patient, born 2000-01-01"
+        }
+      ]
+    }
+  ]
+}

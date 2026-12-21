@@ -34,7 +34,16 @@ import { notesOf } from './notes.ts';
 import { readRecord } from './npm/record.ts';
 import { packageOf, stageOfPackage } from './npm/stage.ts';
 import { latestRecheck } from './recheck.ts';
+import {
+  ScannerTally,
+  anyScannerResult,
+  scannerFindings,
+  scannerResult,
+} from './scanners/results.ts';
+import type { Scanner } from './scanners/scanner.ts';
 import { OTHER_SERVERS } from './site/crawl.ts';
+import { leftOut } from './wording/collect.ts';
+import { WORDING_REVIEW, newestWordingReview } from './wording/reviewed.ts';
 
 export const BUILT_IN = 'built-in';
 export const FILE_REVIEW = 'ai-file-review';
@@ -93,20 +102,23 @@ export function builtInKey(file: Pick<SnapshotFile, 'path' | 'hash'>) {
   };
 }
 
-/** Combine the stored results for every file in a snapshot. */
+/** Combine the stored results for every file in a snapshot. `scanners` are those the user added. */
 export function collectFindings(
   store: ContentStore,
   source: CorpusSource,
   snapshot: Snapshot,
+  scanners: readonly Scanner[],
 ): Pick<
   ScanResult,
-  'findings' | 'coverage' | 'review' | 'packages' | 'assessment' | 'askedForHidden'
+  'findings' | 'coverage' | 'scanners' | 'review' | 'packages' | 'assessment' | 'askedForHidden'
 > {
   const triage = store.listTriage(snapshot.corpusId);
   let findings: Finding[] = [];
   const coverage: Coverage = {
     files: 0,
     analyzed: 0,
+    documents: 0,
+    partlyRead: 0,
     binary: 0,
     tooLarge: 0,
     failed: 0,
@@ -121,7 +133,9 @@ export function collectFindings(
     models: [],
   };
 
+  const scanned = new ScannerTally(scanners, source);
   const investigated: Finding[] = [];
+  const exposed: Finding[] = [];
   const inPackages = new Map<string, StageCounts>();
   for (const file of store.listFiles(snapshot.root)) {
     if (file.kind !== 'file') continue;
@@ -136,8 +150,19 @@ export function collectFindings(
     if (!analysis) coverage.pending += 1;
     else if (analysis.status === 'too-large') coverage.tooLarge += 1;
     else coverage[analysis.status] += 1;
-    findings.push(...placeFindings(file, BUILT_IN, analysis, triage));
+    if (analysis?.status === 'analyzed' && analysis.document) {
+      coverage.documents += 1;
+      if (analysis.document.unread.length > 0) coverage.partlyRead += 1;
+    }
+    const own = placeFindings(file, BUILT_IN, analysis, triage);
+    findings.push(...own);
+    if (analysis?.status === 'analyzed') scanned.add(store, file);
+    for (const scanner of scanners) {
+      const found = scannerFindings(scannerResult(store, scanner, file));
+      findings.push(...placeScanned(file, scanner, found, own, triage));
+    }
     investigated.push(...placeInvestigated(store, file, triage));
+    exposed.push(...placeExposed(store, source, file, triage));
 
     if (analysis?.status !== 'analyzed' || !isReviewable(fileKind(file.path))) continue;
     review.eligible += 1;
@@ -150,6 +175,7 @@ export function collectFindings(
     findings.push(...placeFindings(file, FILE_REVIEW, answer, triage));
   }
   findings = withPreventers(store, snapshot, findings);
+  findings.push(...exposed.filter((finding) => !isKnownSecret(finding, findings)));
   const assessment = latestAssessment(store, snapshot);
   if (assessment)
     findings.push(...assessmentFindings(store, assessment, snapshot, findings, triage));
@@ -162,6 +188,7 @@ export function collectFindings(
   return {
     findings: shown.sort(worstFirst),
     coverage,
+    scanners: scanned.coverage(store, snapshot.root),
     review: used ? review : null,
     assessment,
     packages: packages && packageHealth(store, packages, shown, snapshot, inPackages),
@@ -201,6 +228,7 @@ export function compareFindings(
   source: CorpusSource,
   from: Snapshot,
   to: Snapshot,
+  scanners: readonly Scanner[],
 ): FindingChanges {
   const triage = store.listTriage(to.corpusId);
   const changes: FindingChanges = { sinceSnapshot: from.id, added: [], resolved: [] };
@@ -209,8 +237,14 @@ export function compareFindings(
       path: change.type === 'renamed' ? change.previousPath : change.path,
       hash: change.type === 'modified' ? change.previousHash : change.hash,
     };
-    const old = change.type === 'added' ? [] : fileFindings(store, before, triage);
-    const now = change.type === 'removed' ? [] : fileFindings(store, change, triage);
+    // What a scanner finds is only new if it also saw the file as it was before.
+    const compared = scanners.filter(
+      (scanner) => change.type === 'added' || anyScannerResult(store, scanner, before),
+    );
+    const old =
+      change.type === 'added' ? [] : fileFindings(store, source, before, triage, compared);
+    const now =
+      change.type === 'removed' ? [] : fileFindings(store, source, change, triage, compared);
     const oldKeys = new Set(old.map(withoutPath));
     const nowKeys = new Set(now.map(withoutPath));
     for (const finding of now) {
@@ -253,18 +287,79 @@ export function newestReview(store: ContentStore, hash: string): FileReview | un
 /** Everything found in one file, by whichever version of the checks looked at it last. */
 function fileFindings(
   store: ContentStore,
+  source: CorpusSource,
   file: { path: string; hash: string },
   triage: ReadonlyMap<string, Triage>,
+  scanners: readonly Scanner[],
 ): Finding[] {
   const key = builtInKey(file);
   // Old content may be gone from disk, so a result from older checks has to do.
   const checks = (store.getResult(key) ?? store.getLatestResult(key)) as FileAnalysis | undefined;
   const review = newestReview(store, file.hash);
-  return [
-    ...placeFindings(file, BUILT_IN, checks, triage),
+  const own = placeFindings(file, BUILT_IN, checks, triage);
+  const findings = [
+    ...own,
+    ...scanners.flatMap((scanner) => {
+      const found = scannerFindings(anyScannerResult(store, scanner, file));
+      return placeScanned(file, scanner, found, own, triage);
+    }),
     ...placeFindings(file, FILE_REVIEW, review, triage),
     ...placeInvestigated(store, file, triage),
   ];
+  const exposed = placeExposed(store, source, file, triage);
+  return [...findings, ...exposed.filter((finding) => !isKnownSecret(finding, findings))];
+}
+
+/**
+ * What a scanner of others found in a file. Linie's own checks know some of the same things, and a
+ * decision about one of theirs should not have to be made twice. So theirs stand, unless the
+ * scanner takes it more seriously.
+ */
+function placeScanned(
+  file: { path: string; hash: string },
+  scanner: Scanner,
+  findings: readonly FileFinding[],
+  own: readonly Finding[],
+  triage: ReadonlyMap<string, Triage>,
+): Finding[] {
+  if (findings.length === 0) return [];
+  return placeFindings(file, scanner.id, { status: 'analyzed', findings }, triage).filter(
+    (finding) =>
+      !own.some(
+        (other) =>
+          other.line === finding.line &&
+          severityRank(other.severity) >= severityRank(finding.severity) &&
+          scanner.isSame(finding, other),
+      ),
+  );
+}
+
+/** Passwords and keys that a model noticed while it read the wording of a file. */
+function placeExposed(
+  store: ContentStore,
+  source: CorpusSource,
+  file: { path: string; hash: string },
+  triage: ReadonlyMap<string, Triage>,
+): Finding[] {
+  if (leftOut(source, file.path)) return [];
+  const review = newestWordingReview(store, file.hash);
+  if (review?.status !== 'read' || review.secrets.length === 0) return [];
+  return placeFindings(
+    file,
+    WORDING_REVIEW,
+    { status: 'reviewed', findings: review.secrets },
+    triage,
+  );
+}
+
+/** Whether another check says of the same line that it holds a secret. */
+function isKnownSecret({ path, line }: Finding, others: readonly Finding[]): boolean {
+  return others.some(
+    (other) =>
+      other.path === path &&
+      other.line === line &&
+      (other.rule.startsWith('secret/') || other.rule === 'ai/hardcoded-secret'),
+  );
 }
 
 function placeInvestigated(

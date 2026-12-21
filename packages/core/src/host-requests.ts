@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { CatalogIdSchema, CatalogPageRequestSchema } from './catalog.ts';
+import { PROGRAMS } from './git.ts';
 import type { HostMethod } from './host.ts';
 import {
   INVESTIGATION_LIMITS,
@@ -9,11 +10,14 @@ import {
 } from './investigation.ts';
 import { ModelRequestSchema } from './model-request.ts';
 import { ScanProfileSchema } from './scan.ts';
+import { ScannerIdSchema } from './scanner.ts';
 import { SettingsChangesSchema } from './settings.ts';
+import { AllowanceScopeSchema } from './wording.ts';
 
 const CorpusId = z.string().min(1).max(64);
 const InvestigationId = InvestigationIdSchema;
 const AttachmentId = z.string().min(1).max(64);
+const GitName = z.string().min(1).max(250);
 
 /**
  * The exact arguments each call accepts. The app checks every call against
@@ -32,12 +36,26 @@ export const HOST_REQUESTS = {
   rememberScan: z.tuple([CorpusId, ScanProfileSchema]),
   discardResults: z.tuple([CorpusId]),
   checkDependencies: z.tuple([CorpusId]),
+  compareBranch: z.tuple([CorpusId, GitName.nullable(), GitName.nullable()]),
+  checkUncommitted: z.tuple([CorpusId, z.boolean()]),
+  listPullRequests: z.tuple([CorpusId]),
+  checkPullRequest: z.tuple([CorpusId, z.number().int().min(1).max(100_000_000)]),
+  getFindingCommit: z.tuple([CorpusId, z.string().min(1).max(64)]),
+  connectGitHub: z.tuple([]),
+  allowGit: z.tuple([]),
+  forgetProgram: z.tuple([z.enum(PROGRAMS)]),
+  getScanners: z.tuple([]),
+  addScanner: z.tuple([ScannerIdSchema]),
+  removeScanner: z.tuple([ScannerIdSchema]),
   assess: z.tuple([CorpusId]),
   stopScan: z.tuple([CorpusId]),
   getResult: z.tuple([CorpusId]),
   getFileChanges: z.tuple([CorpusId]),
   getFiles: z.tuple([CorpusId]),
   getFile: z.tuple([CorpusId, z.string().min(1).max(8192)]),
+  getWording: z.tuple([CorpusId]),
+  allowWording: z.tuple([CorpusId, z.string().min(1).max(64), AllowanceScopeSchema]),
+  disallowWording: z.tuple([CorpusId, z.number().int().min(1)]),
   decideFinding: z.tuple([
     CorpusId,
     z.string().min(1).max(64),
@@ -53,6 +71,9 @@ export const HOST_REQUESTS = {
   getSettings: z.tuple([]),
   changeSettings: z.tuple([SettingsChangesSchema]),
   manageModels: z.tuple([ModelRequestSchema]),
+  getGezelState: z.tuple([]),
+  connectGezel: z.tuple([]),
+  disconnectGezel: z.tuple([]),
   getAiActivity: z.tuple([]),
   getNetworkLog: z.tuple([]),
   search: z.tuple([z.string().min(1).max(200)]),

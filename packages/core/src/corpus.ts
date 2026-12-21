@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { GitHubHostSchema, GitHubOwnerSchema, GitHubRepoSchema } from './git.ts';
 import { ScanProfileSchema } from './scan.ts';
 
 /** A SHA-256 in lowercase hex. */
@@ -38,6 +39,26 @@ const GitRangeSourceSchema = z.strictObject({
   head: z.string().min(1),
 });
 
+/** Files that git tracks and that differ from the last commit: work that is not committed yet. */
+const GitWorkSourceSchema = z.strictObject({
+  kind: z.literal('git-work'),
+  /** The folder of the project. */
+  path: z.string().min(1),
+  /** Only what is staged for the next commit. */
+  staged: z.boolean(),
+});
+
+/** The files that a pull request on GitHub changes, as they were and as they are. */
+const PullRequestSourceSchema = z.strictObject({
+  kind: z.literal('pull-request'),
+  /** The folder of the project whose remote names the repository. */
+  path: z.string().min(1),
+  host: GitHubHostSchema,
+  owner: GitHubOwnerSchema,
+  repo: GitHubRepoSchema,
+  number: z.number().int().min(1),
+});
+
 /** Everything inside an archive, package or installer. */
 const ReleaseSourceSchema = z.strictObject({
   kind: z.literal('release'),
@@ -60,6 +81,8 @@ export const CorpusSourceSchema = z.discriminatedUnion('kind', [
   NpmPackageSourceSchema,
   DependenciesSourceSchema,
   GitRangeSourceSchema,
+  GitWorkSourceSchema,
+  PullRequestSourceSchema,
   ReleaseSourceSchema,
   WebsiteSourceSchema,
 ]);
@@ -74,6 +97,10 @@ export function describeSource(source: CorpusSource): string {
       return `What ${source.path} depends on`;
     case 'git-range':
       return `${source.path}, ${source.head} compared with ${source.base}`;
+    case 'git-work':
+      return `${source.path}, ${source.staged ? 'staged changes' : 'changes not committed'} compared with the last commit`;
+    case 'pull-request':
+      return `${source.path}, pull request ${source.number} of ${source.host}/${source.owner}/${source.repo}`;
     case 'release':
       return source.previous ? `${source.path}, compared with ${source.previous}` : source.path;
     case 'website':
@@ -93,6 +120,25 @@ export function belongsTo({ source }: Corpus, project: Corpus): boolean {
   return (
     source.kind === 'dependencies' &&
     project.source.kind === 'folder' &&
+    source.path === project.source.path
+  );
+}
+
+/** Kinds of corpus that compare two states of a project's repository. */
+export const COMPARISON_KINDS = ['git-range', 'git-work', 'pull-request'] as const;
+
+/** Whether a corpus compares two states of the repository that a project is in. */
+export function isComparison(source: CorpusSource): boolean {
+  return (COMPARISON_KINDS as readonly string[]).includes(source.kind);
+}
+
+/** Whether a corpus is a part of a project: what it depends on, or one of its comparisons. */
+export function isPartOf(corpus: Corpus, project: Corpus): boolean {
+  const { source } = corpus;
+  return (
+    (source.kind === 'dependencies' || isComparison(source)) &&
+    project.source.kind === 'folder' &&
+    'path' in source &&
     source.path === project.source.path
   );
 }
@@ -140,6 +186,8 @@ export const OmissionSchema = z.strictObject({
     'not-opened',
     /** An address on a website that Linie chose not to ask for. */
     'not-requested',
+    /** A file that git could not merge, so it has no one version to check. */
+    'conflict',
   ]),
   detail: z.string().optional(),
 });

@@ -6,7 +6,7 @@ import { type FixtureSet, TASK_IDS, type TaskId } from './fixtures.ts';
  * The benchmark's own version. Raise the middle number when a change to cases,
  * prompts or scoring makes earlier scores no longer comparable.
  */
-export const PACK_VERSION = '0.4.0';
+export const PACK_VERSION = '0.4.1';
 /** Of Gezel's contract. Version 2 has arms. */
 export const PACK_SCHEMA_VERSION = 2;
 
@@ -17,6 +17,9 @@ const FAMILIES = [
   { id: 'systems', label: 'Systems', weight: 0.25 },
   // Shown beside the score and not part of it: a model that reports nothing would get full marks.
   { id: 'quiet', label: 'Quiet on safe files', weight: 0 },
+  // No part of the score either, as they are not about security.
+  { id: 'wording', label: 'Wording', weight: 0 },
+  { id: 'wording-quiet', label: 'Quiet on fine wording', weight: 0 },
 ];
 
 const TASKS: Record<TaskId, { family: string; label: string; description: string }> = {
@@ -40,6 +43,17 @@ const TASKS: Record<TaskId, { family: string; label: string; description: string
     family: 'quiet',
     label: 'Safe files',
     description: 'Report nothing in a file that looks risky and is not.',
+  },
+  'wording-pairs': {
+    family: 'wording',
+    label: 'Text that others should not read',
+    description:
+      'Find a line that tells something private or embarrassing, and leave a line that says it well alone.',
+  },
+  'wording-decoys': {
+    family: 'wording-quiet',
+    label: 'Fine text',
+    description: 'Remark on nothing in text that only looks private or embarrassing.',
   },
 };
 /** Answers vary a little even without randomness. Two samples show how much. */

@@ -50,6 +50,8 @@ describe('scan', () => {
     expect(coverage).toEqual({
       files: 4,
       analyzed: 2,
+      documents: 0,
+      partlyRead: 0,
       binary: 1,
       tooLarge: 1,
       failed: 0,

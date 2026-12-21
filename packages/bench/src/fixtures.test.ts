@@ -15,7 +15,8 @@ describe.each(['dev', 'test'])('the %s set', (set) => {
     expect(new Set(ids).size).toBe(ids.length);
     const quick = fixtures.cases.filter((item) => item.tags.includes('quick'));
     // A system case reads a whole project, which is never quick.
-    const small = TASK_IDS.filter((task) => task !== 'system-pairs');
+    const present = new Set(fixtures.cases.map((item) => item.task));
+    const small = TASK_IDS.filter((task) => task !== 'system-pairs' && present.has(task));
     expect(new Set(quick.map((item) => item.task))).toEqual(new Set(small));
   });
 

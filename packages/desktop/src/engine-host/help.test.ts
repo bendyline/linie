@@ -87,7 +87,7 @@ describe('a catalog', () => {
     const { documents, offset, total } = catalog.page({ around: 'stored', limit: 4 });
     expect(documents.map(({ id }) => id)).toContain('stored');
     expect(offset).toBeGreaterThan(0);
-    expect(total).toBe(19);
+    expect(total).toBe(23);
   });
 
   it('finds an article by its name, its other names and its text', () => {

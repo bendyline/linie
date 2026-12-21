@@ -1,10 +1,13 @@
 import { existsSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
-import type { AiCommandLine, AiResult } from '@bendyline/gezel-app-kit';
+import type { AiCommandLine, AiGezelLinkState, AiResult } from '@bendyline/gezel-app-kit';
 import type { HostModelLibrary } from '@bendyline/gezel-app-kit/host';
 import {
   type AiModel,
+  type Allowance,
+  type AllowanceScope,
   type Assessment,
+  type Commit,
   type Corpus,
   type CorpusSource,
   type CorpusSummary,
@@ -17,6 +20,7 @@ import {
   type FileStage,
   type FileSummary,
   type Finding,
+  type GitHubRepository,
   INVESTIGATION_LIMITS,
   type Investigation,
   type InvestigationAbout,
@@ -26,19 +30,29 @@ import {
   type InvestigationTrace,
   type InvestigationTurn,
   LinieError,
+  type Program,
+  type PullRequestList,
   type Scan,
   type ScanProfile,
   type ScanResult,
+  type ScannerId,
+  type ScannerState,
   type SearchResults,
   type Settings,
   SettingsSchema,
   type Severity,
   type Snapshot,
   type Triage,
+  type Wording,
   belongsTo,
   changeSettings,
+  compareRemarks,
   describeSource,
+  isComparison,
+  isPartOf,
+  isThroughGezel,
   noStages,
+  withoutGezel,
 } from '@bendyline/linie';
 import {
   ContentStore,
@@ -54,9 +68,11 @@ import type { Reference } from './ai/reference.ts';
 import type { KeptTurns } from './ai/research/turns.ts';
 import { type Strategy, strategyFor } from './ai/strategy.ts';
 import { decode } from './analyzers/analyze-content.ts';
+import { isDocument } from './analyzers/document.ts';
 import { hideSecrets } from './analyzers/secrets.ts';
 import { ASSESSMENT_ANALYZERS, assessCorpus } from './assessment.ts';
 import { contentOf, contentRequest } from './content.ts';
+import { Documents } from './documents.ts';
 import { describeFile, listFiles } from './files.ts';
 import {
   BUILT_IN,
@@ -66,6 +82,8 @@ import {
   packagesIn,
   stageOfTree,
 } from './findings.ts';
+import { commitBehind, firstHolding, hasLine } from './git/origin.ts';
+import { isGitName } from './git/source.ts';
 import {
   type PickedFile,
   advanceTurn,
@@ -84,12 +102,40 @@ import { artifactId } from './npm/collect.ts';
 import { readPackageLists } from './npm/dependencies.ts';
 import { LOCKFILE_NAMES, type LockedPackage, isPackageName, packageId } from './npm/lockfile.ts';
 import { fetchPackage } from './npm/registry.ts';
+import { Pictures } from './pictures.ts';
+import { Programs } from './programs/programs.ts';
+import { type RunProgram, runProgram } from './programs/run.ts';
 import { RECHECK_ANALYZERS } from './recheck.ts';
 import { TURN } from './research.ts';
 import { type ReviewOptions, planReviews } from './review.ts';
 import { type ScanOptions, runScan } from './scan.ts';
+import {
+  KNOWN_SCANNERS,
+  type Sandbox,
+  type Scanner,
+  deleteScanner,
+  installScanner,
+  scannerAnalyzers,
+  scannerDownload,
+  scannerProblem,
+  systemSandbox,
+} from './scanners/index.ts';
 import { search } from './search.ts';
 import { proofInstructions } from './site/ownership.ts';
+import {
+  type CollectedWording,
+  WORDING,
+  addedByModel,
+  addedRemarks,
+  collectWording,
+  currentUser,
+  withAllowances,
+} from './wording/collect.ts';
+import { COMMIT_WORDING, messageRemarks } from './wording/messages.ts';
+import { planPictureReview } from './wording/picture-review.ts';
+import type { Identity } from './wording/private.ts';
+import { planWordingReview } from './wording/review.ts';
+import { PICTURE_REVIEW, WORDING_REVIEW } from './wording/reviewed.ts';
 
 /** Files that a model reads in a scan of the core. Enough for the hotspots of most projects. */
 const CORE_FILES = 40;
@@ -99,7 +145,18 @@ const CORE_FILES = 40;
  * conversation found, and their decisions about findings. So does what is known about downloaded
  * npm packages.
  */
-const SCAN_ANALYZERS = [BUILT_IN, FILE_REVIEW, ...ASSESSMENT_ANALYZERS, ...RECHECK_ANALYZERS, TURN];
+const SCAN_ANALYZERS = [
+  BUILT_IN,
+  WORDING,
+  COMMIT_WORDING,
+  WORDING_REVIEW,
+  PICTURE_REVIEW,
+  ...KNOWN_SCANNERS.flatMap(({ id }) => scannerAnalyzers(id)),
+  FILE_REVIEW,
+  ...ASSESSMENT_ANALYZERS,
+  ...RECHECK_ANALYZERS,
+  TURN,
+];
 
 /** Answered at once by any model that runs, so it tests the engine and nothing else. */
 const CHECK_QUESTION: Omit<AiRequest, 'model' | 'signal'> = {
@@ -121,6 +178,16 @@ export interface EngineOptions {
   ai?: AiPort | undefined;
   /** How to reach the network. Tests give their own. */
   fetch?: typeof fetch | undefined;
+  /** How to run `gh`. Tests give their own, as they do for the network. */
+  run?: RunProgram | undefined;
+  /** Where to find `gh` and `git`. Tests give their own. */
+  findProgram?: ((program: Program) => string | null) | undefined;
+  /** What confines the scanners of others. Tests give their own. */
+  sandbox?: Sandbox | undefined;
+  /** The scanners that a user can add. Tests give their own. */
+  scanners?: readonly Scanner[] | undefined;
+  /** Who uses this computer, for the wording check. Tests give their own. */
+  user?: Pick<Identity, 'userName' | 'computerName'> | undefined;
   /** Makes questions to a model repeatable. Only the benchmark sets it. */
   seed?: number | undefined;
   /**
@@ -213,6 +280,8 @@ export class Engine {
   readonly store: ContentStore;
   readonly ai: AiPort;
   readonly downloader: Downloader;
+  /** `gh` and `git`, which run only once the user allowed them. */
+  readonly programs: Programs;
   readonly usage: AiUsage = {
     questions: 0,
     turns: 0,
@@ -221,13 +290,23 @@ export class Engine {
     seconds: 0,
   };
   #library: HostModelLibrary | null = null;
+  readonly #sandbox: Sandbox;
+  readonly #documents = new Documents();
+  readonly #pictures = new Pictures();
+  readonly #scanners: readonly Scanner[];
   readonly #seed: number | undefined;
   readonly #reference: () => Reference | null;
   readonly #turns: KeptTurns | undefined;
   /** The last result of each corpus, which takes a moment to put together. */
   readonly #results = new Map<
     string,
-    { version: string; result: Omit<ScanResult, 'dependencies'> }
+    { version: string; result: Omit<ScanResult, 'dependencies' | 'git'> }
+  >();
+  readonly #user: Pick<Identity, 'userName' | 'computerName'>;
+  /** The same for the wording check, before what the user said is OK. */
+  readonly #wordings = new Map<
+    string,
+    { version: string; found: FoundWording; added: string[] | null }
   >();
   /** Conversations answering now, by investigation. Reviews ask nothing new meanwhile. */
   readonly #chats = new Map<string, Chat>();
@@ -243,8 +322,18 @@ export class Engine {
   constructor(options: EngineOptions = {}) {
     this.home = options.home ?? resolveLinieHome();
     this.store = new ContentStore(this.home);
-    this.ai = options.ai ?? createGezelPort(this.home);
+    this.ai = options.ai ?? createGezelPort(this.home, { usesGezel: () => this.settings.useGezel });
     this.downloader = new Downloader(this.home, options.fetch);
+    this.programs = new Programs({
+      home: this.home,
+      settings: () => this.settings,
+      run: options.run ?? runProgram,
+      log: (entry) => this.downloader.note(entry),
+      find: options.findProgram,
+    });
+    this.#sandbox = options.sandbox ?? systemSandbox;
+    this.#scanners = options.scanners ?? KNOWN_SCANNERS;
+    this.#user = options.user ?? currentUser();
     this.#seed = options.seed;
     const reference = options.reference ?? null;
     this.#reference = typeof reference === 'function' ? reference : () => reference;
@@ -254,6 +343,8 @@ export class Engine {
   async close(): Promise<void> {
     this.#library?.close();
     this.store.close();
+    await this.#documents.close();
+    await this.#pictures.close();
     await this.ai.close();
   }
 
@@ -346,11 +437,190 @@ export class Engine {
     return this.store.findCorpus(target) ?? this.addNpmPackage(target);
   }
 
-  /** Find or add the changes that one branch makes compared with another. */
-  gitRange(folder: string, base: string, head: string): Corpus {
-    const path = resolveFolder(folder);
-    const source = { kind: 'git-range', path, base, head } as const;
-    return this.#find(source) ?? this.#add(source, `${basename(path)} ${head}`);
+  /**
+   * Find or add the changes that one branch makes compared with another. Takes a project or a
+   * folder. Without a head, the branch checked out; without a base, the one Linie would choose.
+   */
+  gitRange(nameOrFolder: string, base?: string | null, head?: string | null): Corpus {
+    const { path, name } = this.#folderOf(nameOrFolder);
+    const state = this.programs.gitState(path);
+    if (!state) throw new LinieError(`${path} is not in a git repository`);
+    if (state.problem) throw new LinieError(state.problem);
+    const to = head ?? state.branch ?? state.head;
+    const from = base ?? state.base;
+    if (!to) throw new LinieError(`${name} has no commit yet`);
+    if (!from) throw new LinieError('Linie found no branch to compare with. Name one.');
+    for (const item of [from, to]) {
+      if (!isGitName(item))
+        throw new LinieError(`"${item}" is not the name of a branch, tag or commit`);
+    }
+    const source = { kind: 'git-range', path, base: from, head: to } as const;
+    return this.#find(source) ?? this.#add(source, `${name} ${to}`);
+  }
+
+  /** Find or add what is not committed yet in the repository of a project or folder, or only what is staged. */
+  gitWork(nameOrFolder: string, staged: boolean): Corpus {
+    const { path, name } = this.#folderOf(nameOrFolder);
+    if (!this.programs.gitState(path)) throw new LinieError(`${path} is not in a git repository`);
+    const source = { kind: 'git-work', path, staged } as const;
+    return (
+      this.#find(source) ?? this.#add(source, `${name} ${staged ? 'staged' : 'not committed'}`)
+    );
+  }
+
+  /** The open pull requests of the repository on GitHub that a project's remote names. Asks GitHub through gh. */
+  async pullRequests(nameOrFolder: string): Promise<PullRequestList> {
+    const repository = this.#githubOf(this.#folderOf(nameOrFolder).path);
+    const github = this.programs.github();
+    const account = await github.user(repository.host);
+    return { repository, account, pullRequests: await github.pullRequests(repository) };
+  }
+
+  /** Find or add a pull request of the repository on GitHub that a project's remote names. Sends nothing yet. */
+  pullRequest(nameOrFolder: string, number: number): Corpus {
+    const { path, name } = this.#folderOf(nameOrFolder);
+    if (!Number.isSafeInteger(number) || number < 1)
+      throw new LinieError(`${number} is not a pull request`);
+    const source = { kind: 'pull-request', path, ...this.#githubOf(path), number } as const;
+    return this.#find(source) ?? this.#add(source, `${name} pull request ${number}`);
+  }
+
+  /**
+   * The commit of a comparison that brought a finding, or null when Linie cannot tell, as for
+   * work that is not committed. For a pull request, this asks GitHub through gh.
+   */
+  async commitBehind(nameOrId: string, fingerprint: string): Promise<Commit | null> {
+    const corpus = this.corpus(nameOrId);
+    const finding = this.#result(corpus).findings.find((item) => item.fingerprint === fingerprint);
+    if (!finding) throw new LinieError(`"${corpus.name}" has no finding ${fingerprint}`);
+    const line = (await this.codeAround(corpus.id, finding, 0))?.text.trim();
+    const { source } = corpus;
+    if (!line || line.length < 3) return null;
+    if (source.kind === 'git-range') {
+      const repository = this.programs.openGit(source.path);
+      try {
+        const head = repository.resolve(source.head);
+        const parted = repository.mergeBase(repository.resolve(source.base), head);
+        if (!parted) return null;
+        return await commitBehind(repository, { from: parted, to: head }, finding.path, line);
+      } finally {
+        repository.close();
+      }
+    }
+    if (source.kind !== 'pull-request') return null;
+    const github = this.programs.github();
+    const repository = { host: source.host, owner: source.owner, repo: source.repo };
+    const commits = await github.commits(repository, source.number);
+    return firstHolding(commits, async (commit) => {
+      const file = await github.fileAt(repository, finding.path, commit.id);
+      return file.kind === 'file' && hasLine(file.content, line);
+    });
+  }
+
+  /** Where a program is, to show the user before they agree. Runs nothing. */
+  findProgram(program: Program): string | null {
+    return this.programs.find(program);
+  }
+
+  /**
+   * Let Linie run a program from now on, for every project, until the user takes it back. Call
+   * this only after a person agreed: in a dialog the page cannot draw or answer, or with a
+   * command. For gh, says who it is signed in as on github.com.
+   */
+  async allowProgram(program: Program, path: string): Promise<string | null> {
+    await this.programs.check(program, path);
+    const consent = { path, since: Date.now() };
+    this.settings =
+      program === 'gh' ? { ...this.settings, github: consent } : { ...this.settings, git: consent };
+    return program === 'gh' ? this.programs.github().user('github.com') : null;
+  }
+
+  /** Whether Linie keeps a pull request current: while gh may run, until it is closed. */
+  followsPullRequest(nameOrId: string): boolean {
+    const { source } = this.corpus(nameOrId);
+    if (source.kind !== 'pull-request' || !this.settings.github) return false;
+    return !this.programs.isClosed(source, source.number);
+  }
+
+  /** Run a program no more, until the user allows it again. */
+  forgetProgram(program: Program): void {
+    this.settings =
+      program === 'gh' ? { ...this.settings, github: null } : { ...this.settings, git: null };
+  }
+
+  /** Every scanner of others that Linie knows, and how each one stands. Runs nothing. */
+  scanners(): ScannerState[] {
+    const added = this.settings.scanners;
+    return this.#scanners.map((scanner) => {
+      const { id, name, version, what, origin, license } = scanner;
+      const since = added[id]?.since ?? null;
+      const download = scannerDownload(scanner);
+      return {
+        id,
+        name,
+        version,
+        what,
+        origin,
+        license,
+        downloadBytes: download?.bytes ?? null,
+        since,
+        // One that was never added is not missing.
+        problem: since === null && download ? null : scannerProblem(this.home, scanner),
+      };
+    });
+  }
+
+  /**
+   * Download a scanner, and have it check every project from now on, until the user removes it.
+   * Call this only after a person agreed: in a dialog the page cannot draw or answer, or with a
+   * command.
+   */
+  async addScanner(id: ScannerId, signal?: AbortSignal): Promise<ScannerState> {
+    const scanner = this.#scanner(id);
+    if (scannerProblem(this.home, scanner)) {
+      await installScanner(this.downloader, this.home, scanner, signal);
+    }
+    const { settings } = this;
+    this.settings = {
+      ...settings,
+      scanners: { ...settings.scanners, [id]: { since: Date.now() } },
+    };
+    return this.scanners().find((state) => state.id === id) as ScannerState;
+  }
+
+  /** Use a scanner no more, and delete it. What it found is not shown any longer. */
+  async removeScanner(id: ScannerId): Promise<void> {
+    const { [id]: _, ...scanners } = this.settings.scanners;
+    this.settings = { ...this.settings, scanners };
+    await deleteScanner(this.home, this.#scanner(id));
+  }
+
+  #scanner(id: ScannerId): Scanner {
+    const scanner = this.#scanners.find((candidate) => candidate.id === id);
+    if (!scanner) throw new LinieError(`Linie knows no scanner "${id}"`);
+    return scanner;
+  }
+
+  /** The scanners that the user added. */
+  #addedScanners(): Scanner[] {
+    const added = this.settings.scanners;
+    return this.#scanners.filter(({ id }) => added[id]);
+  }
+
+  /** The folder of a project, or a folder by its path. */
+  #folderOf(nameOrFolder: string): { path: string; name: string } {
+    const known = this.store.findCorpus(nameOrFolder);
+    if (known?.source.kind === 'folder') return { path: known.source.path, name: known.name };
+    if (known) throw new LinieError(`"${known.name}" is not a folder`);
+    const path = resolveFolder(nameOrFolder);
+    const project = this.#find({ kind: 'folder', path });
+    return { path, name: project?.name ?? (basename(path) || path) };
+  }
+
+  #githubOf(path: string): GitHubRepository {
+    const github = this.programs.gitState(path)?.github;
+    if (!github) throw new LinieError(`${path} has no remote on GitHub`);
+    return github;
   }
 
   /** Find or add a release file, to look at everything inside it. */
@@ -389,13 +659,17 @@ export class Engine {
     return this.store.snapshotFolder(corpus, options);
   }
 
-  /** Stop keeping track of a corpus, and of what it depends on. Its files are not touched. */
+  /** Stop keeping track of a corpus, and of its parts. Its files are not touched. */
   remove(nameOrId: string): Corpus {
     const corpus = this.corpus(nameOrId);
-    const dependencies = this.dependenciesOf(corpus);
-    if (dependencies) this.store.removeCorpus(dependencies.id);
+    for (const part of this.partsOf(corpus)) this.store.removeCorpus(part.id);
     this.store.removeCorpus(corpus.id);
     return corpus;
+  }
+
+  /** What a project depends on, and its comparisons. */
+  partsOf(project: Corpus): Corpus[] {
+    return this.store.listCorpora().filter((corpus) => isPartOf(corpus, project));
   }
 
   /** Keep which kind of scan the user chose for a corpus, to offer it first next time. */
@@ -411,6 +685,7 @@ export class Engine {
   discardResults(nameOrId: string): void {
     this.store.discardResults(this.corpus(nameOrId).id, SCAN_ANALYZERS);
     this.#results.clear();
+    this.#wordings.clear();
   }
 
   /** The corpus with what a project depends on, once Linie was asked to check that. */
@@ -491,6 +766,12 @@ export class Engine {
       onProgress,
       review,
       downloader: this.downloader,
+      programs: this.programs,
+      scanners: { scanners: this.#addedScanners(), sandbox: this.#sandbox },
+      documents: this.#documents,
+      wording: this.settings.checkWording ? this.#identity() : undefined,
+      reviewWording: this.settings.reviewWording,
+      pictures: this.settings.reviewPictures ? this.#pictures : undefined,
     });
   }
 
@@ -510,6 +791,7 @@ export class Engine {
       given,
       findings: this.#result(corpus).findings,
       turns: this.#turns,
+      documents: this.#documents,
     });
   }
 
@@ -552,6 +834,37 @@ export class Engine {
         },
       }) ?? null;
     return this.#library;
+  }
+
+  /** How the user's own Gezel stands. Looks for it again if they want it used, and asks them nothing. */
+  async gezelState(): Promise<AiGezelLinkState> {
+    const { gezel } = this.ai;
+    return gezel && this.settings.useGezel ? gezel.resume() : { status: 'off' };
+  }
+
+  /**
+   * Use the user's own Gezel from now on, whenever it is open. Gezel asks them to approve that, so
+   * this can take minutes, and stays on if Gezel is not there now.
+   */
+  async connectGezel(): Promise<AiGezelLinkState> {
+    const { gezel } = this.ai;
+    if (!gezel) throw new LinieError('Linie cannot use Gezel here');
+    this.settings = { ...this.settings, useGezel: true };
+    const state = await gezel.connect();
+    this.downloader.note({
+      method: 'CONNECT',
+      url: 'Gezel on this computer',
+      why: 'Use the models in Gezel',
+      result: state.status === 'connected' ? 'connected' : 'not connected',
+      bytes: 0,
+    });
+    return state;
+  }
+
+  /** Give Gezel its permission back. If one of its models was chosen, none is chosen then. */
+  async disconnectGezel(): Promise<void> {
+    this.settings = withoutGezel(this.settings);
+    await this.ai.gezel?.disconnect();
   }
 
   /** The command lines of AI companies, and their models that can be added. This starts them. */
@@ -606,15 +919,32 @@ export class Engine {
     return { model, downloaded: !model.installed, checkSeconds };
   }
 
+  /** Whether the chosen model can read files now. One in the user's Gezel cannot while Gezel is closed. */
+  async isModelThere(): Promise<boolean> {
+    const { model, useGezel } = this.settings;
+    if (!model || !isThroughGezel(model)) return model !== null;
+    if (!useGezel || (await this.gezelState()).status !== 'connected') return false;
+    return (await this.ai.listModels()).some(({ id }) => id === model);
+  }
+
   /** Files the chosen model has not read yet. Ones it could not answer for do not count. */
   filesToReview(nameOrId: string): number {
     const { model } = this.settings;
     const corpus = this.corpus(nameOrId);
     const snapshot = this.store.latestSnapshot(corpus.id);
     if (!model || !snapshot) return 0;
-    return planReviews(this.store, corpus, snapshot, { model }).jobs.filter(
-      (job) => !job.failedBefore,
-    ).length;
+    const isLeft = ({ failedBefore }: { failedBefore: boolean }) => !failedBefore;
+    const { jobs } = planReviews(this.store, corpus, snapshot, { model });
+    const { checkWording, reviewWording, reviewPictures } = this.settings;
+    const wording =
+      checkWording && reviewWording
+        ? planWordingReview(this.store, corpus, snapshot, this.#identity(), { model }).jobs
+        : [];
+    const pictures =
+      checkWording && reviewPictures
+        ? planPictureReview(this.store, corpus, snapshot, this.#identity(), { model }).jobs
+        : [];
+    return [jobs, wording, pictures].reduce((sum, left) => sum + left.filter(isLeft).length, 0);
   }
 
   async #reviewOptions(profile: ScanProfile, options: EngineScanOptions): Promise<ReviewOptions> {
@@ -641,6 +971,7 @@ export class Engine {
       reference,
       seed: this.#seed,
       redact: elsewhere ? hideSecrets : undefined,
+      seesPictures: !elsewhere && model.seesPictures === true,
     };
   }
 
@@ -658,23 +989,36 @@ export class Engine {
       throw new LinieError('Choose a model first. Get one ready with: linie init');
     }
     const known = (await this.ai.listModels()).find(({ id }) => id === model);
-    if (!known) throw new LinieError(`There is no model "${model}"`);
+    if (!known) throw new LinieError(await this.#whyMissing(model));
     const { elsewhere = null } = known;
     if (needsTools && (elsewhere || known.toolTurns === false)) {
       throw new LinieError(
         `${known.name} cannot use tools, so it cannot look into a project. Choose another model.`,
       );
     }
-    // What the user agreed to holds for the model that they chose, and for no other.
-    if (elsewhere && !(this.settings.model === model && this.settings.elsewhere)) {
+    // What the user agreed to holds for the model that they chose and who gets the files, and for no other.
+    const agreed = this.settings.model === model ? this.settings.elsewhere : null;
+    if (elsewhere && agreed?.who !== elsewhere.who) {
       throw new LinieError(leavesComputer(known, elsewhere));
     }
     if (!known.installed) {
-      throw new LinieError(`Download the model first: linie init --model ${model}`);
+      throw new LinieError(`Download the model first: linie init --model ${known.id}`);
     }
     // After an update, Gezel may first need a newer engine for a model that is here.
-    await this.prepareModel(model, { signal });
+    await this.prepareModel(known.id, { signal });
     return known;
+  }
+
+  /** No other model takes its place: which one reads files is for the user to choose (decision 0017). */
+  async #whyMissing(id: string): Promise<string> {
+    if (!isThroughGezel(id)) return `There is no model "${id}"`;
+    const { model, modelName, useGezel } = this.settings;
+    const name = (id === model && modelName) || id;
+    if (!useGezel)
+      return `${name} is in Gezel, which Linie does not use. Connect it in the settings.`;
+    if ((await this.gezelState()).status === 'connected')
+      return `Gezel does not offer ${name} any more. Choose another model.`;
+    return `${name} is in Gezel, which Linie cannot reach now. Open Gezel, or choose a model on this computer.`;
   }
 
   /**
@@ -708,6 +1052,8 @@ export class Engine {
 
   /** Every question to a model goes through here, so nothing leaves without its line in the log. */
   async #askElsewhere(request: AiRequest, { who }: Elsewhere) {
+    // Nothing can be hidden in a picture (decision 0020).
+    if (request.pictures?.length) throw new LinieError('No picture goes to a model elsewhere');
     const prompt = hideSecrets(request.prompt);
     const note = (result: string) =>
       this.downloader.note({
@@ -896,6 +1242,7 @@ export class Engine {
           runTurn: (request) => this.#turn(runTurn, request, true),
         },
         findings: () => this.#result(corpus).findings,
+        documents: this.#documents,
         onEvent: tell,
       });
     } finally {
@@ -943,16 +1290,21 @@ export class Engine {
   }
 
   /** One file of the latest snapshot with its content, or null when it has no such file. */
-  file(nameOrId: string, path: string): FileDetails | null {
+  async file(nameOrId: string, path: string): Promise<FileDetails | null> {
     const corpus = this.corpus(nameOrId);
-    return describeFile(this.store, corpus, this.#snapshot(corpus), path);
+    return describeFile(this.store, corpus, this.#snapshot(corpus), path, this.#documents);
   }
 
   /** What is known about a snapshot, by default the latest. */
   result(nameOrId: string, snapshotId?: number): ScanResult {
     const corpus = this.corpus(nameOrId);
     const result = this.#result(corpus, snapshotId);
-    return { ...result, dependencies: this.#dependencies(corpus, result.snapshot) };
+    const { source } = corpus;
+    return {
+      ...result,
+      dependencies: this.#dependencies(corpus, result.snapshot),
+      git: source.kind === 'folder' ? this.programs.gitState(source.path) : null,
+    };
   }
 
   /** The packages that a folder installs, and what is known about them. Asks nobody. */
@@ -987,9 +1339,11 @@ export class Engine {
   }
 
   /** The same without its dependencies, which take longer to look up. */
-  #result(corpus: Corpus, snapshotId?: number): Omit<ScanResult, 'dependencies'> {
+  #result(corpus: Corpus, snapshotId?: number): Omit<ScanResult, 'dependencies' | 'git'> {
     const snapshot = this.#snapshot(corpus, snapshotId);
-    const version = `${snapshot.id} ${this.store.findingsVersion(corpus.id)}`;
+    const scanners = this.#addedScanners();
+    const added = scanners.map(({ id }) => id).join();
+    const version = `${snapshot.id} ${this.store.findingsVersion(corpus.id)} ${added}`;
     const cached = this.#results.get(corpus.id);
     if (cached?.version === version) return { ...cached.result, corpus, snapshot };
 
@@ -997,8 +1351,8 @@ export class Engine {
     const result = {
       corpus,
       snapshot,
-      ...collectFindings(this.store, corpus.source, snapshot),
-      changes: parent && compareFindings(this.store, corpus.source, parent, snapshot),
+      ...collectFindings(this.store, corpus.source, snapshot, scanners),
+      changes: parent && compareFindings(this.store, corpus.source, parent, snapshot, scanners),
     };
     this.#results.set(corpus.id, { version, result });
     return result;
@@ -1033,15 +1387,18 @@ export class Engine {
   }
 
   /** The lines around a finding, or null when the file is no longer what was scanned. */
-  codeAround(
+  async codeAround(
     nameOrId: string,
     { path, file, line }: Pick<Finding, 'path' | 'file' | 'line'>,
     context: number,
-  ): { firstLine: number; text: string } | null {
+  ): Promise<{ firstLine: number; text: string } | null> {
     try {
       const request = contentRequest(this.store, this.corpus(nameOrId), { path, hash: file });
       const content = contentOf(request);
-      const text = content && decode(content);
+      const text =
+        content && isDocument(content)
+          ? (await this.#documents.read(request))?.text
+          : content && decode(content);
       if (!text) return null;
       const first = Math.max(0, line - 1 - context);
       const lines = text.split('\n').slice(first, line + context);
@@ -1069,6 +1426,99 @@ export class Engine {
     );
   }
 
+  /** Text in the latest snapshot that others should perhaps not read. It is no security problem. */
+  wording(nameOrId: string): Wording {
+    const corpus = this.corpus(nameOrId);
+    const { found, added } = this.#wording(corpus);
+    const allowances = this.store.listAllowedWording(this.#projectOf(corpus).id);
+    return {
+      ...found,
+      isOn: this.settings.checkWording,
+      remarks: withAllowances(found.remarks, allowances),
+      added,
+      allowances,
+    };
+  }
+
+  #wording(corpus: Corpus): { found: FoundWording; added: string[] | null } {
+    const snapshot = this.#snapshot(corpus);
+    const identity = this.#identity();
+    const scan = this.store.latestScan(corpus.id);
+    const version = JSON.stringify([snapshot.id, scan?.id, scan?.state, identity]);
+    const cached = this.#wordings.get(corpus.id);
+    if (cached?.version === version && scan?.state !== 'running') return cached;
+
+    const { source } = corpus;
+    const collect = (root: string) => collectWording(this.store, source, root, identity);
+    const inFiles = collect(snapshot.root);
+    const messages = messageRemarks(this.store, corpus, snapshot.root, identity);
+    const inMessages = messages?.remarks ?? [];
+    const found = {
+      ...inFiles,
+      remarks: [...inFiles.remarks, ...inMessages].sort(compareRemarks),
+      commits: messages?.commits ?? null,
+    };
+    const isCompared = isComparison(source) || source.kind === 'release';
+    const before = isCompared && snapshot.parentId && this.store.getSnapshot(snapshot.parentId);
+    // The commits of a comparison are all new, whatever the files said before.
+    const added = before
+      ? [
+          ...addedRemarks(
+            collect(before.root).remarks.filter(({ by }) => by === 'check'),
+            inFiles.remarks.filter(({ by }) => by === 'check'),
+          ),
+          ...addedByModel(
+            this.store,
+            corpus,
+            before.root,
+            inFiles.remarks.filter(({ by }) => by === 'model'),
+          ),
+          ...inMessages.map(({ id }) => id),
+        ]
+      : null;
+    this.#wordings.set(corpus.id, { version, found, added });
+    return { found, added };
+  }
+
+  /** Remember that some wording is OK, so that it is not shown as open again. */
+  allowWording(nameOrId: string, remarkId: string, scope: AllowanceScope): void {
+    const corpus = this.corpus(nameOrId);
+    const remark = this.#wording(corpus).found.remarks.find(({ id }) => id === remarkId);
+    if (!remark) throw new LinieError(`"${corpus.name}" has no remark ${remarkId}`);
+    const { kind, term, quote } = remark;
+    const project = this.#projectOf(corpus);
+    if (scope === 'text') {
+      this.store.allowWording(project.id, term, quote);
+      return;
+    }
+    if (term === null) throw new LinieError('This is about a whole text, so only that can be OK');
+    if (scope === 'everywhere' && (kind === 'people' || kind === 'number')) {
+      throw new LinieError('Data about people cannot be OK everywhere');
+    }
+    this.store.allowWording(scope === 'everywhere' ? null : project.id, term, null);
+  }
+
+  /** Show some wording again that the user said is OK. */
+  disallowWording(nameOrId: string, allowanceId: number): Allowance {
+    const project = this.#projectOf(this.corpus(nameOrId));
+    const allowance = this.store
+      .listAllowedWording(project.id)
+      .find(({ id }) => id === allowanceId);
+    if (!allowance) throw new LinieError(`Nothing is remembered as OK under ${allowanceId}`);
+    this.store.disallowWording(allowance.id);
+    return allowance;
+  }
+
+  #identity(): Identity {
+    return { ...this.#user, names: this.settings.privateNames };
+  }
+
+  /** The project that a comparison is about, once the user added it, or else the corpus itself. */
+  #projectOf(corpus: Corpus): Corpus {
+    if (!isComparison(corpus.source)) return corpus;
+    return this.store.listCorpora().find((project) => isPartOf(corpus, project)) ?? corpus;
+  }
+
   /** Compare two snapshots. By default, the latest one with the one before it. */
   diff(nameOrId: string, fromId?: number, toId?: number): SnapshotDiff {
     const corpus = this.corpus(nameOrId);
@@ -1094,6 +1544,8 @@ export class Engine {
     );
   }
 }
+
+type FoundWording = CollectedWording & Pick<Wording, 'commits'>;
 
 /** A conversation that is answering. */
 interface Chat {
