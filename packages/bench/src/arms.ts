@@ -156,6 +156,18 @@ export const ARMS: readonly Arm[] = [
     project: { steps: [] },
   }),
   oracle(
+    'oracle-threat-depends',
+    'As `oracle-threat`, and a weakness that needs a careless caller is kept',
+    'threat',
+    { project: { steps: [] }, dependent: 'keep' },
+  ),
+  oracle(
+    'oracle-files-depends',
+    'As `oracle-files`, and a weakness that needs a careless caller is kept',
+    'files',
+    { project: { steps: [] }, dependent: 'keep' },
+  ),
+  oracle(
     'oracle-hypothesis',
     'Handed the true threat, and finds the files with tools',
     'hypothesis',

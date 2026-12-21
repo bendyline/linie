@@ -12,8 +12,9 @@ pnpm liniebench matrix plans/systems-first-pass.json                    # a pass
 
 `local` is for daily work. It uses models that Linie has, or one behind `--endpoint`. The result is in
 `packages/bench/runs/<label>/summary.md`, with one file for each case next to it that says what the model reported. Answers
-are kept, so running a label again asks only what is new and scores the rest again. Use a new label after a model or its
-engine changes.
+are kept in `packages/bench/runs/answers`, a folder for each model, and every run of `local` and `matrix` shares them: a model
+is asked each question once, and a later run asks only what is new and scores the rest again. After a model or its engine
+changes, name another folder with `--answers`.
 
 With several `--models`, the summary ends with the models next to each other, their speed, and each two of them case by case. To
 compare speed, run one case at a time.
@@ -175,6 +176,7 @@ what they need, the same for both versions of a case, and never reach the harnes
 | --- | --- |
 | `oracle-threat` | The true threat, and the files it passes |
 | `oracle-files` | The files it passes, with a plain question about data that crosses them |
+| `oracle-threat-depends`, `oracle-files-depends` | The same, and the second look keeps a weakness when code that is not shown decides whether an attacker reaches it (`depends`) |
 | `oracle-hypothesis` | The true threat, and finds the files with tools |
 | `gold-architecture` | How the host is built, and thinks of threats itself |
 
@@ -281,8 +283,9 @@ then. `passes`, `reference` and `reference-first` were no better than `product` 
 On all 26 cases that `test` had then, which nothing was tuned on, `product` gets 71 (files 90, flows 53) and `files-only` 70. Both
 leave every safe file alone.
 
-**Flaws in a larger system**, on 19 December 2026: one case, one trial, Qwen 3.8 27B thinking. `files-only` and `product` score
-0 on `reports-before-login`, and `oracle-threat` 100. `product` listed eight threats and none about reports. See
+**Flaws in a larger system**, on 20 December 2026: the eight `depot` cases, one trial, Qwen 3.8 27B thinking. `files-only` and
+`product` score 0, `oracle-threat` and `oracle-files` 50, and `gold-architecture` 22. The files shown together matter more than
+the threat, and the second look sets aside flaws that are not about input. See
 [systemic analysis](systemic-analysis.md#first-results).
 
 **Notes that another file may prevent a finding.** They do not change the score, because the finding stays in the list. So the

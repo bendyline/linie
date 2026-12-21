@@ -19,12 +19,16 @@ const USAGE = `Liniebench measures how well models, and ways to use them, review
       Check every case: the key fits the files, and a flaw has a fixed version.
 
   local --models <id,...> [--arms <id,...>] [--trials <n>] [--parallel <n>] [--label <name>]
+      [--answers <folder>]
       Compare arms on models that Linie has, or on one behind --endpoint. No judge.
       Several cases at once are faster, but then the minutes include waiting.
 
-  matrix <plan.json>
+  matrix <plan.json> [--answers <folder>]
       Run every part of a plan, one after the other, each with its own summary. A plan that is
       stopped continues where it was, as kept answers are not asked again.
+
+local and matrix keep answers in runs/answers, a folder for each model, and every run shares
+them: a question is asked once. After a model or its engine changes, name another folder.
 
   describe [--set <set>]
       Print what can be run, as JSON, for a harness.
@@ -158,6 +162,7 @@ interface LocalRun extends Filters {
   parallel: number;
   endpoint?: string | undefined;
   folder: string;
+  answers: string;
 }
 
 async function runLocalWith(run: LocalRun): Promise<string> {
@@ -180,6 +185,7 @@ async function runLocalWith(run: LocalRun): Promise<string> {
       ...{ models, arms, cases, fixtures, trials, parallel, note },
       reference: findReference(),
       folder: run.folder,
+      answers: run.answers,
     });
   } finally {
     await own?.close();
@@ -188,6 +194,9 @@ async function runLocalWith(run: LocalRun): Promise<string> {
 
 const folderFor = (...names: string[]) =>
   join(RUNS, ...names.map((name) => name.replaceAll(/[^\w.-]+/g, '_')));
+
+/** Shared by every run of a model, so that a host is read once. */
+const answersFolder = () => (values.answers ? resolve(values.answers) : join(RUNS, 'answers'));
 
 /** A harness names a set through the environment, because `describe` and `run` must agree on it. */
 const harnessSet = () => values.set ?? (process.env.LINIEBENCH_FIXTURES_DIR?.trim() || 'test');
@@ -233,6 +242,7 @@ const COMMANDS: Record<string, () => Promise<void> | void> = {
       parallel: count('parallel', 1, 1),
       endpoint: values.endpoint,
       folder: folderFor(values.label ?? 'latest'),
+      answers: answersFolder(),
     });
     console.log(report);
   },
@@ -254,7 +264,7 @@ const COMMANDS: Record<string, () => Promise<void> | void> = {
     for (const [index, run] of plan.runs.entries()) {
       console.error(`${index + 1}/${plan.runs.length}: ${run.name}`);
       const folder = folderFor(plan.label, run.name);
-      await runLocalWith({ ...run, folder });
+      await runLocalWith({ ...run, folder, answers: answersFolder() });
       console.log(`${run.name}: ${join(folder, 'summary.md')}`);
     }
   },

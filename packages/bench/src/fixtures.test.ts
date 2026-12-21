@@ -33,7 +33,7 @@ describe.each(['dev', 'test'])('the %s set', (set) => {
     expect(manifest).toEqual(describePack(fixtures));
     expect(manifest.arms?.[0]?.id).toBe('product');
     const oracles = ARMS.filter((arm) => arm.oracle).map((arm) => arm.id);
-    expect(oracles).toHaveLength(4);
+    expect(oracles).toHaveLength(6);
     for (const id of oracles) expect(manifest.arms?.map((arm) => arm.id)).not.toContain(id);
   });
 });

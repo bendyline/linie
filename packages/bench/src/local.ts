@@ -21,11 +21,15 @@ export interface LocalOptions {
   trials: number;
   /** Cases to run at once. Faster, but then the minutes include waiting for each other. */
   parallel: number;
-  /**
-   * Everything goes here. Answers are kept, so a second run asks only what is
-   * new and scores the rest again. Use another folder for another model build.
-   */
+  /** Results and summaries go here. */
   folder: string;
+  /**
+   * Where answers are kept, in a folder for each model. Runs that share it ask
+   * each question once, so a later run asks only what is new and scores the
+   * rest again. Use another one after a model or its engine changes. Without
+   * it, a run keeps its own answers in `folder`.
+   */
+  answers?: string | undefined;
   note: (line: string) => void;
 }
 
@@ -45,7 +49,9 @@ export async function runLocal(options: LocalOptions): Promise<string> {
   const record: Record<string, Record<string, Summary & { against?: Comparison }>> = {};
   for (const model of models) {
     await options.prepare(model);
-    const home = join(folder, model.replaceAll(/[^\w.-]+/g, '_'));
+    const name = model.replaceAll(/[^\w.-]+/g, '_');
+    const home = join(folder, name);
+    const answers = options.answers ? join(options.answers, name) : join(home, 'answers');
     const results = new Map<string, BenchCaseOutcome[]>(arms.map(({ id }) => [id, []]));
     // Every arm sees a case before the next case, so a run that is stopped still compares them fairly.
     const jobs = Array.from({ length: trials }, (_, trial) =>
@@ -61,7 +67,7 @@ export async function runLocal(options: LocalOptions): Promise<string> {
             ...{ ai, model, arm, trial, seed: SEED + trial },
             contextWindow: options.contextWindow,
             reference: options.reference,
-            answers: join(home, 'answers'),
+            answers,
           });
           writeOutcome(join(home, arm.id), outcome);
           results.get(arm.id)?.push(outcome);

@@ -337,6 +337,40 @@ describe('comparing arms', () => {
     expect(compared).toContain('| m | blind | +50 | 1 / 0 / 1 | 1.00 |');
   });
 
+  it('asks a question once when runs share their answers', async () => {
+    const ai = port();
+    let asked = 0;
+    const counting: AiPort = {
+      ...ai,
+      complete: (request) => {
+        asked += 1;
+        return ai.complete(request);
+      },
+    };
+    const run = (label: string) =>
+      runLocal({
+        ai: counting,
+        prepare: async () => {},
+        models: ['m'],
+        contextWindow: null,
+        arms: [findArm('files-only')],
+        cases: [find('thumbnail-command')],
+        fixtures,
+        reference: null,
+        trials: 1,
+        parallel: 1,
+        folder: join(scratch, label),
+        answers: join(scratch, 'answers'),
+        note: () => {},
+      });
+    const first = await run('first');
+    const once = asked;
+    const second = await run('second');
+    expect(once).toBeGreaterThan(0);
+    expect(asked).toBe(once);
+    expect(second).toBe(first);
+  });
+
   it('reports how each arm did, next to the first', async () => {
     const report = await runLocal({
       ai: port(),

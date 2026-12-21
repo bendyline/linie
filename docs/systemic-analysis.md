@@ -60,24 +60,42 @@ The first host, `depot` in `dev`, is a service for field-service companies in Ty
 
 ### First results
 
-One case and one trial, so they show that the harness works and where to look, not what is better. Qwen 3.8 27B, thinking,
-on `reports-before-login`, 19 December 2026:
+Stage 1 of the [first pass](#2-the-first-big-pass): the eight `depot` cases, one trial, Qwen 3.8 27B thinking, 20 December
+2026. One trial on eight cases shows where to look, not what is better: no arm beats `files-only` with p < 0.05.
 
-| Arm | Score | Aimed | Route shown | Held | Claims about the host |
-| --- | --- | --- | --- | --- | --- |
-| `files-only` | 0 | | | 0% | 1 |
-| `product` | 0 | 0% | 0% | 0% | 1 |
-| `oracle-threat` | 100 | 100% | 100% | 100% | 1 |
+| Arm | Score | Aimed | Route shown | Seen | Found | Held |
+| --- | --- | --- | --- | --- | --- | --- |
+| `files-only` | 0 | | | 13% | 13% | 0% |
+| `product` | 0 | 38% | 28% | 13% | 13% | 0% |
+| `oracle-threat` | 50 | 100% | 100% | 88% | 63% | 50% |
+| `oracle-files` | 50 | 100% | 100% | 75% | 63% | 50% |
+| `gold-architecture` | 22 | 88% | 65% | 38% | 38% | 25% |
 
-- **Reading one file at a time does not see it**, as intended: a router mounted one line too high looks fine in its file.
-- **The ladder listed eight threats, and none was about reports.** Handed the right threat and its four files, the same model
-  found the flaw and left the fixed version alone. So on this case, the flaw is lost before any question about it is asked:
-  at Aimed. That points at phases 3 and 5 first.
-- **One claim about the host came from every arm:** `src/jobs/nightly-export.ts` puts a stored setting in a file path. The
-  check is in `src/validation/schemas.ts`, used by the settings route that saves it, and nothing the job imports leads
-  there. The index of phase 3 should link the two through the setting's name.
-- A three-file case of `flow-pairs`, `upload-names`, went the other way: every arm got as far as Found, and only
-  `oracle-files` (75) held the flaw once it was fixed.
+- **The ladder adds nothing here.** `product` scores as `files-only` on every case. Its threats aimed at three flaws of eight,
+  showed on average 28% of a route, and found no flaw that the reviews of single files missed.
+- **The files matter more than the words.** Shown the files of the route with a plain question, the model does as well as when
+  it is also told the threat: 50 each, better than `files-only` on four cases and worse on none. A hand-written architecture
+  aims the threats (88%), but their files cover 65% of a route, and it scores 22. So picking the files comes first: the index
+  (phase 3) and tools (phase 4). Stage 2 tries the ways that exist.
+- **The second look throws out flaws that are not about input.** In `unsigned-provider` and `predictable-reset` the assessment
+  named the flaw, and the second look called it speculative. Its prompt holds a claim real only when it can quote where data
+  from outside enters, and a weak secret or a provider turned on in config has no such line. That is two of the seven flaws
+  the oracle arms saw. A judge that asks for the weakness and not the input is the cheapest test next (phase 6).
+- **One claim about a single file costs a case and all the claims about the host.** `src/jobs/nightly-export.ts` puts a stored
+  setting in a file path, and the check is in `src/validation/schemas.ts`, which nothing the job imports reaches. The file
+  review claims it in every version. On `export-prefix` that is the flaw claimed again after the fix: every arm saw the flaw
+  and none held it, although the assessment of the fixed version found the threat gone. In the other seven cases it is the 0.9
+  claims about the host. A second look shown the files that share the setting's name (`index-recheck`, phase 3) should clear it.
+- **A gentler second look keeps them, at a price.** With `depends`, which keeps a weakness when code that is not shown decides
+  whether it can be reached, `oracle-threat` rises from 50 to 75 and `oracle-files` from 50 to 63, and every flaw seen is
+  kept. Claims about the host rise from 0.9 to 1.9 for each case: it also keeps a claim that `src/gateway/rate-limit.ts` trusts
+  `X-Forwarded-For`, which `trust proxy` in `src/gateway/index.ts` prevents. Stage 2 and the check of `depends` on single files
+  and small flows were cut short on 21 December when the computer slept and lost power; run
+  [`plans/judge-and-files-qwen38.json`](../packages/bench/plans/judge-and-files-qwen38.json) again to finish them, as kept
+  answers are not asked again.
+- **No arm saw `webhook-redirect`**, also when handed the threat and its four files. The client follows redirects unless told
+  not to, and that is in another file than the request.
+- With the host's answers kept from the smoke run, stage 1 took 2 hours and 10 minutes.
 
 ## The phases
 
@@ -95,8 +113,8 @@ and Opus as the ceiling where it can run.
 
 1. `product` against `no-thinking` on all of `test`. If Qwen 4 can answer at once, every later run is several times cheaper.
 2. Stage 1 on the system cases: `files-only`, `product`, `oracle-threat`, `oracle-files` and `gold-architecture`. With Qwen 3.8
-   27B thinking, a model reads the host in about 100 minutes once, and the ladder takes about 20 more for each case: about
-   eight hours for one trial.
+   27B thinking, a model reads the host in about 100 minutes once, and a trial of the rest takes about two hours more. Done
+   for Qwen 3.8: see [first results](#first-results).
 3. Stage 2: `bundles`, `links`, `assumptions`, `tools`, `tools-core` and `oracle-hypothesis`, the ways of reading several files
    that exist.
 
