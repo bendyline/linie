@@ -25,4 +25,4 @@ one as superseded.
 | [0017](0017-the-persons-own-gezel.md) | The person's own Gezel, beside Linie's host, and never another model by itself. Proposed. |
 | [0018](0018-text-of-documents.md) | Documents are read as text, all of it, through squisq, in a process of their own |
 | [0019](0019-wording-apart-from-findings.md) | Wording that others should not read is checked apart from findings. Proposed. |
-| [0020](0020-pictures-for-a-model.md) | A model may look at pictures, once Linie has redrawn them. Proposed, not built. |
+| [0020](0020-pictures-for-a-model.md) | A model may look at pictures, once Linie has redrawn them |

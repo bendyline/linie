@@ -23,7 +23,7 @@ export interface FileSummary {
 
 /** Parts of a document that Linie could not read, or not to their end. */
 export interface UnreadParts {
-  reason: 'picture' | 'macros' | 'binary' | 'malformed' | 'limit';
+  reason: 'picture' | 'macros' | 'binary' | 'malformed' | 'unsupported' | 'limit';
   count: number;
   /** Some of them. Untrusted text. */
   names: string[];

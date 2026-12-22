@@ -44,7 +44,7 @@ const TASK = `Task: look at the picture. Say what it shows, copy the text that t
 - "offensive": a slur, an insult, nudity, violence or a hateful sign.
 - "secret": a password, key, token or login code that can be read.
 
-Most pictures have none of these, and an empty list is a good answer. These are fine: logos, icons, diagrams, charts, art, screenshots of a program with invented data, public companies and people in public roles, and names of authors.`;
+Most pictures have none of these, and an empty list is a good answer. These are fine: logos, icons, diagrams, charts, art, screenshots of a program with invented data, public companies and people in public roles, names of authors, addresses of the computer itself such as localhost, and paths of folders, temporary ones too, unless they name a person or a customer.`;
 
 const MAX_ANSWER_TOKENS = 3000;
 

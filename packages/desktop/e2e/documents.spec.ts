@@ -5,6 +5,7 @@ import { join, resolve } from 'node:path';
 import { Engine } from '@bendyline/linie-engine';
 import { _electron, expect, test } from '@playwright/test';
 import { makeDeck } from '../../engine/src/test-office.ts';
+import { makePdf } from '../../engine/src/test-pdf.ts';
 
 test('reads the text of a document in a process of its own, and shows where a finding is', async () => {
   const scratch = await mkdtemp(join(tmpdir(), 'linie-e2e-documents-'));
@@ -17,6 +18,10 @@ test('reads the text of a document in a process of its own, and shows where a fi
   await writeFile(
     join(folder, 'talk.pptx'),
     makeDeck(['Welcome', `Sign in with ${key}`], { 'ppt/media/image1.png': picture }),
+  );
+  await writeFile(
+    join(folder, 'notes.pdf'),
+    makePdf([{ lines: ['Welcome'] }, { lines: ['Nothing here'], outside: 'Nobody sees this' }]),
   );
   const engine = new Engine({ home });
   engine.addFolder(folder);
@@ -49,7 +54,11 @@ test('reads the text of a document in a process of its own, and shows where a fi
     const about = page.getByRole('region', { name: 'About this file' });
     await expect(about).toContainText('Slide 2, line 5');
     await expect(about).toContainText('Its text, by the built-in checks');
-    await expect(about).toContainText('1 picture');
+    await expect(about).toContainText('1 part with a picture');
+
+    await page.getByRole('treeitem').filter({ hasText: 'notes.pdf' }).click();
+    await expect(content).toContainText('[Page 2 (outside the page)]');
+    await expect(content).toContainText('Nobody sees this');
     const pictures = process.env.LINIE_SCREENSHOTS;
     if (pictures) await page.screenshot({ path: join(pictures, 'document.png') });
   } finally {

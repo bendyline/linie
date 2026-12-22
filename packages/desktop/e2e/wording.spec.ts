@@ -1,7 +1,9 @@
+import { execFile } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { promisify } from 'node:util';
 import { Engine } from '@bendyline/linie-engine';
 import { _electron, expect, test } from '@playwright/test';
 
@@ -72,11 +74,57 @@ test('lists wording apart from findings, and forgets what is OK', async () => {
     const settings = page.getByRole('dialog', { name: 'Settings' });
     await settings.getByLabel('Names to look for, one on each line').fill('Fjordbank\nFjordbank');
     if (pictures) await page.screenshot({ path: join(pictures, 'wording-settings.png') });
+    const look = settings.getByRole('checkbox', { name: 'Have the model look at pictures too' });
+    await expect(look).not.toBeChecked();
+    await look.check();
     await settings.getByRole('button', { name: 'Done' }).click();
     const saved = async () => JSON.parse(await readFile(join(home, 'settings.json'), 'utf8'));
     await expect.poll(async () => (await saved()).privateNames).toEqual(['Fjordbank']);
+    expect(await saved()).toMatchObject({ reviewPictures: true, reviewWording: false });
   } finally {
     await app.close();
     await rm(scratch, { recursive: true, force: true, maxRetries: 5 });
   }
+});
+
+/** 70 by 70 points of one color, as an app other than Linie wrote them. */
+const PICTURES = {
+  png: 'iVBORw0KGgoAAAANSUhEUgAAAEYAAABGCAIAAAD+THXTAAAAAXNSR0IArs4c6QAAAERlWElmTU0AKgAAAAgAAYdpAAQAAAABAAAAGgAAAAAAA6ABAAMAAAABAAEAAKACAAQAAAABAAAARqADAAQAAAABAAAARgAAAABuJQAYAAAByWlUWHRYTUw6Y29tLmFkb2JlLnhtcAAAAAAAPHg6eG1wbWV0YSB4bWxuczp4PSJhZG9iZTpuczptZXRhLyIgeDp4bXB0az0iWE1QIENvcmUgNi4wLjAiPgogICA8cmRmOlJERiB4bWxuczpyZGY9Imh0dHA6Ly93d3cudzMub3JnLzE5OTkvMDIvMjItcmRmLXN5bnRheC1ucyMiPgogICAgICA8cmRmOkRlc2NyaXB0aW9uIHJkZjphYm91dD0iIgogICAgICAgICAgICB4bWxuczpleGlmPSJodHRwOi8vbnMuYWRvYmUuY29tL2V4aWYvMS4wLyI+CiAgICAgICAgIDxleGlmOkNvbG9yU3BhY2U+MTwvZXhpZjpDb2xvclNwYWNlPgogICAgICAgICA8ZXhpZjpQaXhlbFhEaW1lbnNpb24+NzA8L2V4aWY6UGl4ZWxYRGltZW5zaW9uPgogICAgICAgICA8ZXhpZjpQaXhlbFlEaW1lbnNpb24+NzA8L2V4aWY6UGl4ZWxZRGltZW5zaW9uPgogICAgICA8L3JkZjpEZXNjcmlwdGlvbj4KICAgPC9yZGY6UkRGPgo8L3g6eG1wbWV0YT4Kx38odwAAAMdJREFUaAXtksEJwDAMxJruP44HLBlBL1GjvA+EpZyZeXa9d9c595pO+kPTKlVJMdDHU7RDaJWgMGVeJUU7hFYJClPmVVK0Q2iVoDBlXiVFO4RWCQpT5lVStENolaAwZV4lRTuEVgkKU+ZVUrRDaJWgMGVeJUU7hFYJClPmVVK0Q2iVoDBlXiVFO4RWCQpT5lVStENolaAwZV4lRTuEVgkKU+ZVUrRDaJWgMGVeJUU7hFYJClPmVVK0Q2iVoDBlXiVFO4QurPQBt6UCqBiMy1QAAAAASUVORK5CYII=',
+  jpeg: '/9j/4AAQSkZJRgABAQAASABIAAD/4QBMRXhpZgAATU0AKgAAAAgAAYdpAAQAAAABAAAAGgAAAAAAA6ABAAMAAAABAAEAAKACAAQAAAABAAAARqADAAQAAAABAAAARgAAAAD/7QA4UGhvdG9zaG9wIDMuMAA4QklNBAQAAAAAAAA4QklNBCUAAAAAABDUHYzZjwCyBOmACZjs+EJ+/8AAEQgARgBGAwEiAAIRAQMRAf/EAB8AAAEFAQEBAQEBAAAAAAAAAAABAgMEBQYHCAkKC//EALUQAAIBAwMCBAMFBQQEAAABfQECAwAEEQUSITFBBhNRYQcicRQygZGhCCNCscEVUtHwJDNicoIJChYXGBkaJSYnKCkqNDU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6g4SFhoeIiYqSk5SVlpeYmZqio6Slpqeoqaqys7S1tre4ubrCw8TFxsfIycrS09TV1tfY2drh4uPk5ebn6Onq8fLz9PX29/j5+v/EAB8BAAMBAQEBAQEBAQEAAAAAAAABAgMEBQYHCAkKC//EALURAAIBAgQEAwQHBQQEAAECdwABAgMRBAUhMQYSQVEHYXETIjKBCBRCkaGxwQkjM1LwFWJy0QoWJDThJfEXGBkaJicoKSo1Njc4OTpDREVGR0hJSlNUVVZXWFlaY2RlZmdoaWpzdHV2d3h5eoKDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uLj5OXm5+jp6vLz9PX29/j5+v/bAEMAGxsbGxsbLxsbL0IvLy9CWUJCQkJZcFlZWVlZcIhwcHBwcHCIiIiIiIiIiKOjo6Ojo76+vr6+1dXV1dXV1dXV1f/bAEMBISMjNjI2XTIyXd+XfJff39/f39/f39/f39/f39/f39/f39/f39/f39/f39/f39/f39/f39/f39/f39/f39/f3//dAAQABf/aAAwDAQACEQMRAD8Av0UUUAFFFFABRRRQAUUUUAFFFFAH/9C/RRRQAUUUUAFFFFABRRRQAUUUUAf/0b9FFFABRRRQAUUUUAFFFFABRRRQB//Sv0UUUAFFFFABRRRQAUUUUAFFFFAH/9O/RRRQAUUUUAFFFFABRRRQAUUUUAf/2Q==',
+};
+
+/**
+ * Runs in Electron as the app does, because both ends of the channel need the same V8. Prints what
+ * became of each picture.
+ */
+const REDRAW = `
+const { fork } = require('node:child_process');
+const [worker, pictures] = process.argv.slice(1);
+const execArgv = ['--permission', '--allow-fs-read=*', '--allow-worker'];
+const child = fork(worker, ['2000'], { execArgv, serialization: 'advanced' });
+const jobs = Object.entries(JSON.parse(pictures));
+const next = () => {
+  const job = jobs.shift();
+  if (!job) return child.kill();
+  child.once('message', ({ response, error }) => {
+    const start = response?.png && Buffer.from(response.png).toString('latin1', 1, 4);
+    console.log(job[0], response?.status ?? error, start);
+    next();
+  });
+  child.send({ id: 1, request: { content: Buffer.from(job[1], 'base64') } });
+};
+next();
+`;
+
+test('can redraw pictures with what is in the bundle', async () => {
+  // As the app starts it for a model, which this test has none of.
+  const worker = resolve(import.meta.dirname, '../dist/main/pictures/worker.js');
+  const { stdout } = await promisify(execFile)(
+    createRequire(import.meta.url)('electron') as string,
+    ['-e', REDRAW, worker, JSON.stringify(PICTURES)],
+    { env: { ELECTRON_RUN_AS_NODE: '1' }, timeout: 20_000 },
+  );
+  expect(stdout.trim().split('\n')).toEqual(
+    Object.keys(PICTURES).map((name) => `${name} drawn PNG`),
+  );
 });

@@ -9,9 +9,9 @@ Everything is built except parts of M5 and M8 that run other programs, in Gezel'
 
 | Status | Milestones |
 | --- | --- |
-| Built | M0 to M4, M6, M7, M9 |
-| Partly built | M5: comparing branches works, and Gitleaks on macOS ([decision 0016](decisions/0016-scanners-of-others.md), proposed); Opengrep, zizmor and Linux are missing. M8: archives open, installers do not. Documents of Office are read as text, PDF files are not ([decision 0018](decisions/0018-text-of-documents.md)). |
-| Being built | M10: [decision 0015](decisions/0015-git-and-github.md) is proposed, not yet approved. M11: a model that looks at pictures waits for [decision 0020](decisions/0020-pictures-for-a-model.md). |
+| Built | M0 to M4, M6, M7, M9, M11 |
+| Partly built | M5: comparing branches works, and Gitleaks on macOS ([decision 0016](decisions/0016-scanners-of-others.md), proposed); Opengrep, zizmor and Linux are missing. M8: archives open, installers do not. Documents of Office and PDF files are read as text ([decision 0018](decisions/0018-text-of-documents.md)). |
+| Being built | M10: [decision 0015](decisions/0015-git-and-github.md) is proposed, not yet approved. |
 
 | # | Milestone | Delivers | Needs from [Gezel](gezel-workstream.md) |
 | --- | --- | --- | --- |
@@ -26,7 +26,7 @@ Everything is built except parts of M5 and M8 that run other programs, in Gezel'
 | **M8** | [Release files](releases.md) | zip, tgz, deb and asar, also nested; later exe, msi and others | **G-1** |
 | **M9** | [Websites](websites.md) | Read and analyze a site; detect changes; look for exposed files on sites you prove you own | — |
 | **M10** | Git and GitHub | A Git view: a branch compared with its base, work not committed yet, the commit behind a finding; pull requests through `gh`; `git` for repositories the reader cannot open | — |
-| **M11** | [Wording](scan-pipeline.md#wording) | Private details, security notes, language and leftovers of AI agents in the user's own files, in a tab of their own; "It's OK"; a check before a push; later pictures | G-3 helps |
+| **M11** | [Wording](scan-pipeline.md#wording) | Private details, security notes, language and leftovers of AI agents in the user's own files, in a tab of their own; "It's OK"; a check before a push; a model on this computer that looks at pictures ([0020](decisions/0020-pictures-for-a-model.md)) | G-3 helps |
 
 Installers wait for signing certificates. An unsigned installer is the wrong start for a security tool.
 
@@ -62,7 +62,8 @@ Each of these is an automated test.
   in a question to a model.
 - **M11:** A project with swear words and private details has the same findings, report and SARIF file as one without. "It's OK"
   survives a renamed file and holds in a comparison. A password in a sentence becomes one finding, and its value is nowhere in
-  the store. No address, account number or listed name is in a question about wording to a model elsewhere.
+  the store. No address, account number or listed name is in a question about wording to a model elsewhere. No picture goes to
+  one, and none of a pull request goes to any. No byte of a picture's file is in what a model gets.
 
 ## The benchmark (Liniebench)
 

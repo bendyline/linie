@@ -90,7 +90,7 @@ export type Capability = z.infer<typeof CapabilitySchema>;
 export const CoverageSchema = z.strictObject({
   files: z.number().int(),
   analyzed: z.number().int(),
-  /** Among those analyzed: Office files, of which only the text was. */
+  /** Among those analyzed: Office and PDF files, of which only the text was. */
   documents: z.number().int(),
   /** Among the documents: those with parts that Linie could not read, such as pictures. */
   partlyRead: z.number().int(),

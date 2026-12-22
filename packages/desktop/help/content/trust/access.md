@@ -33,7 +33,8 @@ None until you choose one. They run on this computer, unless you choose one that
 under review and answer with text. They cannot open files, use the network or run anything.
 
 A model that is not on this computer never sees the passwords and keys that Linie knows. When it reads the
-[wording](../results/wording.md), Linie also hides addresses, numbers and names. No model sees your pictures or commit messages.
+[wording](../results/wording.md), Linie also hides addresses, numbers and names. No model sees your commit messages. Your pictures go to a model only if you turn
+that on, and only to one on this computer. Linie hands it a redrawn copy and never the file.
 
 ## Other programs
 

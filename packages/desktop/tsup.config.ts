@@ -1,3 +1,6 @@
+import { cpSync, realpathSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { dirname, join } from 'node:path';
 import { type Options, defineConfig } from 'tsup';
 
 const shared: Options = {
@@ -15,6 +18,20 @@ const shared: Options = {
   },
 };
 
+/** The character maps of pdf.js, for PDF files in Chinese, Japanese and Korean. */
+async function copyCharacterMaps(): Promise<void> {
+  const formats = join('..', 'engine', 'node_modules', '@bendyline', 'squisq-formats');
+  const { resolve } = createRequire(join(realpathSync(formats), 'package.json'));
+  // The document reader looks for them beside its own folder.
+  cpSync(
+    join(dirname(resolve('pdfjs-dist/package.json')), 'cmaps'),
+    join('dist', 'main', 'cmaps'),
+    {
+      recursive: true,
+    },
+  );
+}
+
 export default defineConfig([
   {
     ...shared,
@@ -31,6 +48,7 @@ export default defineConfig([
     outDir: 'dist/main',
     format: ['esm'],
     tsconfig: 'tsconfig.main.json',
+    onSuccess: copyCharacterMaps,
     // Some report libraries are CommonJS and expect `require`.
     banner: {
       js: "import { createRequire as linieRequire } from 'node:module'; const require = linieRequire(import.meta.url);",

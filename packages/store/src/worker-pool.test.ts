@@ -5,7 +5,13 @@ import { pathToFileURL } from 'node:url';
 import { afterEach, expect, it } from 'vitest';
 import { WorkerMemoryError, WorkerPool, WorkerTimeoutError } from './index.ts';
 
-type Request = { value?: number; spin?: boolean; crash?: boolean; fill?: boolean; who?: boolean };
+type Request = {
+  value?: number;
+  spin?: boolean;
+  crash?: boolean;
+  fill?: 'objects' | 'buffers';
+  who?: boolean;
+};
 
 // Answers `value` doubled, and `who` with the thread's id. `spin` never finishes, and `crash` ends
 // the thread. In a process, `fill` takes memory until there is none.
@@ -74,14 +80,16 @@ it('gives each job a process when asked, which can end without harm', async () =
     path,
     `import { spawnSync } from 'node:child_process';
     import { writeFileSync } from 'node:fs';
+    import { Worker } from 'node:worker_threads';
     const refused = (work) => { try { work(); return 0; } catch (error) { return error.code === 'ERR_ACCESS_DENIED' ? 1 : 0; } };
     process.on('message', ({ id, request }) => {
       if (request.spin) for (;;);
       if (request.crash) process.exit(1);
-      if (request.fill) for (const kept = []; ; ) kept.push({ kept: [kept.length] });
+      if (request.fill === 'objects') for (const kept = []; ; ) kept.push({ kept: [kept.length] });
+      if (request.fill === 'buffers') for (const kept = []; ; ) kept.push(Buffer.alloc(4_000_000, 1));
       if (request.who) return process.send({ id, response: process.pid });
       if (request.value === 99) {
-        return process.send({ id, response: refused(() => writeFileSync(import.meta.filename + '.new', '')) + refused(() => spawnSync(process.execPath)) + (process.env.PATH ? 0 : 1) });
+        return process.send({ id, response: refused(() => writeFileSync(import.meta.filename + '.new', '')) + refused(() => spawnSync(process.execPath)) + refused(() => new Worker('0', { eval: true, execArgv: [] })) + (process.env.PATH ? 0 : 1) });
       }
       process.send({ id, response: request.value * 2 });
     });`,
@@ -90,21 +98,23 @@ it('gives each job a process when asked, which can end without harm', async () =
     pool = new WorkerPool(pathToFileURL(path), {
       size: 1,
       jobsPerWorker: 1,
-      timeoutMs: 5_000,
+      timeoutMs: 20_000,
       processMemoryMb: 32,
     });
     expect(await pool.run({ who: true })).not.toBe(process.pid);
-    // It may write nothing, start nothing, and knows nothing of the user's.
-    expect(await pool.run({ value: 99 })).toBe(3);
+    // It may write nothing, start no program and no thread, and knows nothing of the user's.
+    expect(await pool.run({ value: 99 })).toBe(4);
     const results = await Promise.allSettled([
-      pool.run({ fill: true }),
+      pool.run({ fill: 'objects' }),
       pool.run({ value: 2 }),
+      pool.run({ fill: 'buffers' }),
       pool.run({ crash: true }),
       pool.run({ value: 3 }),
     ]);
     expect(results).toMatchObject([
       { reason: expect.any(WorkerMemoryError) },
       { value: 4 },
+      { reason: expect.any(WorkerMemoryError) },
       { reason: { message: 'A worker process stopped' } },
       { value: 6 },
     ]);

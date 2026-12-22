@@ -37,6 +37,7 @@ by Linie. Only G-1, G-5, G-8, G-10, G-12, G-13, G-16 to G-21 and G-23 have been 
 | G-26 | Run docbench's judge, by rubric or by matching items against a key, on what Liniebench's cases write | The Reports family, and how well a model describes an architecture in words | — |
 | G-27 | The window and the number of slots as options of a private host, not an environment variable | Questions about a whole project at once. Today every question has 32,768 tokens. | — |
 | G-28 | Embeddings on a private host, and the extraction of symbols of G-2 as a package | Search by meaning and outlines of files, only if the [index](systemic-analysis.md#3-the-project-index) shows that they help | — |
+| G-29 | Say in the list of models which ones can see. Today every entry says `images: false` (`packages/inference/src/http/routes/v1-models.ts`), also for a model that answers questions about pictures: Qwen 3.8 27B on MLX read 6 of 6 screenshots on 21 December 2026. And refuse a picture that the model will not get. By its code, llama.cpp without a projector leaves it out with only a line in the debug log, and MLX puts a note in its place if the vision part does not load. The model then answers about a picture that it never saw. | [Looking at pictures](ai-pipeline.md#looking-at-pictures). Linie believes the list, so until then it sends no picture and the setting has no effect. | — |
 
 ## Where the code is today
 

@@ -92,9 +92,9 @@ describe('readPng', () => {
     expect(gray).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
   });
 
-  it('shows what there is of a file that ends early, and unpacks no more than its size', () => {
-    const file = rawPng({ width: 2, height: 2, depth: 8, color: 0, rows: [0, 1, 2] });
-    expect([...readPng(file).data].filter((_, index) => index % 4 === 0)).toEqual([1, 2, 0, 0]);
+  it('refuses a file that ends early, and unpacks no more than its size', () => {
+    const half = rawPng({ width: 2, height: 2, depth: 8, color: 0, rows: [0, 1, 2] });
+    expect(() => readPng(half)).toThrow('ends too early');
     const bomb = rawPng({ width: 1, height: 1, depth: 8, color: 0, rows: Array(9_000).fill(0) });
     expect(() => readPng(bomb)).toThrow();
   });

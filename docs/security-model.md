@@ -17,7 +17,7 @@ stay true, how it is enforced, and what is not covered.
 | 1 | Models get no network and no file access. Linie may send a question to a model elsewhere, once the user has chosen one | Most steps give them no tools: Linie puts text in the question. A strategy that investigates with tools, and a conversation about a project, give them only Linie's, which read the store and take no URL, path on disk or command; Gezel runs the loop and adds none of its own. A file a person attaches is copied into the store first ([0003](decisions/0003-models-get-read-only-tools.md), [0010](decisions/0010-research-turns-run-by-gezel.md), [0011](decisions/0011-investigations.md)). [Models elsewhere](#models-elsewhere) get text and no tools | M4 |
 | 2 | Only the app downloads, and it records each request. Once the user has connected GitHub, `gh` reads from it for the app | One download module. Package checks use two fixed servers; an update of the security reference comes from GitHub and must be [signed](security-reference.md#updating-it); a website check uses the site you named and the public servers its pages load code from; `gh` gets only `GET` requests that Linie builds ([0015](decisions/0015-git-and-github.md)); `egress.log` | M7 |
 | 3 | Scanned content is never executed. `git` runs on a scanned repository only once the user has allowed it, and never where its settings start a program | No package manager runs in a scanned folder; Linie unpacks archives itself, in memory, and reads git's files with its own code. `git` gets a fixed list of commands that read ([0015](decisions/0015-git-and-github.md)) | M1 |
-| 4 | Scanners, and extractors that are programs of others, run in an OS sandbox. Linie's own document reader runs in a process with fewer rights | No network, read-only input, one output folder; without a sandbox they do not run. The document reader cannot write files or start programs ([0018](decisions/0018-text-of-documents.md)). Linie downloads a scanner only when the user adds it, in one version whose hash it knows ([0016](decisions/0016-scanners-of-others.md)) | M5 |
+| 4 | Scanners, and extractors that are programs of others, run in an OS sandbox. Linie's own document reader runs in a process with fewer rights | No network, read-only input, one output folder; without a sandbox they do not run. The document reader cannot write files, or start programs or threads ([0018](decisions/0018-text-of-documents.md)). Linie downloads a scanner only when the user adds it, in one version whose hash it knows ([0016](decisions/0016-scanners-of-others.md)) | M5 |
 | 5 | Configuration inside a scanned folder is never obeyed | Scanners get copies under names that Linie chose, and Linie's settings; the files are reported as findings | M2 |
 | 6 | AI cannot clear a deterministic finding | Findings are merged by rule; evidence is compared with the file ([0004](decisions/0004-ai-cannot-clear-findings.md)). A conversation adds a finding only after a second look, and can dismiss none | M4 |
 | 7 | Every file is accounted for | Scans record reviewed, skipped with a reason, or failed; reports show the counts. Each attached file, also inside an archive, is attached or refused with the reason | M2 |
@@ -83,7 +83,23 @@ The [wording check](scan-pipeline.md#wording) looks for private details, so it m
   this check. That covers what the fixed checks know, and no more.
 - **The security review is another matter.** It sends a model elsewhere whole files with only the secrets hidden, as
   [described above](#models-elsewhere). A listed name or an address in one goes along.
-- **No model sees a commit message or a picture.** Linie checks messages itself, and reads only what a picture's file says about it.
+- **No model sees a commit message.** Linie checks those itself.
+
+## Pictures
+
+Linie reads what a picture's file says about it, such as where it was taken, and shows no picture to a model unless you turn on
+**Have the model look at pictures too** ([0020](decisions/0020-pictures-for-a-model.md)). Then:
+
+- **Linie redraws each picture first.** The program that runs a model is not in a sandbox, and decoders of pictures have a long
+  history of flaws. So a process of its own decodes the picture, in JavaScript and with a limit on time and memory, and makes a
+  new PNG with the same colors. That process cannot write files or start programs. The model's program opens only that one.
+- **Only a model on this computer gets it**, because nothing in a picture can be hidden first.
+- **Only pictures in folders that you added.** Those of pull requests, websites, packages and releases can come from strangers, and
+  are not shown to a model.
+- **What the model reads there is untrusted**, and Linie cannot compare it with the file. It is shown as a remark, never as a
+  finding, with secrets and account numbers masked. The rest of the text is not kept.
+- A picture can hold text that speaks to the model. The model has no tools, so all that this can do is make it say less, or
+  something false, about that picture.
 
 ## Reports are input too
 
@@ -150,14 +166,14 @@ findings no more access than it needs.
 - **The inference engine is not sandboxed.** A bug in a model parser could be exploited by a malicious model file.
   [G-3](gezel-workstream.md) addresses this.
 - **Linux and Windows have no sandbox for scanners yet.** They stay off there until [G-1](gezel-workstream.md) is complete.
-- **Documents are read outside an OS sandbox.** The parsers for Office files run in a process that cannot write files or start
-  programs and gets no environment variables. Nothing but their own code keeps them from the network. The maintainer accepted
+- **Documents are read outside an OS sandbox.** The parsers for Office and PDF files run in a process that cannot write files or
+  start programs and gets no environment variables. Nothing but their own code keeps them from the network. The maintainer accepted
   this ([0018](decisions/0018-text-of-documents.md)).
 - **Only the text of a document is checked.** Pictures and macros in it are listed as not read.
 - **A scanner can be wrong.** The sandbox keeps it from doing harm, not from missing something. Linie counts a file as
   checked only if the scanner proves that it read all of it.
 - **Private details can be missed.** The checks know forms, such as an email address, and the names you list. They do not know who
-  is a customer, and a model can overlook it. What pictures show is not checked.
+  is a customer, and a model can overlook it. What pictures show is checked only by a model, and only if you want that.
 - **Installers are not opened.** Windows and Mac installers, 7z and xz files are listed as not opened.
 - **`gh` and `git` are not sandboxed.** `gh` has network access and a sign-in that can usually write. Linie asks it only to
   read, and only its own code enforces that. The check of git settings knows the ones that start programs today.

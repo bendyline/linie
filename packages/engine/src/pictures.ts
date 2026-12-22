@@ -15,7 +15,7 @@ const PROCESSES = 2;
 const IDLE_MS = 5_000;
 
 /**
- * Redraws pictures in processes of their own, which can read files and do nothing else. Each has
+ * Redraws pictures in processes of their own, which cannot write files or start programs. Each has
  * a limit on time and memory, so a picture built to stall the decoder ends its process and nothing
  * else.
  */

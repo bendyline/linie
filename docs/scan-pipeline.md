@@ -52,16 +52,17 @@ usually wrong teaches people to ignore the rest.
 
 ## Documents
 
-Word files, workbooks and slide decks are archives, so Linie reads the text in them first
-([0018](decisions/0018-text-of-documents.md)). PDF files are not read yet.
+The text in Word files, workbooks, slide decks and PDF files is packed, so Linie reads it out first
+([0018](decisions/0018-text-of-documents.md)).
 
-- **All of the text counts**, also hidden sheets, comments, notes, deleted text that is still in the file, link addresses and
-  properties. Each part gets a heading, and a finding names it: `costs.xlsx:12 (Sheet "Old" (hidden))`.
+- **All of the text counts**, also hidden sheets, comments, notes, deleted text that is still in the file, link addresses,
+  properties, and what a PDF has outside its pages, in scripts or in attached files. Each part gets a heading, and a finding
+  names it: `costs.xlsx:12 (Sheet "Old" (hidden))`.
 - **The checks for any text run on it**: secrets, hidden Unicode and text that instructs an AI. Other scanners get it too.
 - **Each document is read in a process of its own**, two at a time, with a limit on time and memory. One that stalls or fills the
   parser ends its process and nothing else.
-- **What was not read is listed**: pictures, macros, damaged parts, and parts over 16 MB or after the first 4 MB of text. A
-  password or a format from before 2007 is given as the reason why a file was not read.
+- **What was not read is listed**: pictures, pages with pictures, macros, damaged parts, and parts over 16 MB or after the first
+  4 MB of text. A password, damage or a format from before 2007 is given as the reason why a file was not read.
 - **The text is never stored.** The Files tab and a model's tools read it again when they need it.
 
 The code is in `document.ts`, `read-document.ts` and `document-worker.ts` in `packages/engine/src/analyzers`, and
@@ -93,7 +94,7 @@ looks for:
 | Private details | An export of customers used as a test file, card and account numbers, email addresses, your user name and home folder, internal host names, and names that you list in the settings |
 | Security notes | "known insecure", "disable auth for now" |
 | Language | Swear words and slurs, what an AI agent left behind, text that was to be replaced |
-| Pictures | Where a photo was taken and who made it, as its file says. Linie does not look at what a picture shows. |
+| Pictures | Where a photo was taken and who made it, as its file says. What a picture shows, only with a model. |
 
 - **Only your own text.** Packages, third-party folders and generated files are left out and counted. Example addresses, and
   contact details in files meant for them, such as `LICENSE`, are counted and not listed.
@@ -109,7 +110,7 @@ The code is in `packages/engine/src/wording`, with a version number of its own, 
 again. Words that are ordinary in code go into `ORDINARY` in `words.ts`. Try a change on several real projects here too.
 
 If you turn it on, a model [reads the wording as well](ai-pipeline.md#reading-the-wording), after the security review of a
-`project` or `full` scan.
+`project` or `full` scan. Another setting has it [look at pictures](ai-pipeline.md#looking-at-pictures) after that.
 
 ## Priority
 

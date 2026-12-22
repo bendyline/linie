@@ -34,6 +34,11 @@ export type FirstLook = FileAnalysis | { status: 'document' };
 export function analyzeContent(content: Buffer, kind: FileKind): FirstLook {
   // What runs as code by its name is no document, whatever is in it.
   if (kind === 'text' && isDocument(content)) return { status: 'document' };
+  return analyzeText(content, kind);
+}
+
+/** Run the checks on content as it is, whether it looks like a document or not. */
+export function analyzeText(content: Buffer, kind: FileKind): FileAnalysis {
   const text = decode(content.subarray(0, MAX_TEXT_BYTES + 1));
   if (text === null) {
     const reason = closedDocument(content);

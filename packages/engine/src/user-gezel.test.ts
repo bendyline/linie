@@ -114,6 +114,40 @@ describe("the user's own Gezel", () => {
     });
   });
 
+  it('gets a picture only for a model on this computer that can see', async () => {
+    const capabilities = {
+      ...{ text: true, tools: true, images: true, foregroundOnly: false, structuredOutput: true },
+    };
+    gezel.models = [
+      ...['cloud', 'this-computer'].map((runs_on) => ({
+        ...{ id: `see:${runs_on}`, object: 'model', created: 0, owned_by: 'see', name: runs_on },
+        ...{ availability: 'available', preparation: 'none', runs_on, capabilities },
+        ...(runs_on === 'cloud' ? { company: 'OpenAI' } : { locality: 'on-device' }),
+      })),
+      ...gezel.models,
+    ];
+    await engine.connectGezel();
+    const models = await engine.ai.listModels();
+    expect(models.filter(({ seesPictures }) => seesPictures).map(({ id }) => id)).toEqual([
+      'see:cloud',
+      'see:this-computer',
+    ]);
+    const ask = (model: string) =>
+      engine.ai.complete({
+        ...{ model, system: 'Look.', prompt: 'What is it?', schema: {}, maxTokens: 9 },
+        pictures: [Buffer.from('new')],
+      });
+    for (const id of ['see:cloud', CLOUD, 'ollama:tiny', 'unknown']) {
+      await expect(ask(id), id).rejects.toThrow('Only a model on this computer');
+    }
+    expect(gezel.questions).toEqual([]);
+    await ask('see:this-computer');
+    expect(gezel.questions[0]?.messages.at(-1)?.content).toEqual([
+      { type: 'image_url', image_url: { url: 'data:image/png;base64,bmV3' } },
+      { type: 'text', text: 'What is it?' },
+    ]);
+  });
+
   it('keeps the permission in a file of the user alone, and asks only once', async () => {
     await engine.connectGezel();
     const file = join(scratch, 'home', 'gezel-permission');

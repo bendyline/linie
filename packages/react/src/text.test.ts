@@ -74,5 +74,7 @@ it('says what could not be read in a document, with nothing hidden in the names'
       { reason: 'picture', count: 7, names: ['Slide 1', 'Slide\u202e 2'] },
       { reason: 'macros', count: 1, names: ['ppt/vbaProject.bin'] },
     ]),
-  ).toBe('7 pictures (Slide 1, Slide\\u{202e} 2 and more); 1 set of macros (ppt/vbaProject.bin)');
+  ).toBe(
+    '7 parts with pictures (Slide 1, Slide\\u{202e} 2 and more); 1 set of macros (ppt/vbaProject.bin)',
+  );
 });

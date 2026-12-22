@@ -161,17 +161,24 @@ export function remarksFrom(answer: PictureAnswer, identity: Identity): FileRema
     remarks.push({ kind: 'picture', term, quote, why, line: 1, part: 'text' });
   };
 
+  const text = answer.text.map((line) => line.replace(/[\p{Cc}\s]+/gu, ' ').slice(0, 500));
+  const checked = checkText(text.join('\n'), 'prose', identity).remarks;
+  // Said once: a fixed check can name the word, which can then be OK in the whole project.
+  const named = new Set(checked.flatMap(({ term }) => (term ? [term.toLowerCase()] : [])));
+
   for (const { kind, what, why } of answer.remarks) {
+    if (kind !== 'secret' && named.has(what.trim().toLowerCase())) continue;
     const quote = kind === 'secret' ? `${clean(answer.shows, 120)}: ${clean(what, 80)}` : what;
     add(null, clean(quote, MAX_LINE), clean(`${PICTURE_KINDS[kind]}. ${why}`, MAX_WHY));
   }
-  const text = answer.text.map((line) => line.replace(/[\p{Cc}\s]+/gu, ' ').slice(0, 500));
   for (const line of text) {
     if (hideSecrets(line) !== line) {
       add(null, clean(line, MAX_LINE), 'What looks like a password or key can be read in it');
     }
   }
-  for (const { kind, term, quote, why } of checkText(text.join('\n'), 'prose', identity).remarks) {
+  for (const { kind, term, quote, why } of checked) {
+    // A picture has no lines to tell apart, so a word counts once in it.
+    if (term && remarks.some((other) => other.term === term)) continue;
     const about = why ? `${REMARK_KIND_LABELS[kind]}. ${why}` : REMARK_KIND_LABELS[kind];
     add(term, clean(quote, MAX_LINE), `Text in the picture: ${about}`);
   }

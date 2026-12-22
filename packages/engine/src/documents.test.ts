@@ -24,6 +24,7 @@ import {
   paragraph,
   wordComments,
 } from './test-office.ts';
+import { makePdf, makePdfBomb } from './test-pdf.ts';
 
 // Joined at run time, so that this file does not itself look like it holds secrets.
 const key = (end: string) => ['AKIA', `Q3Z7KD2MW5XRVP${end}`].join('');
@@ -172,6 +173,67 @@ describe('a scan', () => {
     expect(talk?.unread?.[0]?.names).toHaveLength(5);
   });
 
+  it('finds what hides in a PDF, and names the place', async () => {
+    write({
+      'plan.pdf': makePdf(
+        [
+          { lines: ['Welcome'], outside: ORDER },
+          { lines: [`key: ${key('PA')}`], note: `Use ${key('PB')}` },
+        ],
+        { before: [{ lines: [`Draft with ${key('PC')}`] }], script: `sign('${key('PD')}')` },
+      ),
+    });
+    await engine.scan('app');
+    expect(found()).toEqual([
+      'plan.pdf injection/override, Page 1 (outside the page)',
+      'plan.pdf secret/aws-access-key, Document, scripts',
+      'plan.pdf secret/aws-access-key, Page 1, deleted text',
+      'plan.pdf secret/aws-access-key, Page 2',
+      'plan.pdf secret/aws-access-key, Page 2 (notes and fields)',
+    ]);
+    expect(engine.result('app').coverage).toMatchObject({ analyzed: 1, documents: 1 });
+    expect(await engine.file('app', 'plan.pdf')).toMatchObject({ textNote: 'document' });
+  });
+
+  it('says what it could not read of a PDF', async () => {
+    const encrypted =
+      '/Encrypt << /Filter /Standard /V 1 /R 2 /P -4 /O <00> /U <00> >> /ID [<00> <00>]';
+    write({
+      'scan.pdf': makePdf([{ lines: ['Welcome'] }, { lines: [], picture: true }]),
+      'broken.pdf': makePdf([{ lines: ['Welcome'] }]).subarray(0, 60),
+      'locked.pdf': makePdf([{ lines: ['Welcome'] }], { trailer: encrypted }),
+    });
+    await engine.scan('app');
+    expect(engine.result('app').coverage).toMatchObject({
+      ...{ files: 3, analyzed: 1, documents: 1, partlyRead: 1, binary: 2, failed: 0 },
+    });
+    expect((await engine.file('app', 'scan.pdf'))?.unread).toEqual([
+      { reason: 'picture', count: 1, names: ['Page 2'] },
+    ]);
+    const problem = async (path: string) => (await engine.file('app', path))?.problem;
+    expect(await problem('broken.pdf')).toBe('It is damaged');
+    expect(await problem('locked.pdf')).toBe('It is protected with a password');
+  });
+
+  it('checks a text that only looks like a PDF', async () => {
+    write({
+      'README.md': `%PDF-1.7\n\n${ORDER}\n`,
+      'old.txt': Buffer.from(`%PDF-1.7 caf\xe9\n\n${ORDER}\n`, 'latin1'),
+      // Both at once: a reader of PDF files does not show the comment.
+      'both.pdf': Buffer.concat([
+        makePdf([{ lines: ['Welcome'] }], { isText: true }),
+        Buffer.from(`% ${ORDER}\n`),
+      ]),
+    });
+    await engine.scan('app');
+    expect(found()).toEqual([
+      'README.md injection/override, undefined',
+      'both.pdf injection/override, The file as plain text',
+      'old.txt injection/override, undefined',
+    ]);
+    expect(await engine.file('app', 'README.md')).toMatchObject({ problem: null, unread: null });
+  });
+
   it('checks a document once, and again when it changes', async () => {
     write({ 'plan.docx': makeWord(paragraph('one')) });
     expect((await engine.scan('app')).total).toBe(1);
@@ -210,6 +272,20 @@ describe('the limits', () => {
       expect(good).toHaveLength(3);
       for (const analysis of good) expect(analysis).toMatchObject({ status: 'analyzed', lines: 2 });
       expect(await documents.read({ content: bomb() })).toBeNull();
+    } finally {
+      await documents.close();
+    }
+  });
+
+  it('end a document that needs too much memory outside of its objects', async () => {
+    const documents = new Documents({ memoryMb: 128 });
+    try {
+      const content = makePdfBomb(3_000);
+      expect(content.length).toBeLessThan(5_000_000);
+      expect(await documents.check({ content })).toEqual({
+        ...{ status: 'too-large', reason: 'Reading it took too much memory' },
+      });
+      expect(await documents.check(ok)).toMatchObject({ status: 'analyzed' });
     } finally {
       await documents.close();
     }

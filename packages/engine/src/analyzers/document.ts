@@ -1,12 +1,12 @@
 import type { UnreadParts } from '@bendyline/linie';
 
 /**
- * Word files, workbooks and slide decks. They are archives, so no check could read them as they
- * are. Linie reads the text in them instead: all of it, as one text with a heading for each place
- * (decision 0018).
+ * Word files, workbooks, slide decks and PDF files. Their text is packed, so no check could read
+ * them as they are. Linie reads the text in them instead: all of it, as one text with a heading for
+ * each place (decision 0018).
  */
 
-export type DocumentFormat = 'docx' | 'xlsx' | 'pptx';
+export type DocumentFormat = 'docx' | 'xlsx' | 'pptx' | 'pdf';
 
 /** Where a part of a document's text begins, and what a person would call that place. */
 export interface Section {
@@ -33,9 +33,22 @@ const ZIP_START = Buffer.from('PK\x03\x04', 'latin1');
 const OFFICE_PART = '[Content_Types].xml';
 const OLD_OFFICE_START = Buffer.from('d0cf11e0a1b11ae1', 'hex');
 
-/** Whether content looks like an Office file. Only reading it can tell for sure. */
+const PDF_START = '%PDF-';
+/** Readers of PDF files accept anything before the header, up to here. */
+const PDF_START_WITHIN = 1024;
+
+/** Whether content looks like a document. Only reading it can tell for sure. */
 export function isDocument(content: Buffer): boolean {
+  return isOffice(content) || isPdf(content);
+}
+
+function isOffice(content: Buffer): boolean {
   return content.subarray(0, 4).equals(ZIP_START) && content.includes(OFFICE_PART);
+}
+
+/** Also true for a text that speaks of PDF files near its start. */
+export function isPdf(content: Buffer): boolean {
+  return !isOffice(content) && content.subarray(0, PDF_START_WITHIN).includes(PDF_START);
 }
 
 /** Why the text of an Office file cannot be read, or undefined for any other content. */

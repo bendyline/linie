@@ -40,6 +40,7 @@ These come with the packages that Linie is built from.
 | Noto Emoji | OFL-1.1 | Copyright 2013-2026 Google LLC | `@bendyline/squisq-formats` |
 | DejaVu Sans, DejaVu Sans Mono | Bitstream Vera and Arev font licenses | Copyright (c) 2003 Bitstream, Inc.; copyright (c) 2006 Tavmjong Bah. DejaVu changes are in the public domain. | `@bendyline/squisq-formats` |
 | [Font Awesome Free](https://fontawesome.com) | Icons CC BY 4.0, fonts OFL-1.1, code MIT | Fonticons, Inc. | `@bendyline/squisq-formats` |
+| Character maps for Chinese, Japanese and Korean | BSD-3-Clause | Copyright 1990-2009 Adobe Systems Incorporated | `pdfjs-dist`, through `@bendyline/squisq-formats` |
 | [Codicons](https://github.com/microsoft/vscode-codicons) | Icons CC BY 4.0, code MIT | Microsoft Corporation | `monaco-editor` |
 
 ## Packages

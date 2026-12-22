@@ -27,13 +27,14 @@ Each finding names its **Rule**. The first part of it says which check found it:
 Linie tells what kind a file is by its name and where it sits. Files that are not text are only recorded, and files over
 4 MB are too large to check. See [Files and the wall](files-and-the-wall.md).
 
-## Word, Excel and PowerPoint files
+## Word, Excel, PowerPoint and PDF files
 
-Linie reads all the text in them, also hidden sheets, comments, notes and deleted text that is still in the file. The checks
-for every text file run on it. A finding names the place, such as "Slide 2", and the Files tab shows the text that Linie read.
+Linie reads all the text in them, also hidden sheets, comments, notes, text outside a page and deleted text that is still in the
+file. The checks for every text file run on it. A finding names the place, such as "Slide 2" or "Page 3", and the Files tab shows
+the text that Linie read.
 
-Linie does not read pictures or macros in a document. The Files tab lists them under "Not read". A document with a password, or
-one from before Office 2007, is only recorded.
+Linie does not read pictures or macros in a document. A scanned page is a picture too. The Files tab lists them under "Not
+read". A document with a password, or one from before Office 2007, is only recorded.
 
 ## Hidden characters
 

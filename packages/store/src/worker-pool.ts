@@ -1,6 +1,10 @@
-import { fork } from 'node:child_process';
+import { execFile, fork } from 'node:child_process';
+import { readFile } from 'node:fs/promises';
 import { availableParallelism } from 'node:os';
+import { promisify } from 'node:util';
 import { Worker, parentPort } from 'node:worker_threads';
+
+const run = promisify(execFile);
 
 /** Jobs sent ahead to each worker, so it never waits for the main thread. */
 const JOBS_PER_WORKER = 4;
@@ -37,8 +41,9 @@ export interface WorkerPoolOptions {
   jobsPerWorker?: number;
   /**
    * For jobs that a hostile file can make run out of memory. Each worker is then a process of its
-   * own with at most this much, which can read files but not write any or start a program. A thread
-   * is not enough: when one runs out of memory, it can end the whole program.
+   * own with at most this much for its objects, and `BUFFERS_MB` more for everything else. It can
+   * read files but not write any, or start a program or a thread. To be a thread itself is not
+   * enough: when one runs out of memory, it can end the whole program.
    */
   processMemoryMb?: number;
   /** End a worker that has had nothing to do for this long, which gives its memory back. */
@@ -199,6 +204,35 @@ function startThread<Message>(
   };
 }
 
+/** What a process may hold beyond the objects that V8 limits by itself: the program, and buffers. */
+const BUFFERS_MB = 1024;
+const WEIGH_EVERY_MS = 200;
+
+/**
+ * The megabytes a process holds, or 0 when the system does not say. V8 only limits its own objects,
+ * and a few megabytes of a hostile file can unpack to many gigabytes in a buffer. The process is
+ * then too busy to look by itself. A thread in it could, but Node's permission model lets every
+ * thread undo it, so a process that may start one is not limited at all.
+ */
+async function memoryOf(pid: number): Promise<number> {
+  const { SystemRoot = 'C:\\Windows' } = process.env;
+  const [program, ...args] =
+    process.platform === 'win32'
+      ? [`${SystemRoot}\\System32\\tasklist.exe`, '/FI', `PID eq ${pid}`, '/FO', 'CSV', '/NH']
+      : ['/bin/ps', '-o', 'rss=', '-p', String(pid)];
+  try {
+    const text =
+      process.platform === 'linux'
+        ? /^VmRSS:.*$/m.exec(await readFile(`/proc/${pid}/status`, 'utf8'))?.[0]
+        : (await run(program as string, args, { timeout: 5_000, windowsHide: true })).stdout;
+    // All of them end with a number of kilobytes, which Windows writes like "1,234 K".
+    const kilobytes = /(\d[\d.,\s]*)\D*$/.exec(text?.trim() ?? '')?.[1] ?? '0';
+    return Number(kilobytes.replace(/\D/g, '')) / 1024;
+  } catch {
+    return 0;
+  }
+}
+
 /** The end of what a process says as it dies tells why. */
 const LAST_WORDS = 8_000;
 const OUT_OF_MEMORY = /out of memory|heap limit|invalid (?:table|array) (?:size|length)/i;
@@ -211,7 +245,8 @@ function startProcess<Message>(
   fail: (error: Error) => void,
 ): Runner {
   const { SystemRoot } = process.env;
-  const child = fork(url, [], {
+  const child = fork(url, {
+    // Never `--allow-worker`: a thread can be started without any of these limits.
     execArgv: [
       ...execArgv,
       `--max-old-space-size=${memoryMb}`,
@@ -227,13 +262,31 @@ function startProcess<Message>(
   child.stderr?.setEncoding('utf8').on('data', (text: string) => {
     lastWords = (lastWords + text).slice(-LAST_WORDS);
   });
-  child.on('message', (message) => answered(message as Message));
+  let jobs = 0;
+  let isTooLarge = false;
+  let timer: NodeJS.Timeout | undefined;
+  /** Only while it has work, and most jobs are done before the first time. */
+  const weighSoon = () => {
+    timer ??= setTimeout(async () => {
+      if (jobs > 0 && child.pid && (await memoryOf(child.pid)) > memoryMb + BUFFERS_MB) {
+        isTooLarge = true;
+        child.kill('SIGKILL');
+      }
+      timer = undefined;
+      if (jobs > 0) weighSoon();
+    }, WEIGH_EVERY_MS).unref();
+  };
+  child.on('message', (message) => {
+    jobs -= 1;
+    answered(message as Message);
+  });
   child.on('error', fail);
   // Not `exit`, because then its last words can still be on their way.
   const closed = new Promise<void>((resolve) => {
     child.on('close', () => {
+      jobs = 0;
       fail(
-        OUT_OF_MEMORY.test(lastWords)
+        isTooLarge || OUT_OF_MEMORY.test(lastWords)
           ? new WorkerMemoryError('Needed more memory than allowed')
           : new Error('A worker process stopped'),
       );
@@ -242,7 +295,11 @@ function startProcess<Message>(
   });
   return {
     // It can have died a moment ago. Then `close` comes, and says so.
-    send: (message) => void child.send(message, () => {}),
+    send: (message) => {
+      jobs += 1;
+      child.send(message, () => {});
+      weighSoon();
+    },
     stop: () => {
       child.kill('SIGKILL');
       return closed;

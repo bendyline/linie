@@ -1397,7 +1397,7 @@ export class Engine {
       const content = contentOf(request);
       const text =
         content && isDocument(content)
-          ? (await this.#documents.read(request))?.text
+          ? ((await this.#documents.read(request))?.text ?? decode(content))
           : content && decode(content);
       if (!text) return null;
       const first = Math.max(0, line - 1 - context);

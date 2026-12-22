@@ -1,6 +1,6 @@
 # 0018 — Documents are read as text, all of it
 
-Status: Accepted (2026-12), approved by the maintainer on 2026-12-21. Built for Word, Excel and PowerPoint. Amends rule 4 of the
+Status: Accepted (2026-12), approved by the maintainer on 2026-12-21. Built for Word, Excel, PowerPoint and PDF. Amends rule 4 of the
 [security model](../security-model.md): the document reader runs in a process with fewer rights, but without an OS sandbox.
 
 ## Context
@@ -27,13 +27,20 @@ text and leaves nothing out on purpose. It is in squisq, not in Linie, because t
 built-in checks for any text, the scanners of [0016](0016-scanners-of-others.md), the Files tab and the tools of models all get
 that same text. A file counts as a document by its content, unless its name says that it runs as code.
 
+**To look like a PDF switches no check off.** Readers of PDF files accept text before the header, so a README can look like one.
+What cannot be read as a PDF is checked as the text it is. A PDF that is also plain text from start to end gets both.
+
 **The text is never stored.** It can hold passwords, and Linie promises to keep only hashes and short quotations of a folder. So
 it is read again each time something needs it. Only the results are kept, with the hash of the content.
 
-**A process of its own reads each document**, with 2 GB of memory and two minutes at most. It gets none of the user's environment
-variables, and Node's permission model keeps it from writing files and starting programs. A thread was tried first. When a
+**A process of its own reads each document**, with two minutes and 2 GB of memory for its objects, or 3 GB for everything. It gets none of the user's environment
+variables, and Node's permission model keeps it from writing files and starting programs or threads. A thread was tried first. When a
 document made it run out of memory, V8 sometimes ended all of Linie with it. The parser takes a second for every 1 to 3 MB of
 markup and up to 200 times its size in memory, so 2 MB of file can be enough.
+
+**Linie watches that memory from outside.** V8 limits only its own objects, but pdf.js unpacks a page into a buffer, and a PDF of
+6 MB passed 3 GB within three seconds. Linie asks the system every 200 ms how much the process holds, and ends it above the
+limit. A thread inside would be simpler, but a process that may start threads can start one without any of its limits.
 
 **That process has no OS sandbox**, and the maintainer accepts this. People mostly check documents of their own. What remains is
 a document from a stranger, in a repository or a package, that exploits a flaw in the parser. Such code could read the user's
@@ -48,8 +55,9 @@ damage, or a limit that it reached. That is final for its content, so a hostile 
 
 **The Markdown converters stay for reading**, should Linie show documents one day. They never feed a check.
 
-**Word, Excel and PowerPoint come first**, PDF after them. A PDF needs its own work: text outside the page, notes and attached
-files are missing from squisq's import as well.
+**A PDF is read with pdf.js**, which squisq uses already. Its text function leaves out what is outside the page and what is
+invisible, so squisq also goes through the drawing commands. Notes, form fields, scripts, bookmarks, attached files and earlier
+versions that are still in the file count too.
 
 ## Alternatives considered
 
@@ -65,9 +73,14 @@ files are missing from squisq's import as well.
 ## Consequences
 
 - Linie needs a release of `@bendyline/squisq-formats` that has the function. Until then only a linked checkout has it.
-- Files from strangers now reach `jszip` and `@xmldom/xmldom`, which Linie installs already. A flaw in them would matter more
-  than before.
-- Pictures are not read, so a scanned page or a screenshot of a password goes unseen, and Linie says that it was not read.
+- Files from strangers now reach `jszip`, `@xmldom/xmldom` and `pdfjs-dist`, which Linie installs already. A flaw in them would
+  matter more than before.
+- Pictures are not read, so a scanned page or a screenshot of a password goes unseen, and Linie says that it was not read. For a
+  PDF it names the pages that have pictures.
+- A PDF can give a replacement text for what it draws (`ActualText`). pdf.js does not tell it, so Linie neither reads it nor says so.
+- The font of a PDF decides which letters its codes stand for. When they are unreadable, Linie lists the page as damaged. A font
+  that gives other letters than it draws goes unnoticed.
+- The app carries the character maps of pdf.js, 1.6 MB. Without them, some PDFs in Chinese, Japanese and Korean have no text.
 - Workbooks give dates and percentages as the numbers that Excel stores.
 - Files of Office before 2007, and Excel's binary format, stay unread.
 - More text means more false alarms. In 120 public workbooks and 8 other documents, Linie's own checks had none, and Gitleaks

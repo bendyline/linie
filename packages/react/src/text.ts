@@ -13,10 +13,14 @@ export function amount(value: number, singular: string, plural = `${singular}s`)
 }
 
 const UNREAD: Record<UnreadParts['reason'], [one: string, more: string]> = {
-  picture: ['picture', 'pictures'],
+  picture: ['part with a picture', 'parts with pictures'],
   macros: ['set of macros', 'sets of macros'],
   binary: ['part that is not text', 'parts that are not text'],
   malformed: ['damaged part', 'damaged parts'],
+  unsupported: [
+    'part of a kind that Linie does not know',
+    'parts of kinds that Linie does not know',
+  ],
   limit: ['part that is too large', 'parts that are too large'],
 };
 

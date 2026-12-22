@@ -89,12 +89,13 @@ export function readPng(content: Buffer): Pixels {
       columns > 0 && rows > 0 ? sum + rows * (rowBytes(columns) + 1) : sum,
     0,
   );
-  const raw = Buffer.alloc(expected);
-  // A file that ends early shows what is there, as in every viewer.
-  inflateSync(Buffer.concat(chunks.get('IDAT') ?? []), {
+  const raw = inflateSync(Buffer.concat(chunks.get('IDAT') ?? []), {
     maxOutputLength: expected + 1024,
+    // Many viewers show a file whose colors are all there and whose checksum is not.
     finishFlush: constants.Z_SYNC_FLUSH,
-  }).copy(raw);
+  });
+  // A picture that is only half there would count as looked at.
+  if (raw.length < expected) throw new Error('The file ends too early');
 
   const data = new Uint8Array(width * height * 4);
   const most = 2 ** depth - 1;

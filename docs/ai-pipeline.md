@@ -84,7 +84,25 @@ find: a customer in a comment, a flaw that someone described and left, an agent 
 - **For a model elsewhere**, Linie hides more than secrets. See the
   [security model](security-model.md#wording-and-private-details).
 
-[Liniebench](liniebench.md#cases) has cases for it, which count for no score.
+[Liniebench](liniebench.md#cases) has cases for it, which count for no score. On 21 December 2026, Qwen 3.8 27B answered all 24 cases
+of `dev` well, after the questions had been tuned on them, and all 12 of `test`.
+
+## Looking at pictures
+
+With `reviewPictures` on, a model on this computer that can see looks at the pictures in the user's folders
+([0020](decisions/0020-pictures-for-a-model.md)). It is off by default. Linie asks Gezel which models can see, and today Gezel's
+list says that none can ([G-29](gezel-workstream.md)), so no picture is looked at until that is fixed.
+
+- **One picture for each question**, redrawn by Linie as a PNG of at most 2 megapixels. PNG and JPEG files up to 8 MB and 20
+  megapixels are redrawn, and icons are left out. The coverage says how many pictures were left out, and why.
+- **The model says what it sees and copies the text that matters**, such as names, addresses and keys. Linie runs its fixed
+  checks on that text, as a model that copies a line often does not notice what is in it.
+- **All of it is a remark**, shown under Pictures. Nothing here can be compared with the file, so none of it is a finding.
+
+On 21 December 2026, Qwen 3.8 27B on MLX looked at 14 pictures, asked by a test script that did not go by Gezel's list. It read all
+six screenshots of Linie, and called folders of temporary files private, so the question now says that they are fine. Then it
+got eight pictures with invented content. It found the list of customers, the password and the private chat in three of them, and
+said nothing about the other five. That shows that it works, and is too little to say how well.
 
 ## The ladder
 

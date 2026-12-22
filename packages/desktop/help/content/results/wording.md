@@ -16,7 +16,7 @@ a [report](reports.md). Linie reads only your own files for it. It leaves out pa
   contacts in files meant for them, such as a license.
 - **Security notes:** text such as "known insecure" or "disable the login check for now". It tells an attacker where to look.
 - **Language:** swear words and slurs, chat that an AI agent left in a comment, and text that was to be replaced.
-- **Pictures:** where a photo was taken and who made it, if its file says so. Linie does not look at what a picture shows.
+- **Pictures:** where a photo was taken and who made it, if its file says so. What a picture shows takes a model, see below.
 
 **Who sees it** tells you whether a text reaches everyone who uses your program, readers of its documents, or only developers.
 
@@ -44,6 +44,14 @@ for yourself. A likely password is under [Findings](findings.md), because it has
 If your model is not on this computer, Linie first hides the secrets, addresses, numbers and names that it knows, and does not
 send a file that lists people. This is only about the wording. For the security review, such a model gets whole files with
 only the secrets hidden. See [What Linie can access](../trust/access.md).
+
+## Pictures
+
+A screenshot can give away a list of customers, a password or your home folder. Turn on **Have the model look at pictures too** in
+**Settings…**, and a scan with a model also looks at the PNG and JPEG files in your own folders. It takes one question for each
+picture, and only a model on this computer that can see does it. What it says is listed here under **Pictures**, also when it
+read a password there: check the picture yourself. This tab also says how many pictures the model looked at, and why not at the
+others.
 
 ## Before others see it
 
