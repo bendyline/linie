@@ -50,6 +50,9 @@ export interface WorkerPoolOptions {
   idleMs?: number;
 }
 
+/** A timer this late means that the computer slept, which is no fault of the job. */
+const SLEPT_MS = 1_000;
+
 /** A job ran longer than the pool allows. */
 export class WorkerTimeoutError extends Error {}
 /** A job needed more memory than the pool allows. */
@@ -174,7 +177,9 @@ export class WorkerPool<Request, Response> {
       return;
     }
     if (this.#timeoutMs === undefined) return;
+    const due = performance.now() + this.#timeoutMs;
     member.timer = setTimeout(() => {
+      if (performance.now() - due > SLEPT_MS) return this.#watch(member);
       const [stuck, ...waiting] = member.jobs.values();
       member.jobs.clear();
       this.#members.delete(member);

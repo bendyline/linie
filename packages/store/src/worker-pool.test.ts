@@ -10,16 +10,18 @@ type Request = {
   spin?: boolean;
   crash?: boolean;
   fill?: 'objects' | 'buffers';
+  waitMs?: number;
   who?: boolean;
 };
 
-// Answers `value` doubled, and `who` with the thread's id. `spin` never finishes, and `crash` ends
-// the thread. In a process, `fill` takes memory until there is none.
+// Answers `value` doubled, after `waitMs` if given, and `who` with the thread's id. `spin` never
+// finishes, and `crash` ends the thread. In a process, `fill` takes memory until there is none.
 const worker = new URL(
   `data:text/javascript,${encodeURIComponent(`
     import { parentPort, threadId } from 'node:worker_threads';
     parentPort.on('message', ({ id, request }) => {
       if (request.spin) for (;;);
+      if (request.waitMs) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, request.waitMs);
       if (request.crash) process.exit(1);
       if (request.who) return parentPort.postMessage({ id, response: threadId });
       if (request.value < 0) return parentPort.postMessage({ id, error: 'negative' });
@@ -56,6 +58,15 @@ it('gives up on a stuck job but still runs the ones behind it', async () => {
     { value: 4 },
     { value: 6 },
   ]);
+});
+
+it('blames no job for time in which the computer slept', async () => {
+  pool = new WorkerPool(worker, { size: 1, timeoutMs: 1_000 });
+  await pool.run({ value: 1 });
+  const job = pool.run({ value: 2, waitMs: 2_500 });
+  // Nothing here runs meanwhile. Then the timer is late, and the job still not done.
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2_100);
+  expect(await job).toBe(4);
 });
 
 it('keeps working after a thread dies', async () => {

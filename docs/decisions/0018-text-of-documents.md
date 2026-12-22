@@ -84,6 +84,7 @@ versions that are still in the file count too.
 - Workbooks give dates and percentages as the numbers that Excel stores.
 - Files of Office before 2007, and Excel's binary format, stay unread.
 - More text means more false alarms. In 120 public workbooks and 8 other documents, Linie's own checks had none, and Gitleaks
-  had two, both the id of a data connection and both of low confidence.
+  had two, both the id of a data connection and both of low confidence. In 306 public PDF files, only one had any: a test file
+  that lists control characters.
 - The packaged app has to let Electron run as Node (the `RunAsNode` fuse). Without it, every document would fail to be read.
 - Names of sheets and slides come from the document. They are untrusted text wherever Linie shows them.
