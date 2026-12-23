@@ -15,8 +15,11 @@ function secret(id: string, title: string, severity: Rule['severity'] = 'high'):
   };
 }
 
-/** Tokens whose fixed prefix makes a false match unlikely. The first group is the secret. */
-const TOKENS: readonly [Rule, RegExp][] = [
+/**
+ * Tokens whose fixed prefix makes a false match unlikely. The first group is the secret. Some also
+ * name text that is in every match, because to look for that first is much faster.
+ */
+const TOKENS: readonly [Rule, RegExp, string?][] = [
   [secret('aws-access-key', 'An AWS access key'), /\b((?:AKIA|ASIA)[A-Z2-7]{16})\b/g],
   [
     secret('github-token', 'A GitHub token', 'critical'),
@@ -36,6 +39,7 @@ const TOKENS: readonly [Rule, RegExp][] = [
   [
     secret('openai-key', 'An OpenAI API key'),
     /\b(sk-(?:proj-|svcacct-)?[A-Za-z0-9_-]{20,200}T3BlbkFJ[A-Za-z0-9_-]{20,})/g,
+    'T3BlbkFJ',
   ],
   [secret('huggingface-token', 'A Hugging Face token'), /\b(hf_[A-Za-z0-9]{34,})\b/g],
   [secret('sendgrid-key', 'A SendGrid key'), /\b(SG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43})/g],
@@ -68,7 +72,8 @@ interface Found {
 }
 
 function* findSecrets(text: string): Generator<Found> {
-  for (const [rule, pattern] of TOKENS) {
+  for (const [rule, pattern, needed] of TOKENS) {
+    if (needed && !text.includes(needed)) continue;
     for (const match of text.matchAll(pattern)) {
       const value = match[1] as string;
       // Documentation uses obviously fake tokens such as `AKIAIOSFODNN7EXAMPLE`.

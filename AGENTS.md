@@ -79,7 +79,7 @@ Reading git state is fine.
 - **The UI is blocky.** No rounded corners, above all on buttons and text boxes. The [style guide](docs/style-guide.md)
   has the rest.
 - **Tests sit beside the code** as `name.test.ts`. Desktop window tests are in `packages/desktop/e2e`.
-- **Commit messages follow [Conventional Commits](https://www.conventionalcommits.org)**; CI checks them.
+- **Commit messages follow [Conventional Commits](https://www.conventionalcommits.org).**
 - **Record decisions** that are hard to reverse in [`docs/decisions`](docs/decisions/README.md).
 
 ## Design documents

@@ -69,9 +69,10 @@ function isInside(parent: string, child: string): boolean {
   return path === '' || (!path.startsWith('..') && !isAbsolute(path));
 }
 
+/** Windows has short names for folders too, such as `RUNNER~1`. Only `native` knows what they stand for. */
 function real(path: string): string {
   try {
-    return realpathSync(path);
+    return realpathSync.native(path);
   } catch {
     return resolve(path);
   }

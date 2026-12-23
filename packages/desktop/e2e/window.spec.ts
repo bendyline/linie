@@ -23,6 +23,9 @@ const executablePath = createRequire(import.meta.url)('electron') as string;
 // They share one window and build on each other, so after a failure the rest says nothing.
 test.describe.configure({ mode: 'serial' });
 
+/** Set on the page, because macOS makes a window no larger than the screen, and CI has a small one. */
+const SIZE = { width: 1200, height: 800 };
+
 let app: ElectronApplication;
 let page: Page;
 let scratch: string;
@@ -54,6 +57,7 @@ test.beforeAll(async () => {
     env: { ...(process.env as Record<string, string>), LINIE_HOME: join(scratch, 'home') },
   });
   page = await app.firstWindow();
+  await page.setViewportSize(SIZE);
 });
 
 test.afterAll(async () => {
@@ -428,7 +432,6 @@ test('has help that can be read, followed and searched', async () => {
   const article = help.getByRole('region', { name: 'Article', exact: true });
   const chosen = list.locator('[aria-current="true"]');
   const title = article.getByRole('heading', { level: 2 }).first();
-  const size = { width: 1200, height: 800 };
   const picture = async (name: string) => {
     const folder = process.env.LINIE_SCREENSHOTS;
     for (const colorScheme of folder ? (['light', 'dark'] as const) : []) {
@@ -468,20 +471,14 @@ test('has help that can be read, followed and searched', async () => {
   await expect(title).toHaveText('Dismissing a finding');
 
   // In a narrow window, one part at a time.
-  const resize = (bounds: { width: number; height: number }) =>
-    app.evaluate(
-      ({ BrowserWindow }, to) =>
-        BrowserWindow.getAllWindows()[0]?.setContentSize(to.width, to.height),
-      bounds,
-    );
-  await resize({ width: 700, height: 600 });
+  await page.setViewportSize({ width: 700, height: 600 });
   await expect(list).toBeHidden();
   await picture('narrow');
   await article.getByRole('button', { name: 'Articles' }).click();
   await expect(article).toBeHidden();
   await list.getByRole('button', { name: /^Findings from AI/ }).click();
   await expect(title).toHaveText('Findings from AI');
-  await resize(size);
+  await page.setViewportSize(SIZE);
   await expect(list).toBeVisible();
   expect(serverHits).toEqual([]);
 });
