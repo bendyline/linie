@@ -242,6 +242,21 @@ async function memoryOf(pid: number): Promise<number> {
 const LAST_WORDS = 8_000;
 const OUT_OF_MEMORY = /out of memory|heap limit|invalid (?:table|array) (?:size|length)/i;
 
+/**
+ * Windows programs get these from the user even when they are left out, but not when they are blank.
+ * They hold the user's name and folders.
+ */
+const BLANK_ON_WINDOWS = {
+  HOMEDRIVE: '',
+  HOMEPATH: '',
+  LOGONSERVER: '',
+  PATH: '',
+  TEMP: '',
+  USERDOMAIN: '',
+  USERNAME: '',
+  USERPROFILE: '',
+};
+
 function startProcess<Message>(
   url: URL,
   execArgv: string[],
@@ -259,7 +274,11 @@ function startProcess<Message>(
       '--allow-fs-read=*',
     ],
     // Nothing of the user's, such as keys. In the app, the first makes Electron be Node.
-    env: { ELECTRON_RUN_AS_NODE: '1', ...(SystemRoot && { SystemRoot }) },
+    env: {
+      ELECTRON_RUN_AS_NODE: '1',
+      ...(SystemRoot && { SystemRoot }),
+      ...(process.platform === 'win32' && BLANK_ON_WINDOWS),
+    },
     serialization: 'advanced',
     stdio: ['ignore', 'ignore', 'pipe', 'ipc'],
   });

@@ -100,7 +100,7 @@ it('gives each job a process when asked, which can end without harm', async () =
       if (request.fill === 'buffers') for (const kept = []; ; ) kept.push(Buffer.alloc(4_000_000, 1));
       if (request.who) return process.send({ id, response: process.pid });
       if (request.value === 99) {
-        return process.send({ id, response: refused(() => writeFileSync(import.meta.filename + '.new', '')) + refused(() => spawnSync(process.execPath)) + refused(() => new Worker('0', { eval: true, execArgv: [] })) + (process.env.PATH ? 0 : 1) });
+        return process.send({ id, response: refused(() => writeFileSync(import.meta.filename + '.new', '')) + refused(() => spawnSync(process.execPath)) + refused(() => new Worker('0', { eval: true, execArgv: [] })) + (['PATH', 'HOME', 'USERNAME', 'USERPROFILE', 'TEMP'].some((name) => process.env[name]) ? 0 : 1) });
       }
       process.send({ id, response: request.value * 2 });
     });`,

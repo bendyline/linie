@@ -24,7 +24,7 @@ const SIBLINGS = ['gezel', 'squisq'];
  * Packages that npm does not have yet. Declaring one would make every `pnpm` command fail, as
  * pnpm first tries to install it. Once it is on npm, declare it and take it off this list.
  */
-const UNPUBLISHED = { '@bendyline/linie-engine': ['@bendyline/gezel-sandbox'] };
+const UNPUBLISHED = {};
 const root = resolve(import.meta.dirname, '..');
 const [mode, sibling, ...only] = process.argv.slice(2);
 

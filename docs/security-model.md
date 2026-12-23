@@ -156,7 +156,7 @@ findings no more access than it needs.
 
 ## Our own supply chain
 
-- Dependencies are pinned to exact versions and wait seven days after release.
+- Dependencies are pinned to exact versions and wait seven days after release. Our own `@bendyline` packages do not wait.
 - An install fails if a package lost its provenance, comes from outside the registry, or wants to run an unapproved
   install script. Exceptions are listed, with reasons, in `pnpm-workspace.yaml`.
 - CI actions are pinned by commit. CI has read-only access, no secrets and no shared cache.

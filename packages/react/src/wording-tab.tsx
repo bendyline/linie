@@ -25,10 +25,10 @@ import { Split } from './split.tsx';
 import { amount } from './text.ts';
 
 const AUDIENCE_NAMES: Record<Audience, string> = {
-  users: 'Everyone who uses it',
-  readers: 'Readers of its documents',
-  developers: 'Developers who read the code',
-  tests: 'Developers who read the tests',
+  users: 'Software user interface',
+  readers: 'Documentation',
+  developers: 'In the code',
+  tests: 'In the tests',
 };
 
 /** More rows than this make the list slow, and nobody reads them all. */
@@ -119,12 +119,12 @@ export function WordingView({
     <section className="linie-fill" aria-label="Wording">
       <div className="linie-filters">
         <label>
-          Who sees it{' '}
+          Content visibility{' '}
           <select
             value={audience}
             onChange={(event) => setAudience(event.target.value as Audience)}
           >
-            <option value="all">Anyone</option>
+            <option value="all">Any</option>
             {AUDIENCES.map((value) => (
               <option key={value} value={value}>
                 {AUDIENCE_NAMES[value]}
@@ -159,7 +159,7 @@ export function WordingView({
             checked={showsAllowed}
             onChange={(event) => setShowsAllowed(event.target.checked)}
           />{' '}
-          What you said is OK
+          Reviewed and excluded items
         </label>
       </div>
       <output className="linie-status">{standing(wording)}</output>
@@ -347,7 +347,7 @@ function RemarkDetail({
         <dl>
           <dt>Kind</dt>
           <dd>{REMARK_KIND_LABELS[kind]}</dd>
-          <dt>Who sees it</dt>
+          <dt>Content visibility</dt>
           <dd>{AUDIENCE_NAMES[audience]}</dd>
         </dl>
         <div className="linie-toolbar">
@@ -410,10 +410,10 @@ function Allowances({
   wording: { allowances, remarks },
   onDisallow,
 }: Pick<WordingViewProps, 'wording' | 'onDisallow'>) {
-  if (allowances.length === 0) return <p>You have not said that anything is OK here.</p>;
+  if (allowances.length === 0) return <p>No reviewed and excluded items here.</p>;
   const counts = Map.groupBy(remarks, ({ allowed }) => allowed?.id);
   return (
-    <ul className="linie-programs linie-allowed" aria-label="What you said is OK">
+    <ul className="linie-programs linie-allowed" aria-label="Reviewed and excluded items">
       {allowances.map((allowance) => {
         const { id, scope, term, text } = allowance;
         return (

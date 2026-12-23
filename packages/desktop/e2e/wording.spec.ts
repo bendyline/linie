@@ -58,12 +58,12 @@ test('lists wording apart from findings, and forgets what is OK', async () => {
     await text.getByRole('button', { name: 'OK in this project' }).press('Enter');
     await expect(page.getByText('Nothing to look at here.')).toBeVisible();
 
-    await page.getByRole('checkbox', { name: 'What you said is OK' }).check();
-    const allowed = page.getByRole('list', { name: 'What you said is OK' });
+    await page.getByRole('checkbox', { name: 'Reviewed and excluded items' }).check();
+    const allowed = page.getByRole('list', { name: 'Reviewed and excluded items' });
     await expect(allowed).toContainText('In this project, 2 places here');
     await allowed.getByRole('button', { name: 'Show again' }).first().click();
     await expect(allowed.getByRole('listitem')).toHaveCount(1);
-    await page.getByRole('checkbox', { name: 'What you said is OK' }).uncheck();
+    await page.getByRole('checkbox', { name: 'Reviewed and excluded items' }).uncheck();
     await expect(list.getByRole('button')).toHaveCount(1);
 
     // None of this is about security.

@@ -33,8 +33,8 @@ importers:
   packages/bench:
     dependencies:
       '@bendyline/gezel':
-        specifier: 1.3.10
-        version: 1.3.10
+        specifier: 1.3.13
+        version: 1.3.13
       '@bendyline/linie':
         specifier: workspace:*
         version: link:../core
@@ -66,14 +66,14 @@ importers:
   packages/desktop:
     dependencies:
       '@bendyline/gezel-app-sdk':
-        specifier: 1.2.10
-        version: 1.2.10(@bendyline/gezel-inference@1.1.10)
-      '@bendyline/gezel-inference':
-        specifier: 1.1.10
-        version: 1.1.10
-      '@bendyline/gezel-knowledge':
         specifier: 1.2.14
-        version: 1.2.14
+        version: 1.2.14(@bendyline/gezel-inference@1.1.13)
+      '@bendyline/gezel-inference':
+        specifier: 1.1.13
+        version: 1.1.13
+      '@bendyline/gezel-knowledge':
+        specifier: 1.2.15
+        version: 1.2.15
     devDependencies:
       '@bendyline/linie':
         specifier: workspace:*
@@ -85,8 +85,8 @@ importers:
         specifier: workspace:*
         version: link:../react
       '@bendyline/squisq-editor-react':
-        specifier: 2.14.10
-        version: 2.14.10(@types/react@18.3.28)(monaco-editor@0.50.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 2.15.1
+        version: 2.15.1(@types/react@18.3.28)(monaco-editor@0.50.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@playwright/test':
         specifier: 1.58.2
         version: 1.58.2
@@ -121,17 +121,20 @@ importers:
   packages/engine:
     dependencies:
       '@bendyline/gezel-app-kit':
-        specifier: 1.0.0
-        version: 1.0.0(@bendyline/gezel-app-sdk@1.2.10(@bendyline/gezel-inference@1.1.10))(react@18.3.1)
+        specifier: 1.0.1
+        version: 1.0.1(@bendyline/gezel-app-sdk@1.2.14(@bendyline/gezel-inference@1.1.13))(react@18.3.1)
       '@bendyline/gezel-app-sdk':
-        specifier: 1.2.10
-        version: 1.2.10(@bendyline/gezel-inference@1.1.10)
-      '@bendyline/gezel-inference':
-        specifier: 1.1.10
-        version: 1.1.10
-      '@bendyline/gezel-knowledge':
         specifier: 1.2.14
-        version: 1.2.14
+        version: 1.2.14(@bendyline/gezel-inference@1.1.13)
+      '@bendyline/gezel-inference':
+        specifier: 1.1.13
+        version: 1.1.13
+      '@bendyline/gezel-knowledge':
+        specifier: 1.2.15
+        version: 1.2.15
+      '@bendyline/gezel-sandbox':
+        specifier: 1.0.0
+        version: 1.0.0
       '@bendyline/linie':
         specifier: workspace:*
         version: link:../core
@@ -139,11 +142,11 @@ importers:
         specifier: workspace:*
         version: link:../store
       '@bendyline/squisq':
-        specifier: 2.14.10
-        version: 2.14.10
+        specifier: 2.15.1
+        version: 2.15.1
       '@bendyline/squisq-formats':
-        specifier: 2.8.33
-        version: 2.8.33
+        specifier: 2.9.1
+        version: 2.9.1
       cuss:
         specifier: 2.2.0
         version: 2.2.0
@@ -160,20 +163,20 @@ importers:
   packages/react:
     dependencies:
       '@bendyline/gezel-app-kit':
-        specifier: 1.0.0
-        version: 1.0.0(@bendyline/gezel-app-sdk@1.2.10(@bendyline/gezel-inference@1.1.10))(react@18.3.1)
+        specifier: 1.0.1
+        version: 1.0.1(@bendyline/gezel-app-sdk@1.2.14(@bendyline/gezel-inference@1.1.13))(react@18.3.1)
       '@bendyline/linie':
         specifier: workspace:*
         version: link:../core
       '@bendyline/squisq':
-        specifier: 2.14.10
-        version: 2.14.10
+        specifier: 2.15.1
+        version: 2.15.1
       '@bendyline/squisq-editor-react':
-        specifier: 2.14.10
-        version: 2.14.10(@types/react@18.3.28)(monaco-editor@0.50.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 2.15.1
+        version: 2.15.1(@types/react@18.3.28)(monaco-editor@0.50.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@bendyline/squisq-react':
-        specifier: 2.12.44
-        version: 2.12.44(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 2.13.1
+        version: 2.13.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       monaco-editor:
         specifier: 0.50.0
         version: 0.50.0
@@ -285,10 +288,10 @@ packages:
     resolution: {integrity: sha512-mE7CnaDw8d6YZeACu9N6OVAI/XJ0G4QmWGBfQ0jC+1UOvZheAwPeygLhDZ1sCce9lR4q/NuCfa4r6Jqs86Mgcg==}
     engines: {node: '>=6.9.0'}
 
-  '@bendyline/gezel-app-kit@1.0.0':
-    resolution: {integrity: sha512-DWiGQPLfpHhVKedxQ0AbcxOxpSkqUy1S4JsV79p/oK51SVBDQBB/Jvyqf4Edc2WyJOF4j8TAFo6DuleE+7tUPg==}
+  '@bendyline/gezel-app-kit@1.0.1':
+    resolution: {integrity: sha512-iMsmlmp4J/JOyE5EvJwIdCbITGb3Mgq8sJ2YjXuext+MeDRAQkWmxXl9km6hZ+7BSGhDvKSUEA6AEd6JEhrPAw==}
     peerDependencies:
-      '@bendyline/gezel-app-sdk': 1.2.13
+      '@bendyline/gezel-app-sdk': 1.2.14
       react: ^18.0.0 || ^19.0.0
     peerDependenciesMeta:
       '@bendyline/gezel-app-sdk':
@@ -296,20 +299,20 @@ packages:
       react:
         optional: true
 
-  '@bendyline/gezel-app-sdk@1.2.10':
-    resolution: {integrity: sha512-Hsqw+tATCoytWlMa7JZpQ6RY9nofSbfrgYnxBi3GoLYYvyJfEbF6Lnj2HW5Tvgu/ymgdNfPmx4P2A8Cc0+NRbQ==}
+  '@bendyline/gezel-app-sdk@1.2.14':
+    resolution: {integrity: sha512-DDgN3jyIhOt62rP/ft01+BDMDShgJLEsDRvv8eEVs6ET42k2tJIggfdm2B8Ixd9sOJrdpcIiftXwd3q7bilRnw==}
     engines: {node: '>=24.0.0'}
     peerDependencies:
-      '@bendyline/gezel-inference': 1.1.10
-      '@bendyline/gezel-service': 1.3.10
+      '@bendyline/gezel-inference': 1.1.13
+      '@bendyline/gezel-service': 1.3.13
     peerDependenciesMeta:
       '@bendyline/gezel-inference':
         optional: true
       '@bendyline/gezel-service':
         optional: true
 
-  '@bendyline/gezel-catalog@1.3.10':
-    resolution: {integrity: sha512-Z5RYd1ELf3MOW2F2oQuO07CqmfyjxX8Oqk05GHNcSdr1zJGEzcxEFNPVprFt0caNCRseldsqT6XgIU54EpBz1Q==}
+  '@bendyline/gezel-catalog@1.3.14':
+    resolution: {integrity: sha512-1dP6GMFHd9CXOV3IKyJmZmmqlMMHWW1TOrqPu5YmbdxSOKc1a+g1xFOLQ0yWMhvaUxk/xlVBaZSOeafCI9aO6w==}
     engines: {node: '>=24.0.0'}
     peerDependencies:
       '@bendyline/gilde': '*'
@@ -317,21 +320,12 @@ packages:
       '@bendyline/gilde':
         optional: true
 
-  '@bendyline/gezel-client@1.3.10':
-    resolution: {integrity: sha512-wIYlnlLhm5TXI6qJ6DBAfTn5OpSJbGyci1Uny7QwjAR3Bu97kS+7EPI6w7RO2RRzh8WnqloBoktN7IEMBesdTA==}
+  '@bendyline/gezel-client@1.3.13':
+    resolution: {integrity: sha512-FptWLgBiAYI2gQrWDzZlnua8p2ympYDcocuOJidGeiu5LWGzQTgwhL1eFpIOMmNMCBEHbk6Fox/iqmJV49e80w==}
     engines: {node: '>=24.0.0'}
 
-  '@bendyline/gezel-inference@1.1.10':
-    resolution: {integrity: sha512-krN2nSihAUI7HzlekZ9xkFdnM48sdazaEqlT8+EUFgh3+DtbtuAknV78ds7oOvxvK8YMLX6PmcCkMWLMfiSZJA==}
-    engines: {node: '>=24.0.0'}
-    peerDependencies:
-      '@huggingface/transformers': ^4.3.1
-    peerDependenciesMeta:
-      '@huggingface/transformers':
-        optional: true
-
-  '@bendyline/gezel-knowledge@1.2.14':
-    resolution: {integrity: sha512-Wt6h+xGlxTY1FK/cdAtuIZRmHs53gfqFelgg6iKyI1XqX44pX5cQKwp54QmfYLu0w0ntPjxMbyJ7pdPSoylzdg==}
+  '@bendyline/gezel-inference@1.1.13':
+    resolution: {integrity: sha512-wKYatlgrYHR7Ajf1U63JH7GegLgTwvH2luyOdL4nQzwjcziM4m9aTmeDj/rPiHkd1Mpdn4jW22Ef1PxDxyxCUg==}
     engines: {node: '>=24.0.0'}
     peerDependencies:
       '@huggingface/transformers': ^4.3.1
@@ -339,16 +333,29 @@ packages:
       '@huggingface/transformers':
         optional: true
 
-  '@bendyline/gezel@1.3.10':
-    resolution: {integrity: sha512-5wRWW/7wl7O43Mjjx8L8KmRRR37MH4zSJTKAO699zZO5rNLBTDVJ4HVq4ziGhx6Bp2Xr54ZiYNth2xDw77ED7w==}
+  '@bendyline/gezel-knowledge@1.2.15':
+    resolution: {integrity: sha512-fDM3gjdUETA79PziYiMR2G/a+ZGLN5Io9gnN/1j25yAQbI40yuUAryC4g3ynUnqkttZ2z6QXo4V6Cvu9aPaWCw==}
+    engines: {node: '>=24.0.0'}
+    peerDependencies:
+      '@huggingface/transformers': ^4.3.1
+    peerDependenciesMeta:
+      '@huggingface/transformers':
+        optional: true
+
+  '@bendyline/gezel-sandbox@1.0.0':
+    resolution: {integrity: sha512-Xh88p56KC+tyU/8PFD4b/ZuzKRDShuwYdgq18FKr6N3nbctVaG+zSXg0a9LTL6MqUnrnOwoTqFvXSsjkd/DtJg==}
+    engines: {node: '>=24.0.0'}
+
+  '@bendyline/gezel@1.3.13':
+    resolution: {integrity: sha512-vyfQHjl5F/+PRQVsgiPSqR3lUIj1lhm24/lt4ZSqVIYVocq9WdLP3zZDjjuZvoqcIHDK6wXTUjQrlNk2RrAYHw==}
     engines: {node: '>=24.0.0'}
 
   '@bendyline/gezk@1.0.9':
     resolution: {integrity: sha512-5r1HJm9zVDvy6CTRKoNctRfaxgMnV5V8NgHJ1vyZwnOTMArKrJuBdl9AHkXBmanMBzuS+xvRI1HT9aPKW/I2LQ==}
     engines: {node: '>=24.0.0'}
 
-  '@bendyline/squisq-calc@2.11.2':
-    resolution: {integrity: sha512-5F73g6ZyO5/QtOgv4JTw2cycBGr26mVU11ajXf4+Ynz9uGh/mxdBfY3yXLKceUUUqRYiIfDd+X28FqkQXge3Ag==}
+  '@bendyline/squisq-calc@2.11.3':
+    resolution: {integrity: sha512-TYmi5rT/u5v5ORtZ8jpc6FGtLiz7JOncz21HvYvIyJjLzpoXyGLesOWJlSOno7482bDjpRhb2TwI0DAl1z2FYQ==}
     engines: {node: ^22.22.2 || ^24.15.0 || >=26.0.0}
     peerDependencies:
       '@ironcalc/wasm': ^0.8.4
@@ -356,8 +363,8 @@ packages:
       '@ironcalc/wasm':
         optional: true
 
-  '@bendyline/squisq-editor-react@2.14.10':
-    resolution: {integrity: sha512-Fm1IkJpQYbyQc94sq+xIbK32cxHy09XtB1OB5oqZb7s+UTK/mQinfUykJn4+wLIenP/P+kL5038n1jwv89nrBw==}
+  '@bendyline/squisq-editor-react@2.15.1':
+    resolution: {integrity: sha512-StznYxd7ZqxQM9l7lGfNYAPfTHR/Uat59h8FlfnLqpEYKTxOjq6zVeW4XiiZSS2oRbZ66g8wX8ITFFBzBAew+w==}
     engines: {node: ^22.22.2 || ^24.15.0 || >=26.0.0}
     peerDependencies:
       harper.js: ^2.7.0
@@ -368,8 +375,8 @@ packages:
       harper.js:
         optional: true
 
-  '@bendyline/squisq-formats@2.8.33':
-    resolution: {integrity: sha512-1KfjSUMxU24QUNewGT+MERGGrfaJFpGD5UJBllW4suGPhei0LWU9yaI0ESF5muXt1qS/HQS5etQ99ZjMEAgS9A==}
+  '@bendyline/squisq-formats@2.9.1':
+    resolution: {integrity: sha512-HqJxkBi80H6PgGb/aetgIpQ6uZmZTIddkRYWJWLu8EyDlwD4tBsssO/oiMEAGHzLhNkrtdUrDb9FA54P+asxPQ==}
     engines: {node: ^22.22.2 || ^24.15.0 || >=26.0.0}
     peerDependencies:
       hyparquet: ^1.29.1
@@ -377,37 +384,37 @@ packages:
       hyparquet:
         optional: true
 
-  '@bendyline/squisq-graph@2.13.1':
-    resolution: {integrity: sha512-BltjR7oSAHGWkUrwZgAUapHJNN3Ke5HvQtRvd3DfVCDznmEEuLOqCGWEHU0r/Z+cWxcwSv+yE86o2OetSU0rNQ==}
+  '@bendyline/squisq-graph@2.13.2':
+    resolution: {integrity: sha512-NdPjShBczovw9dyx23vTiNvKCLdwUirflMKse5hdSgb327fCQm2AGgNxmVTRHeLp4g9yynXBzloZZln4epKLQA==}
     engines: {node: ^22.22.2 || ^24.15.0 || >=26.0.0}
 
-  '@bendyline/squisq-grid-react@2.11.60':
-    resolution: {integrity: sha512-LJyqNdkyzeh+0rtA4jjdtJnLYh/m7ykL3tgvZHKAy1JCuDYjSKCv0u25YM8ljCCJAEH+tqTivasdlSUh00Ug0w==}
-    engines: {node: ^22.22.2 || ^24.15.0 || >=26.0.0}
-    peerDependencies:
-      react: ^18.0.0 || ^19.0.0
-      react-dom: ^18.0.0 || ^19.0.0
-
-  '@bendyline/squisq-react@2.12.44':
-    resolution: {integrity: sha512-A5dGV2/qGCGht7Keoo9z635niiojV3I21e4nxkxe8QqH/z0We1B+ZM1XI1nvJ7SQbfoSjR9TEM5MGYF9x7D5hg==}
+  '@bendyline/squisq-grid-react@2.11.62':
+    resolution: {integrity: sha512-15jsKcNSiQItdX+LaVDCDMl3SEXHN4oqq/0P4G/5Y3d7cLPcZ9zuCO5kAv8AY8YLfWWHRymy3tmFS5IdgfjRaQ==}
     engines: {node: ^22.22.2 || ^24.15.0 || >=26.0.0}
     peerDependencies:
       react: ^18.0.0 || ^19.0.0
       react-dom: ^18.0.0 || ^19.0.0
 
-  '@bendyline/squisq-video-react@2.5.47':
-    resolution: {integrity: sha512-qT2GBxRePxgE+KgMUEOL+AghdxRrEVd2Z4+EEFV54U047CFntUXgT4Lw58hcxp0rHpLlGW4EN0li5g2RRgjApA==}
+  '@bendyline/squisq-react@2.13.1':
+    resolution: {integrity: sha512-nTi2/uhgaLnfcL4BeQ5uWHkhalyX0fBddvqC5syrstsoSsvnyZBgfwxxJ0UjqQy5TFCiUlTfQosWCoH9Z9U41g==}
     engines: {node: ^22.22.2 || ^24.15.0 || >=26.0.0}
     peerDependencies:
       react: ^18.0.0 || ^19.0.0
       react-dom: ^18.0.0 || ^19.0.0
 
-  '@bendyline/squisq-video@2.4.37':
-    resolution: {integrity: sha512-Xy6Ar0ozW10oxk93fBF4US1wMnAoaIU/M+eHpgWyz9bmU4k4AAht9x9LWA2YNjVzxN18dwZ/MlYWFCvEK3CTHQ==}
+  '@bendyline/squisq-video-react@2.5.49':
+    resolution: {integrity: sha512-FNWrM/XOy2OVKs5ARvpKi36CeKBajwiuJSy0FUqf+eAqLPRkh7MUcacxgCL1QUWm0o/s85l1I5xp1zVjYI1WLA==}
+    engines: {node: ^22.22.2 || ^24.15.0 || >=26.0.0}
+    peerDependencies:
+      react: ^18.0.0 || ^19.0.0
+      react-dom: ^18.0.0 || ^19.0.0
+
+  '@bendyline/squisq-video@2.4.39':
+    resolution: {integrity: sha512-a4ppkafRCvasHaAN7uDYjrpMtGVCDGOAV14mC8SeHKrd54tgeu3nd590Ur/X52Eg8TO/7jdX4IhpVad6CCLSiQ==}
     engines: {node: ^22.22.2 || ^24.15.0 || >=26.0.0}
 
-  '@bendyline/squisq@2.14.10':
-    resolution: {integrity: sha512-/LEdzEDCR2JGmCWHhx7ji4ESRkSiy70tJcNNySpHfQgCkJEKnX7bBtJNNkGp+HmrcL6aD/fnjoHcy4iKMRorpg==}
+  '@bendyline/squisq@2.15.1':
+    resolution: {integrity: sha512-qbPy8mpuC88gdQi7j0xJDYMm9AI/xYmAjnlTZnYlEYjGfhG6gShpxWdGTIoYzuchdavBhXwNwt7pE7JYh2ribA==}
     engines: {node: ^22.22.2 || ^24.15.0 || >=26.0.0}
 
   '@biomejs/biome@1.9.4':
@@ -887,10 +894,6 @@ packages:
 
   '@iconify/utils@3.1.8':
     resolution: {integrity: sha512-+O6OVI44LJv3GEgH9SLfRiT0lII6WQtIaoUDj3/likUG8+Dc9DR6Q9UXs3d63wi7bYi+ogAlqZ/L2EhDeebHTA==}
-
-  '@isaacs/fs-minipass@4.0.1':
-    resolution: {integrity: sha512-wgm9Ehl2jpeqP3zw/7mo3kRHFp5MEDhqAdwy1fTGkHAwnkGOVsgpvQhL8B5n1qlb01jV3n/bI0ZfZp5lWA1k4w==}
-    engines: {node: '>=18.0.0'}
 
   '@jridgewell/gen-mapping@0.3.13':
     resolution: {integrity: sha512-2kkt/7niJ6MgEPxF0bYdQ6etZaA+fQvDcLKckhy1yIQOzaoKjBBjSj63/aLVjYE3qhRt5dvM+uUyfCg6UKCBbA==}
@@ -1664,10 +1667,6 @@ packages:
   chokidar@4.0.3:
     resolution: {integrity: sha512-Qgzu8kfBvo+cA4962jnP1KkS6Dop5NS6g7R5LFYJr4b8Ub94PPQXUksCw9PvXoeXPRRddRNC5C1JQUR2SMGtnA==}
     engines: {node: '>= 14.16.0'}
-
-  chownr@3.0.0:
-    resolution: {integrity: sha512-+IxzY9BZOQd/XuYPRmrvEVjF/nqj5kgT4kEq7VofrDoM1MxoRjEWkrCC3EtLi59TVawxTAn+orJwFQcrqEN1+g==}
-    engines: {node: '>=18'}
 
   cliui@8.0.1:
     resolution: {integrity: sha512-BSeNnyus75C4//NQ9gQt1/csTXyo/8Sb+afLAkzAptFuMsod9HFokGNudZpi/oQV73hnVK+sR+5PVRMd+Dr7YQ==}
@@ -2474,14 +2473,6 @@ packages:
   minimist@1.2.8:
     resolution: {integrity: sha512-2yyAR8qBkN3YuheJanUpWC5U3bb5osDywNB8RzDVlDwDHbocAJveqqj1u8+SVD7jkWT4yvsHCpWqqWqAxb0zCA==}
 
-  minipass@7.1.3:
-    resolution: {integrity: sha512-tEBHqDnIoM/1rXME1zgka9g6Q2lcoCkxHLuc7ODJ5BxbP5d4c2Z5cGgtXAku59200Cx7diuHTOYfSBD8n6mm8A==}
-    engines: {node: '>=16 || 14 >=14.17'}
-
-  minizlib@3.1.0:
-    resolution: {integrity: sha512-KZxYo1BUkWD2TVFLr0MQoM8vUUigWD3LlD83a/75BqC+4qE0Hb1Vo5v1FgcfaNXvfXzr+5EhQ6ing/CaBijTlw==}
-    engines: {node: '>= 18'}
-
   mlly@1.8.2:
     resolution: {integrity: sha512-d+ObxMQFmbt10sretNDytwt85VrbkhhUA/JBGm1MPaWJ65Cl4wOgLaB1NYvJSZ0Ef03MMEU/0xpPMXUIQ29UfA==}
 
@@ -2835,12 +2826,12 @@ packages:
     resolution: {integrity: sha512-MvjXzkz/BOfyVDkG0oFOtBxHX2u3gKbMHIF/dXblZsgD3BWOFLmHovIpZY7BykJdAjcqRCBi1WYBNdEC9yI7vg==}
     engines: {node: '>= 8.0'}
 
-  tar@7.5.21:
-    resolution: {integrity: sha512-XdhtCvlMywwxpCW8YEq3lOXBJpUPTR2OHHcwLPO3HwsJqOHa2Ok/oJ7ruGzp+JrKoRPVCzJwAdEjqLW/vNRPHA==}
-    engines: {node: '>=18'}
-
   tar@8.1.7:
     resolution: {integrity: sha512-3UV/00hTZUoslA2syKZQlFlQwxNwy40Qcy3YCKBV3dOCkhbseSsF3GtTRXoFAoJXFtfm7QrBM0nkfj0CQED+AQ==}
+    engines: {node: '>=22'}
+
+  tar@8.1.8:
+    resolution: {integrity: sha512-VXHSeNtzzt82VTI7WeGKcCtH1KiYYYcGk6aghfJpVlIlqxzM6TV9oI7cgJede3gEOkUMDHXBQZ8vnvr7ztvSLw==}
     engines: {node: '>=22'}
 
   text-extensions@2.4.0:
@@ -3098,10 +3089,6 @@ packages:
   yallist@3.1.1:
     resolution: {integrity: sha512-a4UGQaWPH59mOXUYnAG2ewncQS4i4F43Tv3JoAM+s2VDAmS9NsK8GpDMLrCHPksFT7h3K6TOoUNn2pb7RoXx4g==}
 
-  yallist@5.0.0:
-    resolution: {integrity: sha512-YgvUTfwqyc7UXVMrB+SImsVYSmTS8X/tSrtdNZMImM+n7+QTriRXyXim0mBrTXNeqzVF0KWGgHPeiyViFFrNDw==}
-    engines: {node: '>=18'}
-
   yaml@2.9.1:
     resolution: {integrity: sha512-3NxN8+78OdzbT7C/WjGsyfPAtJaN3FNDsWxv7Y7mcDsT/oOmgW8BpyQQFFBnvZE3j9Y2Sdz1ULFLezL7Eb2yFw==}
     engines: {node: '>= 14.6'}
@@ -3251,39 +3238,39 @@ snapshots:
       '@babel/helper-string-parser': 7.29.17
       '@babel/helper-validator-identifier': 7.29.17
 
-  '@bendyline/gezel-app-kit@1.0.0(@bendyline/gezel-app-sdk@1.2.10(@bendyline/gezel-inference@1.1.10))(react@18.3.1)':
+  '@bendyline/gezel-app-kit@1.0.1(@bendyline/gezel-app-sdk@1.2.14(@bendyline/gezel-inference@1.1.13))(react@18.3.1)':
     optionalDependencies:
-      '@bendyline/gezel-app-sdk': 1.2.10(@bendyline/gezel-inference@1.1.10)
+      '@bendyline/gezel-app-sdk': 1.2.14(@bendyline/gezel-inference@1.1.13)
       react: 18.3.1
 
-  '@bendyline/gezel-app-sdk@1.2.10(@bendyline/gezel-inference@1.1.10)':
+  '@bendyline/gezel-app-sdk@1.2.14(@bendyline/gezel-inference@1.1.13)':
     dependencies:
-      '@bendyline/gezel-client': 1.3.10
+      '@bendyline/gezel-client': 1.3.13
       undici: 8.12.3
     optionalDependencies:
-      '@bendyline/gezel-inference': 1.1.10
+      '@bendyline/gezel-inference': 1.1.13
 
-  '@bendyline/gezel-catalog@1.3.10':
+  '@bendyline/gezel-catalog@1.3.14':
     dependencies:
-      '@bendyline/gezel': 1.3.10
-      tar: 7.5.21
+      '@bendyline/gezel': 1.3.13
+      tar: 8.1.8
       zod: 4.6.7
 
-  '@bendyline/gezel-client@1.3.10':
+  '@bendyline/gezel-client@1.3.13':
     dependencies:
-      '@bendyline/gezel': 1.3.10
+      '@bendyline/gezel': 1.3.13
       undici: 8.12.3
       yauzl: 3.4.0
       zod: 4.6.7
 
-  '@bendyline/gezel-inference@1.1.10':
+  '@bendyline/gezel-inference@1.1.13':
     dependencies:
-      '@bendyline/gezel': 1.3.10
-      '@bendyline/gezel-catalog': 1.3.10
-      '@bendyline/gezel-client': 1.3.10
-      '@bendyline/gezel-knowledge': 1.2.14
+      '@bendyline/gezel': 1.3.13
+      '@bendyline/gezel-catalog': 1.3.14
+      '@bendyline/gezel-client': 1.3.13
+      '@bendyline/gezel-knowledge': 1.2.15
       hono: 4.13.16
-      tar: 7.5.21
+      tar: 8.1.8
       undici: 8.12.3
       yauzl: 3.4.0
       yazl: 3.3.1
@@ -3291,7 +3278,7 @@ snapshots:
     transitivePeerDependencies:
       - '@bendyline/gilde'
 
-  '@bendyline/gezel-knowledge@1.2.14':
+  '@bendyline/gezel-knowledge@1.2.15':
     dependencies:
       '@bendyline/gezk': 1.0.9
       yaml: 2.9.1
@@ -3299,7 +3286,9 @@ snapshots:
       yazl: 3.3.1
       zod: 4.6.7
 
-  '@bendyline/gezel@1.3.10':
+  '@bendyline/gezel-sandbox@1.0.0': {}
+
+  '@bendyline/gezel@1.3.13':
     dependencies:
       '@bendyline/gezk': 1.0.9
       '@xmldom/xmldom': 0.9.12
@@ -3310,16 +3299,16 @@ snapshots:
     dependencies:
       zod: 4.6.7
 
-  '@bendyline/squisq-calc@2.11.2': {}
+  '@bendyline/squisq-calc@2.11.3': {}
 
-  '@bendyline/squisq-editor-react@2.14.10(@types/react@18.3.28)(monaco-editor@0.50.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)':
+  '@bendyline/squisq-editor-react@2.15.1(@types/react@18.3.28)(monaco-editor@0.50.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)':
     dependencies:
-      '@bendyline/squisq': 2.14.10
-      '@bendyline/squisq-calc': 2.11.2
-      '@bendyline/squisq-formats': 2.8.33
-      '@bendyline/squisq-grid-react': 2.11.60(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
-      '@bendyline/squisq-react': 2.12.44(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
-      '@bendyline/squisq-video-react': 2.5.47(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      '@bendyline/squisq': 2.15.1
+      '@bendyline/squisq-calc': 2.11.3
+      '@bendyline/squisq-formats': 2.9.1
+      '@bendyline/squisq-grid-react': 2.11.62(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      '@bendyline/squisq-react': 2.13.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      '@bendyline/squisq-video-react': 2.5.49(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@fortawesome/fontawesome-free': 7.3.1
       '@tiptap/core': 2.27.3(@tiptap/pm@2.27.3)
       '@tiptap/extension-heading': 2.27.3(@tiptap/core@2.27.3(@tiptap/pm@2.27.3))
@@ -3349,9 +3338,9 @@ snapshots:
       - hyparquet
       - supports-color
 
-  '@bendyline/squisq-formats@2.8.33':
+  '@bendyline/squisq-formats@2.9.1':
     dependencies:
-      '@bendyline/squisq': 2.14.10
+      '@bendyline/squisq': 2.15.1
       '@pdf-lib/fontkit': 1.1.1
       '@pdf-lib/upng': 1.0.1
       '@xmldom/xmldom': 0.9.12
@@ -3361,32 +3350,32 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@bendyline/squisq-graph@2.13.1': {}
+  '@bendyline/squisq-graph@2.13.2': {}
 
-  '@bendyline/squisq-grid-react@2.11.60(react-dom@18.3.1(react@18.3.1))(react@18.3.1)':
+  '@bendyline/squisq-grid-react@2.11.62(react-dom@18.3.1(react@18.3.1))(react@18.3.1)':
     dependencies:
-      '@bendyline/squisq': 2.14.10
+      '@bendyline/squisq': 2.15.1
       '@tanstack/react-virtual': 3.14.13(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       react: 18.3.1
       react-dom: 18.3.1(react@18.3.1)
     transitivePeerDependencies:
       - supports-color
 
-  '@bendyline/squisq-react@2.12.44(react-dom@18.3.1(react@18.3.1))(react@18.3.1)':
+  '@bendyline/squisq-react@2.13.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)':
     dependencies:
-      '@bendyline/squisq': 2.14.10
-      '@bendyline/squisq-graph': 2.13.1
+      '@bendyline/squisq': 2.15.1
+      '@bendyline/squisq-graph': 2.13.2
       mermaid: 11.17.2
       react: 18.3.1
       react-dom: 18.3.1(react@18.3.1)
     transitivePeerDependencies:
       - supports-color
 
-  '@bendyline/squisq-video-react@2.5.47(react-dom@18.3.1(react@18.3.1))(react@18.3.1)':
+  '@bendyline/squisq-video-react@2.5.49(react-dom@18.3.1(react@18.3.1))(react@18.3.1)':
     dependencies:
-      '@bendyline/squisq': 2.14.10
-      '@bendyline/squisq-react': 2.12.44(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
-      '@bendyline/squisq-video': 2.4.37
+      '@bendyline/squisq': 2.15.1
+      '@bendyline/squisq-react': 2.13.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      '@bendyline/squisq-video': 2.4.39
       '@ffmpeg/core': 0.12.10
       '@ffmpeg/ffmpeg': 0.12.15
       '@ffmpeg/util': 0.12.2
@@ -3397,17 +3386,17 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@bendyline/squisq-video@2.4.37':
+  '@bendyline/squisq-video@2.4.39':
     dependencies:
-      '@bendyline/squisq': 2.14.10
+      '@bendyline/squisq': 2.15.1
       '@ffmpeg/ffmpeg': 0.12.15
       '@ffmpeg/util': 0.12.2
     transitivePeerDependencies:
       - supports-color
 
-  '@bendyline/squisq@2.14.10':
+  '@bendyline/squisq@2.15.1':
     dependencies:
-      '@bendyline/squisq-graph': 2.13.1
+      '@bendyline/squisq-graph': 2.13.2
       genson-js: 0.0.8
       hast-util-from-html: 2.0.3
       localforage: 1.10.0
@@ -3761,10 +3750,6 @@ snapshots:
       '@antfu/install-pkg': 2.1.0
       '@iconify/types': 2.0.0
       import-meta-resolve: 4.2.0
-
-  '@isaacs/fs-minipass@4.0.1':
-    dependencies:
-      minipass: 7.1.3
 
   '@jridgewell/gen-mapping@0.3.13':
     dependencies:
@@ -4482,8 +4467,6 @@ snapshots:
   chokidar@4.0.3:
     dependencies:
       readdirp: 4.1.2
-
-  chownr@3.0.0: {}
 
   cliui@8.0.1:
     dependencies:
@@ -5543,12 +5526,6 @@ snapshots:
 
   minimist@1.2.8: {}
 
-  minipass@7.1.3: {}
-
-  minizlib@3.1.0:
-    dependencies:
-      minipass: 7.1.3
-
   mlly@1.8.2:
     dependencies:
       acorn: 8.19.2
@@ -5982,15 +5959,9 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  tar@7.5.21:
-    dependencies:
-      '@isaacs/fs-minipass': 4.0.1
-      chownr: 3.0.0
-      minipass: 7.1.3
-      minizlib: 3.1.0
-      yallist: 5.0.0
-
   tar@8.1.7: {}
+
+  tar@8.1.8: {}
 
   text-extensions@2.4.0: {}
 
@@ -6206,8 +6177,6 @@ snapshots:
   y18n@5.0.8: {}
 
   yallist@3.1.1: {}
-
-  yallist@5.0.0: {}
 
   yaml@2.9.1: {}
 

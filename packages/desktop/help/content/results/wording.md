@@ -18,7 +18,8 @@ a [report](reports.md). Linie reads only your own files for it. It leaves out pa
 - **Language:** swear words and slurs, chat that an AI agent left in a comment, and text that was to be replaced.
 - **Pictures:** where a photo was taken and who made it, if its file says so. What a picture shows takes a model, see below.
 
-**Who sees it** tells you whether a text reaches everyone who uses your program, readers of its documents, or only developers.
+**Content visibility** tells you where a text can be seen: in the software user interface, in the documentation, in the code or in
+the tests. Commit messages count as documentation.
 
 ## It's OK
 
@@ -28,7 +29,7 @@ Many words are fine where they are. Three buttons say so, and you can take each 
 - **OK in this project** is about every text here with this word or address.
 - **OK everywhere** is about every project. Use it for your own email address, for example.
 
-Check **What you said is OK** to see the list, and choose **Show again** to undo one.
+Check **Reviewed and excluded items** to see the list, and choose **Show again** to undo one.
 
 ## Names only you know
 

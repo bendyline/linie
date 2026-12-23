@@ -1,8 +1,8 @@
-import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { Engine } from '../index.ts';
+import { findProgram } from '../programs/find.ts';
 import { locateGit } from './locate.ts';
 import { GitProgram } from './program.ts';
 import { type TestRepository, gitVersion, makeRepository } from './test-repository.ts';
@@ -10,7 +10,7 @@ import { type TestRepository, gitVersion, makeRepository } from './test-reposito
 const version = gitVersion();
 const atLeast = (major: number, minor: number) =>
   version !== null && (version[0] > major || (version[0] === major && version[1] >= minor));
-const git = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
+const git = findProgram('git') ?? '';
 
 let repo: TestRepository | null = null;
 

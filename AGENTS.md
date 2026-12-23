@@ -72,7 +72,7 @@ Reading git state is fine.
 - **Treat every boundary as hostile.** Files, IPC arguments, tool output and model output arrive as
   `unknown`. Parse them, and limit their size.
 - **Paths from the UI are data, not permission.** Check them again in the main process.
-- **Exact dependency versions.** New releases wait seven days. Tell the user about each new dependency and
+- **Exact dependency versions.** New releases wait seven days, except our own `@bendyline` packages. Tell the user about each new dependency and
   why it is needed, above all one that wants to run an install script.
 - **Relative imports end in `.ts` or `.tsx`.** Node 24 runs the source directly, worker threads included, and `tsc`
   rewrites the extension when it builds.
