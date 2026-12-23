@@ -1,6 +1,6 @@
 {
   "name": "@bendyline/linie",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Linie schemas, types and the desktop host contract. Runs in Node and browsers.",
   "license": "MIT",
   "author": "Bendyline",

@@ -26,3 +26,4 @@ one as superseded.
 | [0018](0018-text-of-documents.md) | Documents are read as text, all of it, through squisq, in a process of their own |
 | [0019](0019-wording-apart-from-findings.md) | Wording that others should not read is checked apart from findings. Proposed. |
 | [0020](0020-pictures-for-a-model.md) | A model may look at pictures, once Linie has redrawn them |
+| [0021](0021-npm-packages.md) | Each npm package has its own version, and the job that publishes installs nothing |

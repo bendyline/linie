@@ -36,7 +36,10 @@ const DESIGN = [
     'How Linie checks',
     ['scan-pipeline', 'ai-pipeline', 'npm', 'releases', 'websites', 'security-reference'],
   ],
-  ['How Linie is built', ['content-store', 'style-guide', 'liniebench', 'gezel-workstream']],
+  [
+    'How Linie is built',
+    ['content-store', 'style-guide', 'liniebench', 'gezel-workstream', 'publishing'],
+  ],
 ];
 
 const root = resolve(import.meta.dirname, '..');
