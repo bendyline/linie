@@ -1,6 +1,6 @@
 {
   "name": "@bendyline/linie-store",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Content store that tracks files, trees and scan results over time.",
   "license": "MIT",
   "author": "Bendyline",

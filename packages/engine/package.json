@@ -1,6 +1,6 @@
 {
   "name": "@bendyline/linie-engine",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Linie scan engine: ingestion, analyzers, AI review and reports.",
   "license": "MIT",
   "author": "Bendyline",

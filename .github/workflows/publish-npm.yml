@@ -1,0 +1,98 @@
+name: Publish npm packages
+
+# Versions, tags and publishes the packages. The desktop app has nothing to do with this.
+# docs/publishing.md has the steps, and what to do when a run fails halfway.
+#
+# There is no npm token. Each package on npmjs.com names this repository, this file and the `npm`
+# environment as its trusted publisher, so renaming any of them stops publishing.
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Only show which versions would be released
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-npm
+  cancel-in-progress: false
+
+jobs:
+  gate:
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/ci.yml
+
+  # Can write to the repository, but not publish.
+  version:
+    needs: gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    outputs:
+      count: ${{ steps.pack.outputs.count }}
+    steps:
+      # Keeps its credentials, to push the tags and the new versions.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec tsc -b
+      - run: node scripts/npm-release.mjs ready
+
+      - name: Work out versions and tag them
+        id: tag
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          DRY_RUN: ${{ inputs.dry_run && '--dry-run' || '' }}
+        run: pnpm exec multi-semantic-release --ignore-private-packages $DRY_RUN
+      # Also when tagging stopped halfway: the tags that reached GitHub count.
+      - name: Record the versions on main
+        if: ${{ !cancelled() && steps.tag.outcome != 'skipped' && !inputs.dry_run }}
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          node scripts/npm-release.mjs commit
+
+      - name: Pack what npm lacks
+        id: pack
+        if: ${{ !inputs.dry_run }}
+        run: node scripts/npm-release.mjs pack packed
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: ${{ !inputs.dry_run && steps.pack.outputs.count != '0' }}
+        with:
+          name: npm-packages
+          path: packed
+          retention-days: 7
+
+  # Can publish. So it installs nothing, and runs only Node.js, npm and our own script.
+  publish:
+    needs: version
+    if: ${{ !inputs.dry_run && needs.version.outputs.count != '0' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: npm-packages
+          path: packed
+      - run: node scripts/npm-release.mjs publish packed

@@ -46,6 +46,7 @@ Reading git state is fine.
 | `pnpm build` | Libraries plus the desktop bundle |
 | `pnpm liniebench` | Measures models and review strategies. See [Liniebench](docs/liniebench.md). |
 | `pnpm test:desktop` | Opens the built desktop app and tests it. Run `pnpm build` first. |
+| `pnpm check:packages` | Packs the npm packages, installs them elsewhere and tries them. CI runs it too. |
 | `pnpm link:gezel`, `pnpm link:squisq` | Use a built sibling checkout instead of the npm release. Undo with `unlink:`. |
 | `pnpm build:help` | Rebuilds the help catalog from `packages/desktop/help/content`. Needs a built `../gezel`. |
 | `pnpm link:status` | Shows which packages come from a sibling checkout |
@@ -86,6 +87,6 @@ Reading git state is fine.
 
 [Roadmap](docs/roadmap.md) · [Architecture](docs/architecture.md) · [Security model](docs/security-model.md) ·
 [Style guide](docs/style-guide.md) · [Content store](docs/content-store.md) · [Scan pipeline](docs/scan-pipeline.md) ·
-[AI pipeline](docs/ai-pipeline.md) · [npm](docs/npm.md) · [Releases](docs/releases.md) ·
+[AI pipeline](docs/ai-pipeline.md) · [npm](docs/npm.md) · [Releases](docs/releases.md) · [Publishing](docs/publishing.md) ·
 [Websites](docs/websites.md) · [Security reference](docs/security-reference.md) · [Liniebench](docs/liniebench.md) ·
 [Systemic analysis](docs/systemic-analysis.md) · [Gezel workstream](docs/gezel-workstream.md)

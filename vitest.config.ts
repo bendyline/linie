@@ -16,7 +16,7 @@ export default defineConfig({
   ssr: { resolve: { conditions } },
   test: {
     server: { deps: { inline: [/\/squisq\/packages\//] } },
-    include: ['packages/*/src/**/*.test.{ts,tsx}'],
+    include: ['packages/*/src/**/*.test.{ts,tsx}', 'scripts/*.test.mjs'],
     // Only to end a test that hangs. Many use real files, processes and worker threads, which a busy
     // machine can slow down tenfold.
     testTimeout: 120_000,

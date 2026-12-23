@@ -31,12 +31,20 @@
     "link:squisq": "node scripts/sibling-link.mjs link squisq",
     "unlink:squisq": "node scripts/sibling-link.mjs unlink squisq",
     "link:status": "node scripts/sibling-link.mjs status",
+    "check:packages": "tsc -b && node scripts/npm-release.mjs check",
+    "release:bootstrap": "node scripts/npm-release.mjs bootstrap",
     "site:docs": "node scripts/site-docs.mjs",
     "site:screenshots": "pnpm --filter linie-desktop exec playwright test --config playwright.screenshots.config.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "1.9.4",
+    "@semantic-release/changelog": "6.0.3",
+    "@semantic-release/commit-analyzer": "13.0.1",
+    "@semantic-release/release-notes-generator": "14.1.0",
     "@types/node": "24.13.3",
+    "conventional-changelog-conventionalcommits": "8.0.0",
+    "multi-semantic-release": "3.1.0",
+    "semantic-release": "25.0.8",
     "typescript": "6.0.3",
     "vitest": "4.1.12"
   }
