@@ -82,9 +82,10 @@ for (const [kind, extensions] of EXTENSIONS) {
 
 /** Files that run code when someone opens or works in the folder, by where they sit. */
 const BY_PATH: readonly [RegExp, FileKind][] = [
-  [/(^|\/)\.git\/config$/, 'git-config'],
+  // Worktrees and submodules have their own, in folders with any name.
+  [/(^|\/)\.git\/((modules|worktrees)\/.+\/)?config(\.worktree)?$/, 'git-config'],
   // Git ships `.sample` hooks with every new repository, and never runs them.
-  [/(^|\/)\.git\/hooks\/[^/]+(?<!\.sample)$/, 'git-hook'],
+  [/(^|\/)\.git\/(modules\/.+\/)?hooks\/[^/]+(?<!\.sample)$/, 'git-hook'],
   [/(^|\/)\.github\/workflows\/[^/]+\.ya?ml$/, 'workflow'],
   [/(^|\/)\.vscode\/tasks\.json$/, 'editor-tasks'],
   [/(^|\/)\.(claude|gemini)\/settings(\.local)?\.json$/, 'agent-settings'],

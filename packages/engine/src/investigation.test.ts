@@ -192,6 +192,35 @@ describe('a conversation', () => {
     expect(engine.investigations('shop')).toMatchObject([{ id, turns: 2 }]);
   });
 
+  it('shows the model nothing that is git’s own, and is not about it either', async () => {
+    write('shop/.git/config', '[core]\n\tfsmonitor = ./run.sh\n');
+    await engine.scan('shop');
+    const finding = engine.result('shop').findings.find(({ path }) => path === '.git/config');
+    expect(finding?.rule).toBe('autorun/git-config');
+    expect(() => engine.startInvestigation('shop', { path: '.git/config' })).toThrow('.git');
+    const about = { finding: finding?.fingerprint ?? '' };
+    expect(() => engine.startInvestigation('shop', about)).toThrow('.git');
+
+    const { id } = engine.startInvestigation('shop');
+    const seen: string[] = [];
+    ai.scripts = [
+      async (call) => {
+        const look = async (name: string, input: object) =>
+          seen.push((await call(name, input)).text);
+        await look('list_files', { place: 'all' });
+        await look('grep', { pattern: 'fsmonitor', place: 'all' });
+        await look('read_lines', { path: '.git/config' });
+        await look('list_findings', {});
+        return 'Nothing there.';
+      },
+    ];
+    await ask(id, 'What does git run here?');
+    expect(seen).toHaveLength(4);
+    expect(seen[0]).toContain('src/routes.js');
+    expect(seen.join('\n')).not.toMatch(/run\.sh|A git setting|git-config/);
+    expect(ai.turns[0]?.context).not.toMatch(/run\.sh|\.git\b/);
+  });
+
   it('keeps what the model thought, said and did, in the order it came', async () => {
     const { id } = engine.startInvestigation('shop');
     const first = 'The route may be open.';

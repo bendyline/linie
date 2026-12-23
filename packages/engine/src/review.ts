@@ -2,7 +2,7 @@ import type { Corpus, Scan, ScanProgress, Snapshot } from '@bendyline/linie';
 import type { ContentStore, ResultKey } from '@bendyline/linie-store';
 import { type FileReview, fileReviewVersion, reviewFile } from './ai/file-review.ts';
 import { type AiPort, ModelGoneError } from './ai/port.ts';
-import { type Candidate, isReviewable, reviewPriority } from './ai/priority.ts';
+import { type Candidate, isForReview, reviewPriority } from './ai/priority.ts';
 import type { Reference } from './ai/reference.ts';
 import { type Strategy, strategyFor } from './ai/strategy.ts';
 import { type FileAnalysis, decode } from './analyzers/analyze-content.ts';
@@ -162,7 +162,7 @@ export function planReviews(
   const all = new Map<string, Job & { finished: boolean; priority: number }>();
   for (const file of store.listFiles(snapshot.root)) {
     const kind = fileKind(file.path);
-    if (file.kind !== 'file' || all.has(file.hash) || !isReviewable(kind)) continue;
+    if (file.kind !== 'file' || all.has(file.hash) || !isForReview(source, file.path)) continue;
     const analysis = store.getResult(builtInKey(file)) as FileAnalysis | undefined;
     if (analysis?.status !== 'analyzed') continue;
 

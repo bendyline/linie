@@ -44,8 +44,11 @@ const chunk = Buffer.allocUnsafeSlow(CHUNK_BYTES);
 /** The coarsest file timestamps in common use are two seconds apart (FAT). */
 const TIMESTAMP_SLACK_MS = 2000;
 
-/** Parts of a `.git` folder that can make git run commands. The rest is git's own storage. */
-const GIT_KEPT = new Set(['config', 'hooks', 'info']);
+/**
+ * Parts of a repository's folder that can make git run commands, there or in the worktrees and
+ * submodules it keeps. The rest is git's own storage.
+ */
+const GIT_KEPT = new Set(['config', 'config.worktree', 'hooks', 'modules', 'worktrees']);
 
 /** Read one folder: hash its files, unless the cache proves they did not change. */
 export function readFolder(request: FolderRequest): FolderReading {
@@ -62,10 +65,12 @@ export function readFolder(request: FolderRequest): FolderReading {
     return reading;
   }
 
-  if (/(^|\/)\.git$/i.test(folder)) {
-    names = names.filter((name) => GIT_KEPT.has(name.toLowerCase()));
-    omit(folder, 'git-internals');
-  }
+  const part = partOfGit(request.root, folder);
+  if (part === 'repository') names = names.filter((name) => GIT_KEPT.has(name.toLowerCase()));
+  // Git puts these in every new repository, and never runs them.
+  if (part === 'hooks') names = names.filter((name) => !name.toLowerCase().endsWith('.sample'));
+  // One entry stands for all that is left out below.
+  if (/(^|\/)\.git$/i.test(folder)) omit(folder, 'git-internals');
 
   const nextCache: FolderCache = {};
   let cacheChanged = false;
@@ -93,6 +98,8 @@ export function readFolder(request: FolderRequest): FolderReading {
         const target = process.platform === 'win32' ? raw.replaceAll('\\', '/') : raw;
         reading.entries.push({ kind: 'link', name, target, hash: hash('sha256', target) });
       } else if (stat.isFile()) {
+        // Git takes no settings from a folder that is no repository.
+        if (part === 'names') continue;
         const signature = `${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}:${stat.ino}`;
         const cached = Object.hasOwn(cache, name) ? cache[name] : undefined;
         const known = cached?.[0] === signature;
@@ -122,6 +129,36 @@ export function readFolder(request: FolderRequest): FolderReading {
     reading.cache = nextCache;
   }
   return reading;
+}
+
+/**
+ * What a folder in `.git` is: a repository, its hooks, or a folder that holds repositories. The name
+ * alone does not say, as a submodule can be named `hooks` or `vendor/lib`. Null for any other folder.
+ */
+function partOfGit(root: string, folder: string): 'repository' | 'hooks' | 'names' | null {
+  const names = folder.split('/');
+  const start = names.findIndex((name) => name.toLowerCase() === '.git');
+  if (start === -1) return null;
+  let part: 'repository' | 'names' = 'repository';
+  for (let at = start + 1; at < names.length; at++) {
+    const name = (names[at] as string).toLowerCase();
+    if (part === 'repository' && name === 'hooks') return 'hooks';
+    const holdsOthers: boolean =
+      part === 'repository' && (name === 'modules' || name === 'worktrees');
+    const path = join(root, ...names.slice(0, at + 1));
+    part = !holdsOthers && isRepository(path) ? 'repository' : 'names';
+  }
+  return part;
+}
+
+/** Git takes a folder without this file for no repository. It can be a link that leads nowhere. */
+function isRepository(folder: string): boolean {
+  try {
+    return lstatSync(join(folder, 'HEAD'), { throwIfNoEntry: false }) !== undefined;
+  } catch {
+    // It is there, but cannot be read.
+    return true;
+  }
 }
 
 /** Open for reading, without following a link or waiting on a pipe that took the file's place. */

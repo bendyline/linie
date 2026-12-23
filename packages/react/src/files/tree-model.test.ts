@@ -100,9 +100,9 @@ describe('the file tree', () => {
         file('new/c.ts', 'pending', 'unread'),
         file('new/d.ts', 'analyzed', 'reviewed'),
         file('art/logo.png', 'binary'),
-        file('.git/config', 'analyzed', 'reviewed'),
-        file('.git/hooks/pre-commit.sample'),
-        file('.git/info/exclude'),
+        file('ops/deploy.sh', 'analyzed', 'reviewed'),
+        file('ops/notes/servers.txt'),
+        file('ops/logs/last.txt'),
       ],
       new Map(),
     );
@@ -128,9 +128,9 @@ describe('the file tree', () => {
     expect(light('art')).toBeNull();
     // A folder is never fuller than a folder inside it, though files that no model reads do not
     // hold back the folder that they are in.
-    expect(light('.git/config')).toBe('read: Checked and read by AI');
-    expect(light('.git/hooks')).toBe('checked: All checked. AI does not read these kinds of files');
-    expect(light('.git')).toBe(
+    expect(light('ops/deploy.sh')).toBe('read: Checked and read by AI');
+    expect(light('ops/notes')).toBe('checked: All checked. AI does not read these kinds of files');
+    expect(light('ops')).toBe(
       'checked: All checked. AI read all 1 file of kinds it reads, but some folders inside have none',
     );
     expect(tree.depth).toBe('none');

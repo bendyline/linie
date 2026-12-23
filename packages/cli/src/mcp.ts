@@ -8,6 +8,7 @@ import {
   type Severity,
   describeSource,
   isFromModel,
+  isGitsOwn,
   severityRank,
 } from '@bendyline/linie';
 import type { Engine } from '@bendyline/linie-engine';
@@ -92,9 +93,12 @@ const TOOLS: Record<string, Tool> = {
     run: async (engine, input) => {
       const name = text(input, 'corpus');
       const id = text(input, 'id');
-      const finding = engine.result(name).findings.find((item) => item.fingerprint === id);
+      const { corpus, findings } = engine.result(name);
+      const finding = findings.find((item) => item.fingerprint === id);
       if (!finding) throw new LinieError(`There is no finding ${id}`);
       const { detail, cwe, confidence, triage } = finding;
+      // An agent has a model too, and the lines around a finding there can hold credentials.
+      const isHidden = isGitsOwn(corpus.source, finding.path);
       return {
         ...brief(finding),
         detail,
@@ -102,7 +106,7 @@ const TOOLS: Record<string, Tool> = {
         confidence,
         writtenBy: isFromModel(finding) ? 'an AI model, not confirmed' : 'a fixed rule',
         dismissed: triage,
-        code: await engine.codeAround(name, finding, CONTEXT_LINES),
+        code: isHidden ? null : await engine.codeAround(name, finding, CONTEXT_LINES),
       };
     },
   },

@@ -25,7 +25,7 @@ import {
 import type { ContentStore, SnapshotFile } from '@bendyline/linie-store';
 import { z } from 'zod';
 import { type FileReview, FileReviewSchema } from './ai/file-review.ts';
-import { isReviewable } from './ai/priority.ts';
+import { isForReview, isReviewable } from './ai/priority.ts';
 import type { FileAnalysis } from './analyzers/analyze-content.ts';
 import { fileKind, placeOf } from './analyzers/file-kind.ts';
 import { BUILT_IN_VERSION } from './analyzers/version.ts';
@@ -164,7 +164,7 @@ export function collectFindings(
     investigated.push(...placeInvestigated(store, file, triage));
     exposed.push(...placeExposed(store, source, file, triage));
 
-    if (analysis?.status !== 'analyzed' || !isReviewable(fileKind(file.path))) continue;
+    if (analysis?.status !== 'analyzed' || !isForReview(source, file.path)) continue;
     review.eligible += 1;
     const answer = newestReview(store, file.hash);
     if (!answer) continue;

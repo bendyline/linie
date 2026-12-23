@@ -112,6 +112,41 @@ describe('a scan with a model', () => {
     });
   });
 
+  it('never shows a model what is git’s own, which the checks still read', async () => {
+    const program = 'export const run = (x) => eval(x);\n';
+    write({
+      'src/run.js': program,
+      '.git/config': '[core]\n\tfsmonitor = ./run.sh\n',
+      '.git/hooks/pre-commit': '#!/bin/sh\nnode .git/hooks/lib/only-here.js\n',
+      '.git/hooks/lib/only-here.js': 'export const hidden = (x) => eval(x);\n',
+      // The same content as a file of the project, which a model does read.
+      '.git/hooks/lib/run.js': program,
+      'modules/shop/.git': 'gitdir: ../../.git/modules/shop\n',
+    });
+    let last: ScanProgress | undefined;
+    await scan({
+      onProgress: (progress) => {
+        if (progress.files) last = progress;
+      },
+    });
+    expect(ai.paths).toEqual(['src/run.js']);
+    expect(ai.prompts.join('\n')).not.toMatch(/\.git\b|fsmonitor|hidden = /);
+
+    const { findings, review } = engine.result('app');
+    expect(review).toMatchObject({ eligible: 1, reviewed: 1 });
+    expect(findings.map(({ rule, path }) => `${rule} ${path}`)).toEqual(
+      expect.arrayContaining([
+        'autorun/git-config .git/config',
+        'autorun/git-hook .git/hooks/pre-commit',
+        'weakness/dynamic-code .git/hooks/lib/only-here.js',
+      ]),
+    );
+    // Nothing is left for a model to read, so nothing says that it is.
+    expect(last?.files).toEqual({ ...noStages(), reviewed: 1, analyzed: 5 });
+    const waiting = engine.files('app').filter((file) => file.review !== null);
+    expect(waiting).toEqual([{ path: 'src/run.js', status: 'analyzed', review: 'reviewed' }]);
+  });
+
   it('tells how far every file is, and ends with what the result says', async () => {
     write({ 'a.js': '1', 'copy.js': '1', 'b.js': 'answer badly', 'notes.md': 'x', 'c.bin': '\0' });
     ai.answer = (path) => (path === 'b.js' ? 'nonsense' : null);

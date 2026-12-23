@@ -43,6 +43,9 @@ commit. Two programs go further, once the user allows each one ([0015](decisions
   the user's settings, hooks, a pager or any way to the network.
 - **Models learn nothing of this.** They get a folder of files and no tool for git or GitHub. Titles, descriptions, branch
   names, authors and commit messages are shown to the user as plain text and are never part of a question.
+- **Models see nothing in `.git`.** In a folder that you added, git's settings can hold your credentials. So the fixed checks read
+  its settings and hooks, and no model does. In a package, a release or a website, `.git` came from someone else and could hide
+  code, so there a model may read the code in it.
 - **A link to a repository elsewhere is not followed.** A `.git` file may name a folder outside the project only if that
   folder names it back, as a worktree's does.
 

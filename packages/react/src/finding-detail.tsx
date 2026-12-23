@@ -27,7 +27,7 @@ export function FindingDetail({ finding, onDecide }: FindingDetailProps) {
   const [note, setNote] = useState('');
   const noteId = useId();
   const openReference = useContext(OpenReference);
-  const investigate = useContext(InvestigateFrom);
+  const investigate = useContext(InvestigateFrom)(finding.path);
   const by = finding.perhapsPreventedBy;
   const decide = (state: Decision['state']) => onDecide(finding.fingerprint, { state, note });
 

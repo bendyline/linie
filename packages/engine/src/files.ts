@@ -1,5 +1,6 @@
 import type {
   Corpus,
+  CorpusSource,
   FileDetails,
   FileReviewDetails,
   FileReviewStatus,
@@ -9,7 +10,7 @@ import type {
 } from '@bendyline/linie';
 import type { ContentStore, SnapshotFile } from '@bendyline/linie-store';
 import type { FileReview } from './ai/file-review.ts';
-import { isReviewable } from './ai/priority.ts';
+import { isForReview } from './ai/priority.ts';
 import { type FileAnalysis, decode } from './analyzers/analyze-content.ts';
 import { fileKind, placeOf } from './analyzers/file-kind.ts';
 import { contentOf, contentRequest } from './content.ts';
@@ -20,11 +21,15 @@ import { builtInKey, newestReview, placeIn } from './findings.ts';
 const MAX_SHOWN_CHARS = 2_000_000;
 
 /** Every file in a snapshot, how its checks went, and whether a model read it. */
-export function listFiles(store: ContentStore, snapshot: Snapshot): FileSummary[] {
+export function listFiles(
+  store: ContentStore,
+  source: CorpusSource,
+  snapshot: Snapshot,
+): FileSummary[] {
   // Files with the same content share one review.
   const reviews = new Map<string, FileReview['status'] | undefined>();
   const reviewOf = (file: SnapshotFile, status: FileStatus): FileReviewStatus => {
-    if (!CAN_BE_REVIEWED.has(status) || !isReviewable(fileKind(file.path))) return null;
+    if (!CAN_BE_REVIEWED.has(status) || !isForReview(source, file.path)) return null;
     if (!reviews.has(file.hash)) reviews.set(file.hash, newestReview(store, file.hash)?.status);
     return reviews.get(file.hash) ?? 'unread';
   };

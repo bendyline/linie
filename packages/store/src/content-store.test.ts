@@ -119,16 +119,81 @@ describe('snapshotFolder', () => {
       'src/build/keep.js': '5',
       '.git/config': '6',
       '.git/hooks/pre-commit': '7',
-      '.git/objects/ab/cdef': '8',
+      '.git/hooks/lib/run.sh': '8',
+      '.git/hooks/pre-push.sample': '9',
+      '.git/info/exclude': '10',
+      '.git/objects/ab/cdef': '11',
+      'docs/hooks/pre-push.sample': '12',
     });
     const { snapshot } = await store.snapshotFolder(addCorpus(folder, ['node_modules', 'build']));
-    expect(paths(snapshot.root)).toEqual(['.git/config', '.git/hooks/pre-commit', 'index.js']);
+    expect(paths(snapshot.root)).toEqual([
+      '.git/config',
+      '.git/hooks/lib/run.sh',
+      '.git/hooks/pre-commit',
+      'docs/hooks/pre-push.sample',
+      'index.js',
+    ]);
     expect(snapshot.omissions).toEqual([
       { path: '.git', reason: 'git-internals' },
       { path: 'build', reason: 'ignored' },
       { path: 'node_modules', reason: 'ignored' },
       { path: 'packages/a/node_modules', reason: 'ignored' },
       { path: 'src/build', reason: 'ignored' },
+    ]);
+  });
+
+  it('keeps the settings and hooks of worktrees and submodules, whatever they are named', async () => {
+    const lib = '.git/modules/vendor/lib';
+    write({
+      '.git/HEAD': '1',
+      '.git/config.worktree': '2',
+      '.git/worktrees/app/HEAD': '3',
+      '.git/worktrees/app/config.worktree': '4',
+      '.git/worktrees/app/index': '5',
+      // This name has a folder of its own for each part.
+      [`${lib}/HEAD`]: '6',
+      [`${lib}/config`]: '7',
+      [`${lib}/hooks/post-checkout`]: '8',
+      [`${lib}/hooks/post-checkout.sample`]: '9',
+      [`${lib}/objects/ab/cdef`]: '10',
+      [`${lib}/refs/heads/config`]: '11',
+      [`${lib}/modules/deep/HEAD`]: '12',
+      [`${lib}/modules/deep/config`]: '13',
+      // These are submodules, and not the hooks or storage of a repository.
+      '.git/modules/hooks/HEAD': '14',
+      '.git/modules/hooks/config': '15',
+      '.git/modules/hooks/index': '16',
+      '.git/modules/objects/HEAD': '17',
+      '.git/modules/objects/config': '18',
+      // Git sees no repository here.
+      '.git/modules/gone/config': '19',
+    });
+    const { snapshot } = await store.snapshotFolder(addCorpus());
+    expect(paths(snapshot.root).sort()).toEqual([
+      '.git/config.worktree',
+      '.git/modules/hooks/config',
+      '.git/modules/objects/config',
+      `${lib}/config`,
+      `${lib}/hooks/post-checkout`,
+      `${lib}/modules/deep/config`,
+      '.git/worktrees/app/config.worktree',
+    ]);
+    expect(snapshot.omissions).toEqual([{ path: '.git', reason: 'git-internals' }]);
+  });
+
+  it('does not let a stray file hide the submodules or hooks of a repository', async () => {
+    write({
+      '.git/modules/HEAD': '1',
+      '.git/modules/lib/HEAD': '2',
+      '.git/modules/lib/config': '3',
+      '.git/hooks/HEAD': '4',
+      '.git/hooks/pre-commit': '5',
+    });
+    const { snapshot } = await store.snapshotFolder(addCorpus());
+    expect(paths(snapshot.root).sort()).toEqual([
+      '.git/hooks/HEAD',
+      '.git/hooks/pre-commit',
+      '.git/modules/lib/config',
     ]);
   });
 

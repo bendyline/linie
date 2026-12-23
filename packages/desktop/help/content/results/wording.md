@@ -7,7 +7,8 @@ aliases: [embarrassing, swear words, slurs, profanity, private, personal data, P
 ---
 
 The **Wording** tab lists text that you may not want others to see. None of it counts as a security problem, and it is not in
-a [report](reports.md). Linie reads only your own files for it. It leaves out packages, third-party code and files made by tools.
+a [report](reports.md). Linie reads only your own files for it. It leaves out packages, third-party code, files made by tools and
+what git keeps in `.git`.
 
 ## What it looks for
 

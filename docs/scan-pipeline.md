@@ -46,6 +46,10 @@ They look for:
 - npm manifests and lockfiles that point somewhere unexpected
 - GitHub workflows that give strangers access
 
+Of a `.git` folder, a scan reads only the settings and the hooks, because git runs programs from there. That includes those of
+worktrees and submodules, in `.git/worktrees` and `.git/modules`. The rest, with git's sample hooks, counts as left out.
+[No model](security-model.md#git-and-github) reads any of it.
+
 The rules live in `packages/engine/src/analyzers`. When one changes, `version.test.ts` asks for a new version number, so
 old results are never mistaken for new ones. Try a change on several real projects before keeping it: a rule that is
 usually wrong teaches people to ignore the rest.
@@ -96,8 +100,8 @@ looks for:
 | Language | Swear words and slurs, what an AI agent left behind, text that was to be replaced |
 | Pictures | Where a photo was taken and who made it, as its file says. What a picture shows, only with a model. |
 
-- **Only your own text.** Packages, third-party folders and generated files are left out and counted. Example addresses, and
-  contact details in files meant for them, such as `LICENSE`, are counted and not listed.
+- **Only your own text.** Packages, third-party folders, generated files and git's own are left out and counted. Example
+  addresses, and contact details in files meant for them, such as `LICENSE`, are counted and not listed.
 - **It knows how a file is built.** A word counts in comments, texts and names, also inside `camelCase`, and not as a part of
   another word.
 - **Each remark says who gets to see it**: users, readers of the documents, or developers.

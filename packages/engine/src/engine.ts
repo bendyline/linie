@@ -49,6 +49,7 @@ import {
   compareRemarks,
   describeSource,
   isComparison,
+  isGitsOwn,
   isPartOf,
   isThroughGezel,
   noStages,
@@ -1157,6 +1158,7 @@ export class Engine {
       if (!known) throw new LinieError(`"${corpus.name}" has no file ${about.path}`);
       topic = { kind: 'file', path: about.path };
     }
+    if (topic) refuseGitsOwn(corpus, topic);
     return startInvestigation(this.store, corpus, topic);
   }
 
@@ -1207,7 +1209,8 @@ export class Engine {
     question: string,
     options: InvestigateOptions = {},
   ): Promise<InvestigationTurn> {
-    const { corpusId } = readInvestigation(this.store, id);
+    const { corpusId, about } = readInvestigation(this.store, id);
+    if (about) refuseGitsOwn(this.corpus(corpusId), about);
     if (this.#chats.has(id)) {
       throw new LinieError('This investigation is still answering. Wait for it, or stop it.');
     }
@@ -1273,7 +1276,8 @@ export class Engine {
 
   /** Every file in the latest snapshot and how its checks went. */
   files(nameOrId: string): FileSummary[] {
-    return listFiles(this.store, this.#snapshot(this.corpus(nameOrId)));
+    const corpus = this.corpus(nameOrId);
+    return listFiles(this.store, corpus.source, this.#snapshot(corpus));
   }
 
   /** Projects, open findings and files that contain every word of the text. */
@@ -1579,6 +1583,14 @@ function answered<Value>(result: AiResult<Value>): Value {
 
 function leavesComputer({ id, name }: AiModel, { who }: Elsewhere): string {
   return `${name} is not on this computer: what it reads is sent to ${who}. To agree to that for every project, run: linie models use ${id} --allow-elsewhere`;
+}
+
+/** A model would have nothing to go by, as it never sees such a file. */
+function refuseGitsOwn({ source }: Corpus, { path }: InvestigationAbout): void {
+  if (!isGitsOwn(source, path)) return;
+  throw new LinieError(
+    'Linie shows no model what is in .git, because it can hold your credentials. The built-in checks do read its settings and hooks.',
+  );
 }
 
 function isSameSource(a: CorpusSource, b: CorpusSource): boolean {

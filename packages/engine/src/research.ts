@@ -1,4 +1,4 @@
-import type { Corpus, Finding, Snapshot } from '@bendyline/linie';
+import { type Corpus, type Finding, type Snapshot, isGitsOwn } from '@bendyline/linie';
 import type { ContentStore } from '@bendyline/linie-store';
 import { importsOf } from './ai/imports.ts';
 import type { Reference } from './ai/reference.ts';
@@ -20,9 +20,9 @@ const TURN_VERSION = '1';
 const DOCUMENTS_AT_ONCE = 4;
 
 /**
- * A snapshot as Linie's tools show it to a model. Everything comes from the
- * store. A path from a model can only select one of these files: it never
- * reaches the disk by itself.
+ * A snapshot as Linie's tools show it to a model, without what is git's own.
+ * Everything comes from the store. A path from a model can only select one of
+ * these files: it never reaches the disk by itself.
  */
 export function openResearch(
   store: ContentStore,
@@ -45,7 +45,10 @@ export function openResearch(
     everyFinding?: boolean;
   },
 ): ResearchProject {
-  const all = [...store.listFiles(snapshot.root)].filter((file) => file.kind === 'file');
+  const isHidden = (path: string) => isGitsOwn(corpus.source, path);
+  const all = [...store.listFiles(snapshot.root)].filter(
+    (file) => file.kind === 'file' && !isHidden(file.path),
+  );
   const rank = new Map(order.map((path, index) => [path, index]));
   const place = placeIn(corpus.source);
   const files = all
@@ -131,7 +134,10 @@ export function openResearch(
     // to the model, they would confirm themselves, and make every kept turn
     // that listed findings run again.
     findings: findings.filter(
-      (finding) => !finding.triage && (everyFinding || finding.analyzer !== ASSESSMENT),
+      (finding) =>
+        !finding.triage &&
+        !isHidden(finding.path) &&
+        (everyFinding || finding.analyzer !== ASSESSMENT),
     ),
     links: (path) => linksOf().get(path) ?? { imports: [], importedBy: [] },
     reference,

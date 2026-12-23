@@ -9,6 +9,7 @@ import {
   describeSource,
   holdsPackages,
   isComparison,
+  isGitsOwn,
   printable,
   stageCounts,
 } from '@bendyline/linie';
@@ -124,6 +125,11 @@ export function CorpusView({
     setHasInvestigated(true);
     setTab('Investigate');
   }, []);
+  const { source } = corpus;
+  const investigateFrom = useCallback(
+    (path: string) => (isGitsOwn(source, path) ? null : investigate),
+    [source, investigate],
+  );
   const showFinding = useCallback((fingerprint: string) => {
     setFirstFinding(fingerprint);
     setTab('Findings');
@@ -189,7 +195,7 @@ export function CorpusView({
     });
 
   return (
-    <InvestigateFrom.Provider value={result ? investigate : null}>
+    <InvestigateFrom.Provider value={investigateFrom}>
       <FindingCommit.Provider value={isCompared ? findCommit : null}>
         <header className="linie-header">
           <div>
