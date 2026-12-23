@@ -1,5 +1,6 @@
 import { cuss } from 'cuss';
 import { describe, expect, it } from 'vitest';
+import { cpuMsOf } from '../test-cpu.ts';
 import { MAX_PER_KIND, analyzeWording, checkText } from './analyze.ts';
 import type { Identity } from './private.ts';
 import type { Family } from './segments.ts';
@@ -139,8 +140,6 @@ it('quotes the part of a long line that matters', () => {
 });
 
 it('stays fast on text built to stall it', () => {
-  // Not the time that passes, which depends on what else the computer does.
-  const started = process.cpuUsage();
   const phrase = Object.keys(cuss).find(
     (words) => /^[a-z]+ [a-z]+$/.test(words) && cuss[words] === 2,
   ) as string;
@@ -152,9 +151,10 @@ it('stays fast on text built to stall it', () => {
     'TODO ',
     'skip ',
   ];
-  for (const piece of pieces) checkText(piece.repeat(150_000), 'prose', NOBODY);
-  const { user: spent } = process.cpuUsage(started);
-  expect(spent / 1000).toBeLessThan(8_000);
+  const spent = cpuMsOf(() => {
+    for (const piece of pieces) checkText(piece.repeat(150_000), 'prose', NOBODY);
+  });
+  expect(spent).toBeLessThan(8_000);
 });
 
 it('recognizes a bundle, which nobody wrote like this', () => {

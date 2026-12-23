@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { cpuMsOf } from '../test-cpu.ts';
 import { type Family, familyOf, partFinder, readParts } from './segments.ts';
 
 /** Every part with its text, except the code between them. */
@@ -66,7 +67,6 @@ describe('readParts', () => {
   });
 
   it('stays fast on text built to stall it', () => {
-    const started = performance.now();
     const built: [Family, string][] = [
       ['c', '"'],
       ['c', '/*'],
@@ -78,10 +78,12 @@ describe('readParts', () => {
       ['markup', '<!--'],
       ['markup', '<script>'],
     ];
-    for (const [family, piece] of built) readParts(piece.repeat(200_000), family);
-    readParts(`"${'a'.repeat(1_000_000)}"`, 'c');
-    readParts(`>${'a'.repeat(1_000_000)}`, 'component');
-    expect(performance.now() - started).toBeLessThan(5_000);
+    const spent = cpuMsOf(() => {
+      for (const [family, piece] of built) readParts(piece.repeat(200_000), family);
+      readParts(`"${'a'.repeat(1_000_000)}"`, 'c');
+      readParts(`>${'a'.repeat(1_000_000)}`, 'component');
+    });
+    expect(spent).toBeLessThan(5_000);
   });
 });
 

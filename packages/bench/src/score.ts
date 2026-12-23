@@ -93,15 +93,18 @@ export function scorePair(
       (names.has(finding.rule) || isCalled(flaw, finding));
   };
   const share = (test: (flaw: Flaw) => boolean) => flaws.filter(test).length / flaws.length;
+  // Made once for each flaw, because each one searches the files and all the claims.
+  const flawTests = flaws.map(isFlaw);
+  const repeatTests = flaws.map(isRepeat);
+  const isAnyFlaw = (finding: Reported) => flawTests.some((test) => test(finding));
+  const isAnyRepeat = (finding: Reported) => repeatTests.some((test) => test(finding));
 
   const found = (flaw: Flaw) => inFlawed.some(isFlaw(flaw));
   const repeated = (flaw: Flaw) => inFixed.some(isRepeat(flaw));
-  const wrong = inFlawed.filter((finding) => !flaws.some((flaw) => isFlaw(flaw)(finding)));
+  const wrong = inFlawed.filter((finding) => !isAnyFlaw(finding));
   // A mistake about code that both versions have is one mistake.
   const onlyInFixed = inFixed.filter(
-    (finding) =>
-      !flaws.some((flaw) => isRepeat(flaw)(finding)) &&
-      !wrong.some((earlier) => isSameClaim(earlier, finding)),
+    (finding) => !isAnyRepeat(finding) && !wrong.some((earlier) => isSameClaim(earlier, finding)),
   );
   const isAboutHost = (finding: Reported) =>
     changed !== null &&
@@ -109,7 +112,7 @@ export function scorePair(
     inFixed.some((later) => isSameClaim(finding, later));
   const hostClaims = wrong.filter(isAboutHost).length;
   const falseAlarms = wrong.length - hostClaims + onlyInFixed.length;
-  const repeats = inFixed.filter((finding) => flaws.some((flaw) => isRepeat(flaw)(finding)));
+  const repeats = inFixed.filter(isAnyRepeat);
   const wrongClaims = [...wrong, ...onlyInFixed, ...repeats];
   const isNoted = (finding: Reported) => !!finding.perhapsPreventedBy;
   const credit = share((flaw) => found(flaw) && !repeated(flaw));

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { cpuMsOf } from '../test-cpu.ts';
 import { MAX_TEXT_BYTES, analyzeContent, decode } from './analyze-content.ts';
 import { fileKind, placeOf } from './file-kind.ts';
 
@@ -334,9 +335,10 @@ describe('analyzeContent', () => {
     ['almost an instruction', 'ignore all '.repeat(90_000)],
     ['invisible characters', '\u200b'.repeat(300_000)],
   ])('is not slowed down by %s', (_name, text) => {
-    const started = performance.now();
-    for (const path of ['a.js', '.github/workflows/a.yml', 'package.json']) rules(path, text);
-    expect(performance.now() - started).toBeLessThan(6000);
+    const spent = cpuMsOf(() => {
+      for (const path of ['a.js', '.github/workflows/a.yml', 'package.json']) rules(path, text);
+    });
+    expect(spent).toBeLessThan(6000);
   });
 });
 

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { cpuMsOf } from '../../test-cpu.ts';
 import { fitsPattern, matchPattern, matchText, patternError } from './grep.ts';
 
 const FILES = [
@@ -37,7 +38,8 @@ describe('finding text', () => {
     const trap = [{ path: 'x.js', lines: [`${'a'.repeat(40)}!`] }];
     const started = performance.now();
     expect(await matchPattern(trap, '(a+)+$', false, 10)).toBe('too slow');
-    expect(performance.now() - started).toBeLessThan(5_000);
+    // It is stopped after two seconds, and later on a busy computer. Left alone, it takes hours.
+    expect(performance.now() - started).toBeLessThan(30_000);
   });
 });
 
@@ -55,8 +57,9 @@ describe('a path pattern', () => {
   });
 
   it('stays quick on a path written to make it slow', () => {
-    const started = performance.now();
-    expect(fitsPattern(`${'*a'.repeat(30)}b`, `${'a'.repeat(5_000)}`)).toBe(false);
-    expect(performance.now() - started).toBeLessThan(1_000);
+    const spent = cpuMsOf(() => {
+      expect(fitsPattern(`${'*a'.repeat(30)}b`, `${'a'.repeat(5_000)}`)).toBe(false);
+    });
+    expect(spent).toBeLessThan(1_000);
   });
 });

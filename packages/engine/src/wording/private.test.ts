@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { cpuMsOf } from '../test-cpu.ts';
 import { type Identity, findPrivate, hideNumbers, hidePrivate, peopleInTable } from './private.ts';
 
 const NOBODY: Identity = { userName: null, computerName: null, names: [] };
@@ -172,9 +173,10 @@ it('recognizes a table of people by its columns', () => {
 });
 
 it('stays fast on text built to stall it', () => {
-  const started = performance.now();
   const identity = { ...ME, names: ['a a a a a'] };
-  for (const piece of ['a@', 'a.', '+1 22 ', '1234 ', 'AA11 ', '/home/', '10.1.', 'a '])
-    for (const _ of findPrivate(piece.repeat(300_000), identity));
-  expect(performance.now() - started).toBeLessThan(8_000);
+  const spent = cpuMsOf(() => {
+    for (const piece of ['a@', 'a.', '+1 22 ', '1234 ', 'AA11 ', '/home/', '10.1.', 'a '])
+      for (const _ of findPrivate(piece.repeat(300_000), identity));
+  });
+  expect(spent).toBeLessThan(8_000);
 });
