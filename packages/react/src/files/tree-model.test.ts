@@ -140,9 +140,11 @@ describe('the file tree', () => {
     const many = Array.from({ length: 100_000 }, (_, n) =>
       file(`packages/p${n % 500}/src/f${n % 40}/file-${n}.ts`),
     );
-    const started = performance.now();
+    // Not the time that passes, which depends on what else the computer does.
+    const started = process.threadCpuUsage();
     expect(visibleRows(buildTree(many, counts), () => true).length).toBeGreaterThan(100_000);
-    expect(performance.now() - started).toBeLessThan(3000);
+    const { user, system } = process.threadCpuUsage(started);
+    expect((user + system) / 1000).toBeLessThan(3000);
   });
 });
 

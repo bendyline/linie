@@ -17,9 +17,10 @@ export default defineConfig({
   test: {
     server: { deps: { inline: [/\/squisq\/packages\//] } },
     include: ['packages/*/src/**/*.test.{ts,tsx}'],
-    // Many tests use real files, processes and worker threads, which a busy machine slows down.
-    testTimeout: 30_000,
-    hookTimeout: 30_000,
+    // Only to end a test that hangs. Many use real files, processes and worker threads, which a busy
+    // machine can slow down tenfold.
+    testTimeout: 120_000,
+    hookTimeout: 120_000,
     // Node 24 can crash when worker threads load TypeScript: https://github.com/nodejs/node/issues/66366
     execArgv: ['--no-wasm-code-gc'],
   },

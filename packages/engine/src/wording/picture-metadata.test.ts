@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { cpuMsOf } from '../test-cpu.ts';
 import { pictureDetails, pictureFormat } from './picture-metadata.ts';
 import { chunk, exif, jpeg, png, segment } from './test-pictures.ts';
 
@@ -67,10 +68,11 @@ describe('a damaged or hostile picture', () => {
   it('is not worth much time', () => {
     const many = Array.from({ length: 200_000 }, () => chunk('tEXt', Buffer.from('Author\0')));
     const long = `<x ${'exif:GPSLatitude='.repeat(15_000)}<dc:creator>${' '.repeat(60_000)}`;
-    const started = performance.now();
-    pictureDetails(png(Buffer.concat(many)));
-    pictureDetails(png(chunk('iTXt', Buffer.from(`XML:com.adobe.xmp\0\0\0\0\0${long}`))));
-    pictureDetails(png(chunk('tEXt', Buffer.from(`Author\0${'\u0001 '.repeat(500_000)}`))));
-    expect(performance.now() - started).toBeLessThan(1_000);
+    const spent = cpuMsOf(() => {
+      pictureDetails(png(Buffer.concat(many)));
+      pictureDetails(png(chunk('iTXt', Buffer.from(`XML:com.adobe.xmp\0\0\0\0\0${long}`))));
+      pictureDetails(png(chunk('tEXt', Buffer.from(`Author\0${'\u0001 '.repeat(500_000)}`))));
+    });
+    expect(spent).toBeLessThan(1_000);
   });
 });

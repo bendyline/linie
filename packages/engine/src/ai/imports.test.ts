@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { cpuMsOf } from '../test-cpu.ts';
 import { importsOf } from './imports.ts';
 
 const files = new Set([
@@ -44,13 +45,14 @@ describe('importsOf', () => {
   });
 
   it('gives up quickly on a line made to slow it down', () => {
-    const started = performance.now();
-    importsOf('shop/web.py', `import ${'a,'.repeat(200_000)}`, files);
-    importsOf('shop/web.py', `${`from ${'.'.repeat(400)}\n`.repeat(20_000)}`, files);
-    importsOf('shop/web.py', 'from a import ('.repeat(60_000), files);
-    importsOf('shop/web.py', `from a import (${'\n'.repeat(400_000)}`, files);
-    importsOf('shop/web.py', 'from a import (\n'.repeat(60_000), files);
-    importsOf('src/app.ts', `${`import${' '.repeat(450)}\n`.repeat(20_000)}`, files);
-    expect(performance.now() - started).toBeLessThan(2_000);
+    const spent = cpuMsOf(() => {
+      importsOf('shop/web.py', `import ${'a,'.repeat(200_000)}`, files);
+      importsOf('shop/web.py', `${`from ${'.'.repeat(400)}\n`.repeat(20_000)}`, files);
+      importsOf('shop/web.py', 'from a import ('.repeat(60_000), files);
+      importsOf('shop/web.py', `from a import (${'\n'.repeat(400_000)}`, files);
+      importsOf('shop/web.py', 'from a import (\n'.repeat(60_000), files);
+      importsOf('src/app.ts', `${`import${' '.repeat(450)}\n`.repeat(20_000)}`, files);
+    });
+    expect(spent).toBeLessThan(2_000);
   });
 });

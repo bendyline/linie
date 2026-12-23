@@ -9,6 +9,7 @@ import { analyzeContent } from '../analyzers/analyze-content.ts';
 import { Engine } from '../engine.ts';
 import { isUnexpected } from '../net/addresses.ts';
 import { Downloader, type PageAnswer } from '../net/downloader.ts';
+import { cpuMsOf } from '../test-cpu.ts';
 import { crawlSite } from './crawl.ts';
 import { isOwner, proofFor } from './ownership.ts';
 import { readCodeReferences, readImports, readReferences } from './page.ts';
@@ -327,13 +328,14 @@ describe('reading a page', () => {
     ['dots', `"/${'.'.repeat(300)}`],
   ])('is quick for %s', (_name, part) => {
     const hostile = part.repeat(Math.ceil(5_000_000 / part.length));
-    const started = performance.now();
-    readReferences(hostile, new URL('https://example.com'));
-    readCodeReferences(hostile, new URL('https://example.com'));
-    for (const type of ['text/html', 'text/css', 'text/javascript']) {
-      readImports(hostile, type, new URL('https://example.com'));
-    }
-    expect(performance.now() - started).toBeLessThan(5000);
+    const spent = cpuMsOf(() => {
+      readReferences(hostile, new URL('https://example.com'));
+      readCodeReferences(hostile, new URL('https://example.com'));
+      for (const type of ['text/html', 'text/css', 'text/javascript']) {
+        readImports(hostile, type, new URL('https://example.com'));
+      }
+    });
+    expect(spent).toBeLessThan(5000);
   });
 });
 
