@@ -2,7 +2,7 @@
 id: release-files
 title: Release files
 summary: Look inside a file before you ship or install it.
-order: 32
+order: 33
 aliases: [zip, archive, installer]
 ---
 

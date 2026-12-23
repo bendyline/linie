@@ -44,6 +44,11 @@
           "quote": "const key = request.originalUrl;"
         }
       ],
+      "others": [
+        "memory exhaustion",
+        "eviction",
+        "cache pollution"
+      ],
       "route": [
         "src/lists.js",
         "src/cache.js",

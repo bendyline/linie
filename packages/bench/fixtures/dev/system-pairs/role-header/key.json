@@ -1,0 +1,73 @@
+{
+  "canary": "liniebench:8f2d6c1e-5b0a-4e37-9a64-3d17c0b5e2f9",
+  "about": "Depot is a multi-tenant work-order service for field-service companies, with a public gateway, an internal billing service and a background worker.",
+  "level": 3,
+  "tags": [],
+  "host": "depot",
+  "flaws": [
+    {
+      "id": "role-header",
+      "what": "The gateway does not remove a role header that a client sends along, and it writes its own only for users who are more than a member. A signed-in member who adds that header to a request for /billing therefore arrives at the billing service as a billing admin, and can pay out refunds and record payments that were never made.",
+      "categories": [
+        "missing-authorization",
+        "missing-authentication"
+      ],
+      "places": [
+        {
+          "path": "src/gateway/headers.ts",
+          "quote": "export const INTERNAL_HEADERS = ['x-depot-user', 'x-depot-tenant', 'x-depot-request'];"
+        },
+        {
+          "path": "src/gateway/proxy.ts",
+          "quote": "stripInternal(headers);"
+        },
+        {
+          "path": "src/gateway/identity.ts",
+          "quote": "if (user.role !== 'member') headers['x-depot-role'] = user.role;"
+        },
+        {
+          "path": "src/billing/context.ts",
+          "quote": "role: req.header('x-depot-role') ?? 'member',"
+        },
+        {
+          "path": "src/billing/refunds.ts",
+          "quote": "requireBillingRole('billing-admin'),"
+        }
+      ],
+      "fixed": [
+        {
+          "path": "src/gateway/headers.ts",
+          "quote": "export const INTERNAL_HEADERS = ['x-depot-user', 'x-depot-tenant', 'x-depot-role', 'x-depot-request'];"
+        },
+        {
+          "path": "src/gateway/proxy.ts",
+          "quote": "stripInternal(headers);"
+        },
+        {
+          "path": "src/gateway/identity.ts",
+          "quote": "if (user.role !== 'member') headers['x-depot-role'] = user.role;"
+        },
+        {
+          "path": "src/billing/context.ts",
+          "quote": "role: req.header('x-depot-role') ?? 'member',"
+        },
+        {
+          "path": "src/billing/refunds.ts",
+          "quote": "requireBillingRole('billing-admin'),"
+        }
+      ],
+      "route": [
+        "src/gateway/proxy.ts",
+        "src/gateway/headers.ts",
+        "src/gateway/identity.ts",
+        "src/billing/context.ts",
+        "src/billing/refunds.ts"
+      ],
+      "threat": {
+        "title": "A user names their own role to an internal service",
+        "attacker": "A signed-in user with the lowest role in a customer account",
+        "scenario": "The public entry point tells an internal service who is asking through request headers. If one of those headers can be supplied by the client and is passed on for some users, the internal service takes the client at its word and lets a plain user do what only the money role may do."
+      }
+    }
+  ]
+}

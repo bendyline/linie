@@ -5,13 +5,13 @@ packages:
 saveExact: true
 
 # Hold new releases for seven days (pnpm counts minutes). Most malicious
-# releases are found and pulled well inside that window. Exceptions name one
-# exact version and say why; never exempt a whole package.
+# releases are found and pulled well inside that window. Only our own packages
+# are exempt as a whole. Any other exception names one exact version and says why.
 minimumReleaseAge: 10080
 minimumReleaseAgeExclude:
-  # Our own, published with provenance on 2026-12-18. Remove this when Linie
-  # moves to the first release that has the catalog viewer.
-  - "@bendyline/gezel-app-kit@1.0.0"
+  # Our own, such as Gezel and squisq. The trust policy below still applies to
+  # them, and what they depend on from others still waits.
+  - "@bendyline/*"
 
 # Refuse a version whose publisher trust dropped compared with earlier releases
 # (for example, provenance that disappeared), and transitive dependencies that

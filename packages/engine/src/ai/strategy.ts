@@ -1,13 +1,32 @@
 import { hash } from 'node:crypto';
+import { modelLabel } from '@bendyline/linie';
 import { z } from 'zod';
 
 /**
  * How Linie puts questions to a model: how much it shows at once, how often it
- * asks, and which steps it takes. People use the default. The benchmark tries
- * others, and a better one becomes the default.
+ * asks, and which steps it takes. People use the default, or what suits their
+ * model better. The benchmark tries others, and a better one becomes the default.
  */
 export const ASSESS_STEPS = ['overview', 'dataFlows', 'access'] as const;
 export type AssessStep = (typeof ASSESS_STEPS)[number];
+
+/**
+ * Tools that a strategy may leave out, to find out what each is worth. A model
+ * that looks into a threat can always log an issue and finish. With
+ * `write_report`, it also writes a report at the end.
+ */
+export const OPTIONAL_TOOLS = [
+  'list_files',
+  'grep',
+  'read_lines',
+  'file_info',
+  'list_findings',
+  'search_reference',
+  'read_reference',
+  'note',
+  'write_report',
+] as const;
+export type OptionalTool = (typeof OPTIONAL_TOOLS)[number];
 
 const ReviewSchema = z.strictObject({
   /** Characters of a file in one question. 20,000 are about 6,000 tokens, which fits every model. */
@@ -37,6 +56,15 @@ const ProjectSchema = z.strictObject({
   threats: z.boolean().default(true),
   /** Threats to look into, worst first. */
   maxThreats: z.int().min(1).max(50).default(8),
+  /**
+   * How a threat is looked into. `questions` shows its files in one question. `tools` lets the
+   * model look around the project with Linie's read-only tools, in a turn that Gezel runs.
+   */
+  investigate: z.enum(['questions', 'tools']).default('questions'),
+  /** With `tools`: what the model may use. */
+  tools: z.array(z.enum(OPTIONAL_TOOLS)).default([...OPTIONAL_TOOLS]),
+  /** With `tools`: calls one turn may make before the model has to answer. */
+  toolCalls: z.int().min(4).max(96).default(32),
   /** Tell which files import each other, and show the neighbors of a threat's files. */
   links: z.boolean().default(false),
   /** Check what files rely on against the code that calls them. Needs `contracts` notes. */
@@ -46,10 +74,11 @@ const ProjectSchema = z.strictObject({
 /** Every part has a default, so a strategy needs to name only what it changes. */
 export const StrategySchema = z.strictObject({
   /**
-   * When a model that can think before it answers may do so. Slow. `second-look` is only for
-   * judging claims, and `model-default` for every question.
+   * When a model that can think before it answers may do so, as much as Gezel's catalog has it do.
+   * `second-look` is only for judging claims. `off` is several times as fast, but then some models
+   * answer at once that nothing is wrong: Qwen 3.8 27B missed half of some plain flaws that way.
    */
-  thinking: z.enum(['off', 'second-look', 'model-default']).default('off'),
+  thinking: z.enum(['off', 'second-look', 'model-default']).default('model-default'),
   /**
    * Whether a question says what each field of its answer is for. Engines hold a model to the
    * shape of an answer and do not show it, so with `named` a local model sees only the names.
@@ -98,6 +127,32 @@ export type Strategy = z.infer<typeof StrategySchema>;
 export type StrategyChanges = z.input<typeof StrategySchema>;
 
 export const DEFAULT_STRATEGY: Strategy = StrategySchema.parse({});
+
+/**
+ * Models that do better when they are asked another way, however they are run and quantized. Each
+ * change was measured with Liniebench on real code it was not tuned on: see docs/liniebench.md.
+ */
+const MODEL_STRATEGIES: readonly { model: RegExp; changes: StrategyChanges }[] = [
+  // Qwen 3.8 27B found 12 of 55 real flaws instead of 3, and left the safe files alone. On `test`
+  // it did better on 4 cases and worse on 5.
+  { model: /^qwen3\.8-27b($|[-:])/, changes: { outside: 'api' } },
+];
+
+/**
+ * How Linie questions a model when nobody chose a strategy. The benchmark tries `changes` to
+ * that, so what it compares differs from what people get in one thing, whatever the model.
+ */
+export function strategyFor(model: string, changes: StrategyChanges = {}): Strategy {
+  const suits = MODEL_STRATEGIES.find((entry) => entry.model.test(modelLabel(model)))?.changes;
+  if (!suits && Object.keys(changes).length === 0) return DEFAULT_STRATEGY;
+  const base = suits ?? {};
+  return StrategySchema.parse({
+    ...base,
+    ...changes,
+    review: { ...base.review, ...changes.review },
+    project: { ...base.project, ...changes.project },
+  });
+}
 
 /**
  * A version for answers, from everything that shapes them. Settings count only

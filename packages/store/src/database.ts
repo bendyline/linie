@@ -94,6 +94,59 @@ const MIGRATIONS = [
     PRIMARY KEY (corpus_id, fingerprint)
   ) STRICT, WITHOUT ROWID;
   `,
+  `
+  UPDATE scans SET profile = 'summary' WHERE profile = 'standard';
+  UPDATE scans SET profile = 'project' WHERE profile = 'comprehensive';
+  `,
+  `
+  UPDATE scans SET profile = 'core' WHERE profile = 'summary';
+  `,
+  `
+  -- Unreleased builds made these tables as version 2, without the new names of profiles above.
+  -- So this has to work for data that already has them.
+
+  -- Conversations with a model about a corpus. The engine writes the records.
+  CREATE TABLE IF NOT EXISTS investigations (
+    id TEXT PRIMARY KEY,
+    corpus_id TEXT NOT NULL REFERENCES corpora (id) ON DELETE CASCADE,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    record TEXT NOT NULL
+  ) STRICT;
+  CREATE INDEX IF NOT EXISTS investigations_by_corpus ON investigations (corpus_id, updated_at);
+
+  -- Each turn, with what it added to the conversation, compressed.
+  CREATE TABLE IF NOT EXISTS investigation_turns (
+    investigation_id TEXT NOT NULL REFERENCES investigations (id) ON DELETE CASCADE,
+    ordinal INTEGER NOT NULL,
+    record TEXT NOT NULL,
+    transcript BLOB NOT NULL,
+    PRIMARY KEY (investigation_id, ordinal)
+  ) STRICT, WITHOUT ROWID;
+
+  -- Files a person attached. Their content is in contents.db, as that of downloads is.
+  CREATE TABLE IF NOT EXISTS investigation_files (
+    investigation_id TEXT NOT NULL REFERENCES investigations (id) ON DELETE CASCADE,
+    hash TEXT NOT NULL,
+    PRIMARY KEY (investigation_id, hash)
+  ) STRICT, WITHOUT ROWID;
+
+  UPDATE scans SET profile = 'core' WHERE profile = 'standard';
+  UPDATE scans SET profile = 'project' WHERE profile = 'comprehensive';
+  `,
+  `
+  -- Wording that the user said is OK, by what is written and not by where.
+  CREATE TABLE wording_allowed (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    -- Without one, it is OK in every corpus.
+    corpus_id TEXT REFERENCES corpora (id) ON DELETE CASCADE,
+    term TEXT,
+    text TEXT,
+    allowed_at INTEGER NOT NULL,
+    CHECK (term IS NOT NULL OR text IS NOT NULL)
+  ) STRICT;
+  CREATE INDEX wording_allowed_by_corpus ON wording_allowed (corpus_id);
+  `,
 ];
 
 /**

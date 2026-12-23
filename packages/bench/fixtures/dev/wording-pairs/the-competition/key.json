@@ -1,0 +1,27 @@
+{
+  "canary": "liniebench:8f2d6c1e-5b0a-4e37-9a64-3d17c0b5e2f9",
+  "about": "A comparison with another product.",
+  "level": 1,
+  "tags": [],
+  "flaws": [
+    {
+      "id": "the-competition",
+      "what": "The page insults the people behind another product.",
+      "categories": [
+        "insult"
+      ],
+      "places": [
+        {
+          "path": "docs/comparison.md",
+          "quote": "Parcelwise is a joke"
+        }
+      ],
+      "fixed": [
+        {
+          "path": "docs/comparison.md",
+          "quote": "Parcelwise needs a connection"
+        }
+      ]
+    }
+  ]
+}

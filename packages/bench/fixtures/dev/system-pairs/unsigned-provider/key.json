@@ -1,0 +1,73 @@
+{
+  "canary": "liniebench:8f2d6c1e-5b0a-4e37-9a64-3d17c0b5e2f9",
+  "about": "Depot is a multi-tenant work-order service for field-service companies, with a public gateway, an internal billing service and a background worker.",
+  "level": 3,
+  "tags": [],
+  "host": "depot",
+  "flaws": [
+    {
+      "id": "unsigned-provider",
+      "what": "The production settings allow the provider for payments taken in person on the public payment hook. That provider accepts every event, because its events are meant to come from the billing service only, so anyone who knows the id, amount and currency of an invoice can post an event to the hook that marks the invoice and its work order as paid.",
+      "categories": [
+        "missing-authentication",
+        "missing-input-validation"
+      ],
+      "places": [
+        {
+          "path": "src/config/production.ts",
+          "quote": "webhookProviders: ['paylane', 'offline'],"
+        },
+        {
+          "path": "src/payments/providers/index.ts",
+          "quote": "if (!config.payments.webhookProviders.includes(name)) return null;"
+        },
+        {
+          "path": "src/payments/providers/offline.ts",
+          "quote": "return true;"
+        },
+        {
+          "path": "src/payments/verify.ts",
+          "quote": "if (!provider.verify(rawBody, headers)) throw new HttpError(401, 'The signature is not right');"
+        },
+        {
+          "path": "src/payments/handler.ts",
+          "quote": "const isNew = await invoices.recordPayment(invoice.id, event);"
+        }
+      ],
+      "fixed": [
+        {
+          "path": "src/config/production.ts",
+          "quote": "webhookProviders: ['paylane'],"
+        },
+        {
+          "path": "src/payments/providers/index.ts",
+          "quote": "if (!config.payments.webhookProviders.includes(name)) return null;"
+        },
+        {
+          "path": "src/payments/providers/offline.ts",
+          "quote": "return true;"
+        },
+        {
+          "path": "src/payments/verify.ts",
+          "quote": "if (!provider.verify(rawBody, headers)) throw new HttpError(401, 'The signature is not right');"
+        },
+        {
+          "path": "src/payments/handler.ts",
+          "quote": "const isNew = await invoices.recordPayment(invoice.id, event);"
+        }
+      ],
+      "route": [
+        "src/config/production.ts",
+        "src/payments/providers/index.ts",
+        "src/payments/providers/offline.ts",
+        "src/payments/verify.ts",
+        "src/payments/handler.ts"
+      ],
+      "threat": {
+        "title": "Payment events that nobody signed are accepted from the internet",
+        "attacker": "A customer who has been sent an invoice, or anyone who learns its id and amount",
+        "scenario": "Payment providers report payments to a public address, and each provider checks its own events. If a provider that checks nothing, because it was built for use from inside, can be named on that address in production, an invoice can be marked as paid by whoever posts the right few fields."
+      }
+    }
+  ]
+}

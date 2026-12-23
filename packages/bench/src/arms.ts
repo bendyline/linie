@@ -1,21 +1,58 @@
 import { LinieError } from '@bendyline/linie';
-import { type Strategy, type StrategyChanges, StrategySchema } from '@bendyline/linie-engine/ai';
+import {
+  type Given,
+  OPTIONAL_TOOLS,
+  type OptionalTool,
+  type Strategy,
+  type StrategyChanges,
+  StrategySchema,
+  strategyFor,
+} from '@bendyline/linie-engine/ai';
+
+import type { Case } from './fixtures.ts';
+
+/**
+ * What an oracle arm is handed from the key: the true threat with the files it passes, those files
+ * with a plain question, the true threat alone, or the architecture of the host. Such an arm shows
+ * what the steps before it are worth, and where flaws get lost. It never gets a score of its own.
+ */
+export type Oracle = 'threat' | 'files' | 'hypothesis' | 'architecture';
 
 /** One way to review. A benchmark compares arms that differ in a single thing. */
 export interface Arm {
   id: string;
   label: string;
-  strategy: Strategy;
+  /**
+   * What it changes in how the product questions a model, which is not the same for every model.
+   * So each arm differs from `product` in one thing, whichever model it runs with.
+   */
+  changes: StrategyChanges;
   /** Whether a whole-project assessment follows the review of each file. */
   assess: boolean;
+  oracle?: Oracle | undefined;
 }
 
 /** What people get. Every other arm is compared with it. */
 export const PRODUCT = 'product';
 
 function arm(id: string, label: string, changes: StrategyChanges = {}, assess = true): Arm {
-  return { id, label, strategy: StrategySchema.parse(changes), assess };
+  StrategySchema.parse(changes); // A mistake shows when the benchmark starts.
+  return { id, label, changes, assess };
 }
+
+/** How an arm questions a model. */
+export function strategyOf(arm: Arm, model: string): Strategy {
+  return strategyFor(model, arm.changes);
+}
+
+function oracle(id: string, label: string, kind: Oracle, changes: StrategyChanges = {}): Arm {
+  return { ...arm(id, label, changes), oracle: kind };
+}
+
+/** Threats looked into with tools, without some of them. */
+const toolsWithout = (...left: OptionalTool[]): StrategyChanges => ({
+  project: { investigate: 'tools', tools: OPTIONAL_TOOLS.filter((tool) => !left.includes(tool)) },
+});
 
 export const ARMS: readonly Arm[] = [
   arm(PRODUCT, 'What people get'),
@@ -41,6 +78,9 @@ export const ARMS: readonly Arm[] = [
     review: { secondLook: 'off' },
   }),
   arm('library', 'What a library is handed counts as data from outside', { outside: 'api' }),
+  arm('shown', 'Only what the code gets from users and networks counts as data from outside', {
+    outside: 'shown',
+  }),
   arm('depends', 'A weakness that needs a careless caller is kept, with low confidence', {
     dependent: 'keep',
   }),
@@ -90,9 +130,89 @@ export const ARMS: readonly Arm[] = [
     review: { notes: 'contracts' },
     project: { steps: [], links: true, checkAssumptions: true },
   }),
-  arm('thinking', 'Models that can think before they answer do so', { thinking: 'model-default' }),
-  arm('thinking-judge', 'The same, only when they check a claim', { thinking: 'second-look' }),
+  arm('no-thinking', 'Models answer at once, also those that can think first', { thinking: 'off' }),
+  arm('thinking-judge', 'Models think only when they check a claim', { thinking: 'second-look' }),
+  arm('tools', 'Threats are looked into with Linie’s tools, and the model writes a report', {
+    project: { investigate: 'tools' },
+  }),
+  arm('tools-directly', 'The same, with threats listed without describing the project first', {
+    project: { steps: [], investigate: 'tools' },
+  }),
+  arm('tools-core', 'Threats are looked into with only grep, read_lines and file_info', {
+    project: { investigate: 'tools', tools: ['grep', 'read_lines', 'file_info'] },
+  }),
+  arm('tools-no-notes', 'As `tools`, without notes', toolsWithout('note')),
+  arm('tools-no-findings', 'As `tools`, without list_findings', toolsWithout('list_findings')),
+  arm(
+    'tools-no-reference',
+    'As `tools`, without the security reference',
+    toolsWithout('search_reference', 'read_reference'),
+  ),
+  arm('tools-no-report', 'As `tools`, without a report', toolsWithout('write_report')),
+  oracle('oracle-threat', 'Handed the true threat and the files it passes', 'threat', {
+    project: { steps: [] },
+  }),
+  oracle('oracle-files', 'Handed the files the flaw passes, with a plain question', 'files', {
+    project: { steps: [] },
+  }),
+  oracle(
+    'oracle-threat-depends',
+    'As `oracle-threat`, and a weakness that needs a careless caller is kept',
+    'threat',
+    { project: { steps: [] }, dependent: 'keep' },
+  ),
+  oracle(
+    'oracle-files-depends',
+    'As `oracle-files`, and a weakness that needs a careless caller is kept',
+    'files',
+    { project: { steps: [] }, dependent: 'keep' },
+  ),
+  oracle(
+    'oracle-hypothesis',
+    'Handed the true threat, and finds the files with tools',
+    'hypothesis',
+    { project: { steps: [], investigate: 'tools' } },
+  ),
+  oracle(
+    'gold-architecture',
+    'Handed how the project is built, and thinks of threats itself',
+    'architecture',
+  ),
 ];
+
+/** A question about the files that the flaw passes, which says nothing of what is wrong. */
+const PLAIN_THREAT = {
+  title: 'Data from outside that crosses these files',
+  attacker: 'Anyone who can send requests to the project, or leave data in it that it reads later.',
+  scenario:
+    'Follow each value that a client or a stored record decides through these files, from where it enters to where it is used, and look for a check that one file relies on and no other makes.',
+} as const;
+
+/** Whether an arm can run a case: an oracle needs what it is handed in the key. */
+export function appliesTo(arm: Arm, item: Case): boolean {
+  if (!arm.oracle) return true;
+  if (arm.oracle === 'architecture') return item.architecture !== null && item.fixed !== null;
+  return (
+    item.flaws.length > 0 &&
+    item.flaws.every((flaw) => flaw.route && (arm.oracle === 'files' || flaw.threat))
+  );
+}
+
+/** What an oracle arm starts its assessment from. The same for both versions of a case. */
+export function givenFor(arm: Arm, item: Case): Given | undefined {
+  if (!arm.oracle || !appliesTo(arm, item)) return undefined;
+  if (arm.oracle === 'architecture') {
+    const { overview, dataFlows, access } = item.architecture as NonNullable<Case['architecture']>;
+    return { overview, dataFlows, access };
+  }
+  return {
+    threats: item.flaws.map((flaw) => ({
+      ...(arm.oracle === 'files' ? PLAIN_THREAT : (flaw.threat as NonNullable<typeof flaw.threat>)),
+      severity: 'high' as const,
+      paths: arm.oracle === 'hypothesis' ? [] : (flaw.route ?? []).slice(0, 6),
+    })),
+  };
+}
 
 export function findArm(id: string): Arm {
   const found = ARMS.find((candidate) => candidate.id === id);

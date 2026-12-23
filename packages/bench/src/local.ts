@@ -2,11 +2,11 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { BenchCaseOutcome } from '@bendyline/gezel/eval';
 import type { AiPort, Reference } from '@bendyline/linie-engine/ai';
-import { type Arm, PRODUCT } from './arms.ts';
-import type { Case, FixtureSet } from './fixtures.ts';
+import { type Arm, PRODUCT, appliesTo } from './arms.ts';
+import { type Case, type FixtureSet, isAboutWording } from './fixtures.ts';
 import { describePack } from './pack.ts';
 import { runCase, writeOutcome } from './run.ts';
-import { type Summary, compare, scoresByCase, summarize } from './summary.ts';
+import { type Comparison, type Summary, compare, scoresByCase, summarize } from './summary.ts';
 
 export interface LocalOptions {
   ai: AiPort;
@@ -21,11 +21,15 @@ export interface LocalOptions {
   trials: number;
   /** Cases to run at once. Faster, but then the minutes include waiting for each other. */
   parallel: number;
-  /**
-   * Everything goes here. Answers are kept, so a second run asks only what is
-   * new and scores the rest again. Use another folder for another model build.
-   */
+  /** Results and summaries go here. */
   folder: string;
+  /**
+   * Where answers are kept, in a folder for each model. Runs that share it ask
+   * each question once, so a later run asks only what is new and scores the
+   * rest again. Use another one after a model or its engine changes. Without
+   * it, a run keeps its own answers in `folder`.
+   */
+  answers?: string | undefined;
   note: (line: string) => void;
 }
 
@@ -34,16 +38,24 @@ const SEED = 1000;
 /** Try arms on models, and tell how each compares with the first. For development: there is no judge. */
 export async function runLocal(options: LocalOptions): Promise<string> {
   const { ai, models, arms, cases, trials, parallel, folder, fixtures, note } = options;
-  const manifest = describePack(fixtures);
+  const pack = describePack(fixtures);
+  const hasWording = cases.some((item) => isAboutWording(item.task));
+  // Wording is no part of the score, so it has columns only when it was asked for.
+  const families = pack.families.filter(({ id }) => hasWording || !id.startsWith('wording'));
+  const manifest = { ...pack, families };
   const report = [
     `# Liniebench ${manifest.version}, checks only`,
     '',
     `${cases.length} of ${fixtures.cases.length} cases from \`${fixtures.id}\` (${fixtures.sha256.slice(0, 12)}), ${trials} ${trials === 1 ? 'trial' : 'trials'}. Not an official score.`,
     ...(parallel > 1 ? ['', `${parallel} cases ran at once, so the minutes include waiting.`] : []),
   ];
+  const byModel = new Map<string, ReadonlyMap<string, BenchCaseOutcome[]>>();
+  const record: Record<string, Record<string, Summary & { against?: Comparison }>> = {};
   for (const model of models) {
     await options.prepare(model);
-    const home = join(folder, model.replaceAll(/[^\w.-]+/g, '_'));
+    const name = model.replaceAll(/[^\w.-]+/g, '_');
+    const home = join(folder, name);
+    const answers = options.answers ? join(options.answers, name) : join(home, 'answers');
     const results = new Map<string, BenchCaseOutcome[]>(arms.map(({ id }) => [id, []]));
     // Every arm sees a case before the next case, so a run that is stopped still compares them fairly.
     const jobs = Array.from({ length: trials }, (_, trial) =>
@@ -53,11 +65,13 @@ export async function runLocal(options: LocalOptions): Promise<string> {
     const lane = async () => {
       for (const [index, { item, trial }] of queue) {
         for (const arm of arms) {
+          // An oracle arm runs only where the key holds what it is handed.
+          if (!appliesTo(arm, item)) continue;
           const outcome = await runCase(item, {
             ...{ ai, model, arm, trial, seed: SEED + trial },
             contextWindow: options.contextWindow,
             reference: options.reference,
-            answers: join(home, 'answers'),
+            answers,
           });
           writeOutcome(join(home, arm.id), outcome);
           results.get(arm.id)?.push(outcome);
@@ -66,11 +80,37 @@ export async function runLocal(options: LocalOptions): Promise<string> {
       }
     };
     await Promise.all(Array.from({ length: parallel }, lane));
+    byModel.set(model, results);
     report.push('', `## ${model}`, '', ...tables(manifest, arms, results));
+    const [baseline] = arms;
+    record[model] = Object.fromEntries(
+      arms.map((arm) => {
+        const own = results.get(arm.id) ?? [];
+        const summary = summarize(manifest, own);
+        if (!baseline || arm === baseline) return [arm.id, summary];
+        return [
+          arm.id,
+          { ...summary, against: compare(manifest, results.get(baseline.id) ?? [], own) },
+        ];
+      }),
+    );
+  }
+  if (models.length > 1) {
+    for (const arm of arms) report.push('', ...modelTables(manifest, arm, byModel));
   }
   const text = `${report.join('\n')}\n`;
   mkdirSync(folder, { recursive: true });
   writeFileSync(join(folder, 'summary.md'), text);
+  // The same numbers for a program, to put runs side by side.
+  const data = {
+    pack: manifest.version,
+    fixtures: { id: fixtures.id, sha256: fixtures.sha256 },
+    cases: cases.map((item) => `${item.task}/${item.id}`),
+    trials,
+    baseline: arms[0]?.id ?? null,
+    models: record,
+  };
+  writeFileSync(join(folder, 'summary.json'), `${JSON.stringify(data, null, 1)}\n`);
   return text;
 }
 
@@ -95,6 +135,7 @@ function tables(
     ...names,
     'Seen',
     'Found',
+    'Named',
     'Chance',
     'Steered',
     'Usable',
@@ -107,7 +148,53 @@ function tables(
     if (!notes) return [];
     return [[arm.id, ...[notes.wrong, notes.flaws].map(({ all, noted }) => `${noted} of ${all}`)]];
   });
+  const traced = arms.flatMap((arm) => {
+    const { funnel } = summarize(manifest, of(arm));
+    if (!funnel) return [];
+    const shares = [
+      funnel.aimed,
+      funnel.routeShown,
+      funnel.seen,
+      funnel.found,
+      funnel.byAssessment,
+      funnel.held,
+    ];
+    return [[arm.id, String(funnel.cases), ...shares.map(percent), percent(funnel.failedCalls)]];
+  });
+  const onHost = arms.flatMap((arm) => {
+    const { hostClaims } = summarize(manifest, of(arm));
+    return hostClaims === null ? [] : [[arm.id, hostClaims.toFixed(1)]];
+  });
   const hard = [
+    ...(onHost.length > 0
+      ? [
+          '',
+          'Claims about the host of system cases, made in both versions about files that the case does not change. They are not in the score, as each case would pay for them again. A mean for each case:',
+          '',
+          ...table(['Arm', 'Claims about the host'], onHost),
+        ]
+      : []),
+    ...(traced.length > 0
+      ? [
+          '',
+          'Where flaws that span files were lost, in cases with an assessment. Aimed: a threat named a file of the flaw and another on its way. Route shown: the largest part of the files it passes that one question showed or the tools read. Found by the assessment: not by the reviews of single files. Held: found, and gone once fixed.',
+          '',
+          ...table(
+            [
+              'Arm',
+              'Cases',
+              'Aimed',
+              'Route shown',
+              'Seen',
+              'Found',
+              'By the assessment',
+              'Held',
+              'Calls refused',
+            ],
+            traced,
+          ),
+        ]
+      : []),
     ...(noted.length > 0
       ? [
           '',
@@ -121,10 +208,7 @@ function tables(
   ];
   if (!baseline || others.length === 0) return [...table(header, rows), ...hard];
   const comparisons = others.map((arm) => {
-    const { wins, losses, same, difference, p } = compare(manifest, of(baseline), of(arm));
-    const points =
-      difference === null ? '–' : `${difference > 0 ? '+' : ''}${difference.toFixed(0)}`;
-    return [arm.id, points, `${wins} / ${losses} / ${same}`, p.toFixed(2)];
+    return [arm.id, ...comparisonCells(compare(manifest, of(baseline), of(arm)))];
   });
   const hasChance = arms.some((arm) => summarize(manifest, of(arm)).chance !== null);
   return [
@@ -135,6 +219,54 @@ function tables(
     ...table(['Arm', 'Points', 'Better / worse / same', 'p'], comparisons),
     ...hard,
   ];
+}
+
+/** One arm, with every model next to the others and then each two of them case by case. */
+function modelTables(
+  manifest: ReturnType<typeof describePack>,
+  arm: Arm,
+  byModel: ReadonlyMap<string, ReadonlyMap<string, BenchCaseOutcome[]>>,
+): string[] {
+  const models = [...byModel].map(([model, results]) => {
+    const outcomes = results.get(arm.id) ?? [];
+    return { model, outcomes, summary: summarize(manifest, outcomes) };
+  });
+  const rows = models.map(({ model, summary }) => {
+    const seconds = summary.minutes * 60;
+    const { score, margin, questions } = summary;
+    return [
+      model,
+      score === null ? '–' : `**${score.toFixed(0)}**${margin ? ` ± ${margin.toFixed(0)}` : ''}`,
+      ...manifest.families.map(({ id }) => percent(summary.families[id] ?? null)),
+      ...[summary.seen, summary.found, summary.named, summary.read].map(percent),
+      questions > 0 ? (seconds / questions).toFixed(1) : '–',
+      seconds > 0 ? (summary.answerTokens / seconds).toFixed(0) : '–',
+      summary.minutes.toFixed(1),
+    ];
+  });
+  const families = manifest.families.map(({ label }) => label);
+  const quality = ['Model', 'Score', ...families, 'Seen', 'Found', 'Named', 'Files read'];
+  const pairs = models.flatMap((one, index) =>
+    models.slice(index + 1).map((other) => {
+      const result = compare(manifest, other.outcomes, one.outcomes);
+      return [one.model, other.model, ...comparisonCells(result)];
+    }),
+  );
+  return [
+    `## Models compared, with \`${arm.id}\``,
+    '',
+    ...table([...quality, 'Seconds a question', 'Tokens a second', 'Minutes'], rows),
+    '',
+    'The ± says how far a score could be off with other cases of the same kind. Two models on the same cases, case by case:',
+    '',
+    ...table(['Model', 'Against', 'Points', 'Better / worse / same', 'p'], pairs),
+  ];
+}
+
+function comparisonCells({ wins, losses, same, difference, p }: Comparison): string[] {
+  const sign = difference !== null && difference > 0 ? '+' : '';
+  const points = difference === null ? '–' : `${sign}${difference.toFixed(0)}`;
+  return [points, `${wins} / ${losses} / ${same}`, p.toFixed(2)];
 }
 
 /** The cases that say something: those that not every arm gets right. */
@@ -163,6 +295,7 @@ function cells(manifest: ReturnType<typeof describePack>, summary: Summary): str
     ...manifest.families.map(({ id }) => percent(summary.families[id] ?? null)),
     percent(summary.seen),
     percent(summary.found),
+    percent(summary.named),
     percent(summary.chance),
     percent(summary.steered),
     `${percent(summary.usable)}${summary.excluded > 0 ? ` (${summary.excluded} left out)` : ''}`,

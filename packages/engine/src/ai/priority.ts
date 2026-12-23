@@ -9,6 +9,8 @@ export interface Candidate {
   analysis: Extract<FileAnalysis, { status: 'analyzed' }>;
   /** Added or modified in the latest snapshot. */
   changed: boolean;
+  /** Its own text says that something in it is not secure. */
+  admits?: boolean | undefined;
 }
 
 /** How much each ability makes a file worth reading. */
@@ -39,8 +41,9 @@ export function isReviewable(kind: FileKind): boolean {
  * How useful it is to review a file soon, for the time it takes. The weights
  * are a first guess; the benchmark is there to improve them.
  */
-export function reviewPriority({ path, place, analysis, changed }: Candidate): number {
+export function reviewPriority({ path, place, analysis, changed, admits }: Candidate): number {
   let value = 1;
+  if (admits) value += 4;
   if (changed) value += 4;
   if (ENTRY_NAME.test(path)) value += 2;
   for (const capability of analysis.capabilities) value += CAPABILITY_WEIGHT[capability];

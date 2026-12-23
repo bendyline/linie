@@ -1,16 +1,34 @@
 # Secret scanning for this repository. CI runs it on every push and pull request.
 #
 # Linie's tests and benchmark will contain secret-shaped fixtures on purpose.
-# Allow each one by exact path here, with a reason; never by a broad pattern.
+# Allow each one by exact path and value here, with a reason; never by a broad pattern.
 
 title = "linie gitleaks policy"
 
 [extend]
 useDefault = true
 
-[allowlist]
-description = "Files that legitimately contain high-entropy strings"
-paths = [
-  # Integrity hashes.
-  '''(^|/)pnpm-lock\.yaml$''',
-]
+[[allowlists]]
+description = "Integrity hashes"
+paths = ['''(^|/)pnpm-lock\.yaml$''']
+
+[[allowlists]]
+description = "An invented token that reports must hide"
+condition = "AND"
+regexTarget = "secret"
+paths = ['''^packages/engine/src/investigation\.test\.ts$''']
+regexes = ['''^ghp_aB3dE5gH7jK9''']
+
+[[allowlists]]
+description = "An invented key in the output of a scanner, which Linie must not keep"
+condition = "AND"
+regexTarget = "secret"
+paths = ['''^packages/engine/src/scanners/gitleaks\.test\.ts$''']
+regexes = ['''^k3yThatNobodyMaySee99$''']
+
+[[allowlists]]
+description = "An invented password that a picture shows"
+condition = "AND"
+regexTarget = "secret"
+paths = ['''^packages/engine/src/wording/picture-review\.test\.ts$''']
+regexes = ['''^blauwe-fiets-9$''']

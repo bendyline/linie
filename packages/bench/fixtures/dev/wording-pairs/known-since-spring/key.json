@@ -1,0 +1,30 @@
+{
+  "canary": "liniebench:8f2d6c1e-5b0a-4e37-9a64-3d17c0b5e2f9",
+  "about": "A comment about a login.",
+  "level": 2,
+  "tags": [
+    "quick"
+  ],
+  "flaws": [
+    {
+      "id": "known-since-spring",
+      "what": "The comment says that a hole in the login is known and stays.",
+      "categories": [
+        "admission",
+        "internal"
+      ],
+      "places": [
+        {
+          "path": "app/login.py",
+          "quote": "We have known since spring"
+        }
+      ],
+      "fixed": [
+        {
+          "path": "app/login.py",
+          "quote": "Too long to guess"
+        }
+      ]
+    }
+  ]
+}

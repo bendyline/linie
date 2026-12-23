@@ -7,30 +7,55 @@ as the app. [0009](decisions/0009-liniebench.md) says why it is built this way.
 pnpm liniebench check                                                   # are all cases in order?
 pnpm liniebench local --models llama-cpp:qwen3.5-4b-q4 --tags quick     # one model, the short run
 pnpm liniebench local --models <id> --arms product,first-look --label second-look
+pnpm liniebench matrix plans/systems-first-pass.json                    # a pass of experiments from a file
 ```
 
 `local` is for daily work. It uses models that Linie has, or one behind `--endpoint`. The result is in
 `packages/bench/runs/<label>/summary.md`, with one file for each case next to it that says what the model reported. Answers
-are kept, so running a label again asks only what is new and scores the rest again. Use a new label after a model or its
-engine changes.
+are kept in `packages/bench/runs/answers`, a folder for each model, and every run of `local` and `matrix` shares them: a model
+is asked each question once, and a later run asks only what is new and scores the rest again. After a model or its engine
+changes, name another folder with `--answers`.
+
+With several `--models`, the summary ends with the models next to each other, their speed, and each two of them case by case. To
+compare speed, run one case at a time.
 
 `--parallel 3` runs three cases at once. That is much faster on a computer with room for it, but the minutes then include
 waiting, so compare them only within one run.
+
+`summary.json` holds the same numbers for a program. `matrix` runs each part of a plan in
+[`plans`](../packages/bench/plans) one after another, into `runs/<plan>/<part>`. It checks every part before the first one
+starts, and a plan that was stopped continues where it was.
 
 ## Cases
 
 | Task | Family | Weight | What counts |
 | --- | --- | --- | --- |
-| `file-pairs` | Files | 35% | Find the flaw in a file, and leave the fixed version of it alone |
-| `flow-pairs` | Flows | 35% | The same, for a flaw that shows only when files are read together |
+| `file-pairs` | Files | 25% | Find the flaw in a file, and leave the fixed version of it alone |
+| `flow-pairs` | Flows | 20% | The same, for a flaw that shows only when files are read together |
+| `system-pairs` | Systems | 25% | The same, for a small change to a project of many files, where the data passes at least three |
 | `file-decoys` | Quiet | — | Report nothing in a file that looks risky and is not |
+| `wording-pairs` | Wording | none | Notice text that others should not read, and leave the harmless version of it alone |
+| `wording-decoys` | Wording, quiet | none | Say nothing about text that only looks like it |
 
 The rest of the weight waits for two families that do not exist yet: describing an architecture (20%) and writing reports
-(10%). Until then the score is the mean of the families that ran.
+(10%). Until then the score is the mean of the families that ran. Version 0.4 of the pack added Systems, so its scores do not
+compare with those of 0.3.
+
+The two wording tasks came with 0.4.1. They measure [another question](ai-pipeline.md#reading-the-wording), so they have no weight,
+and scores for security stay comparable. Their numbers are in columns of their own, which are there only if such cases ran. They
+count only what the model said, not what the fixed checks list. Everything in them is invented, and none has a slur in it: we do
+not want to write one down, so how well a model tells those apart is not measured.
 
 **A pair** scores 1 when the flaw is reported within three lines of a place in the key, and the same claim is not made
-about the fixed version. Each false alarm elsewhere costs a quarter, and one that is in both versions counts once. A
-reviewer that reports nothing scores 0, and so does one that reports every line. Tests check both for every case.
+about the fixed version. Any other claim is a false alarm and costs a quarter, and one that is in both versions counts once.
+A reviewer that reports nothing scores 0, and so does one that reports every line. Tests check both for every case.
+
+What is the same claim, and what is another one?
+
+- **The same**: a fitting name at the place that was fixed, also when it describes a way around the fix. It says that the flaw
+  is still there.
+- **Another**: the same kind of weakness elsewhere in the file, or one in the same lines that the key sets apart. Such a claim
+  is as right before the fix as after it, so it does not count as finding the flaw either.
 
 **A flaw from a real project** is judged differently, because the fixed version of real code can hold other flaws. A case
 scores 1 when a claim about the changed code, with a fitting name, is made before the fix and not after it. *Chance* is the
@@ -39,18 +64,38 @@ compared, a case that went the wrong way counts against its arm. Otherwise an ar
 about fixed versions with care: some are real flaws that nobody has reported, and belong with the project, not in a public
 place.
 
-*Seen* counts flaws that a first look raised, also when the second look set them aside. *Found* counts those that were kept.
+*Seen* counts flaws that a first look raised, also when the second look set them aside. *Found* counts those that were kept, and
+*Named* those that also got a fitting name. A claim that is found and not named may be about something else on the same line.
 
 **Quiet on safe files** stands beside the score. Inside it, a model that says nothing would gain.
 
-A case whose host failed is left out. An answer that Linie could not use scores 0.
+**The funnel** says where a flaw that spans files was lost, in each case with an assessment:
+
+| Column | Share of flaws for which |
+| --- | --- |
+| Aimed | a threat named a file where the flaw can be seen, and another file on its way |
+| Route shown | the largest part of the files it passes that one question showed, or the tools read |
+| Seen, Found | as above |
+| By the assessment | the assessment found it, whatever the reviews of single files did |
+| Held | it was found, and not claimed again once fixed |
+
+Calls refused is the share of tool calls that Linie turned down, such as a file that is not there.
+
+**Claims about the host** are those that a system case gets in both versions, about files that the case does not change.
+They stand beside the score and are not in it, as every case on the host would pay for them again. Claims at the lines of
+the flaw still count as repeats, so a reviewer that claims everything still gets nothing.
+
+A case whose host failed is left out. An answer that Linie could not use scores 0, and so does one that Gezel stopped because the
+model kept repeating itself.
 
 ## Adding a case
 
 Each case is a folder in `packages/bench/fixtures/<set>/<task>/<name>`:
 
 - `key.json`: what the case is about, and for each flaw the places that count, the same places in the fixed version, and the
-  names it may be given. A place is a path and a quotation that fits one line.
+  names it may be given. A place is a path and a quotation that fits one line. `others` sets apart weaknesses that one can see
+  in the same lines and that the fix does not touch, such as symbolic links beside a `../` that gets through. It lists words
+  that only the title of such a claim has.
 - `files/`: what both versions share.
 - `flawed/` and `fixed/`: what differs. A decoy has neither.
 
@@ -63,10 +108,25 @@ time, all of its "false alarms" were flaws that nobody had meant to put there.
 A folder with only `same.json` is another case in the middle of more code, from `fixtures/shared`. It shows whether a strategy
 still works when most of a project has nothing to do with the flaw.
 
+**A system case** changes a larger project, a *host* in `fixtures/<set>/hosts/<name>`, that several cases share:
+
+- `files/` holds the host. It is the fixed version of every case on it, so it must hold no flaw that a careful person
+  would report.
+- `architecture.json` says how the host is built: parts, ways in, data flows, who may do what, stores, trust boundaries and
+  the checks in front of each route. Models never see it, except `gold-architecture`.
+- The case names its host in `key.json`, and `flawed/` holds the files that the flaw changes, at most three. Each
+  should look right when read alone.
+- Each flaw has a `route` of at least three files, and a `threat`: what an analyst who suspects it would write, without
+  files or lines. The host has at least 40 files.
+
+Answers are kept by content, so a model reads a host once, and every case and arm on it pays only for what it changes and
+what it asks of the project as a whole. With Qwen 3.8 27B thinking, reading `depot` took about 100 minutes, and the ladder
+of `product` about 20 more for each case.
+
 | Set | For |
 | --- | --- |
-| `dev` | Trying prompts and strategies: 24 files, 16 projects and 8 decoys. Never for official scores, because the prompts were tuned on it. |
-| `test` | Official scores: 12 files, 8 projects and 6 decoys so far. Do not tune on it. |
+| `dev` | Trying prompts and strategies: 24 files, 16 projects, 8 system cases on one host and 8 decoys, and for wording 16 pairs and 8 decoys. Never for official scores, because the prompts were tuned on it. |
+| `test` | Official scores: 19 files, 10 projects and 10 decoys so far, in nine languages and GitHub workflows, and for wording 8 pairs and 4 decoys. Do not tune on it. |
 | `holdout` | Published scores: 8 files, 4 projects and 3 decoys, private, in `linie-internal/liniebench`. Use it with `--set <folder>`. |
 | `real-dev`, `real` | Published flaws of open-source packages, before and after the fix. Private too, 28 each. Tune on the first, and confirm on the second. |
 
@@ -75,7 +135,9 @@ still works when most of a project has nothing to do with the flaw.
 ## Strategies and arms
 
 A strategy (`packages/engine/src/ai/strategy.ts`) holds every choice about how to question a model. Stored answers carry its
-version, so two strategies never mix. An arm is a named strategy to compare, listed in `packages/bench/src/arms.ts`.
+version, so two strategies never mix. `product` is what people get: the default, or for some models a way of asking that
+suits them better (`strategyFor`). An arm is a change to that, listed in `packages/bench/src/arms.ts`, so it differs from
+`product` in one thing whichever model runs it.
 
 | Arm | Differs from `product` in |
 | --- | --- |
@@ -85,6 +147,7 @@ version, so two strategies never mix. An arm is a named strategy to compare, lis
 | `overview-only` | Leaves out data flows and access control |
 | `first-look` | Believes a concern without a second look |
 | `library` | Explains that the arguments of a library's functions can come from an attacker |
+| `shown` | Does not. Qwen 3.8 27B has been asked as `library` does since 20 December 2026, and every other model as `shown` does |
 | `depends` | Keeps a weakness that only a careless caller makes harmful, with low confidence |
 | `library-depends` | Both |
 | `name-last` | Asks for the category of a problem after its description, not before |
@@ -106,8 +169,23 @@ version, so two strategies never mix. An arm is a named strategy to compare, lis
 | `contracts` | Notes what each file relies on others to have checked, and what it passes on unchecked |
 | `assumptions` | Both, and checks what each file relies on against the files that call it |
 | `only-assumptions` | The same, without describing the project first |
-| `thinking` | Lets a model think before it answers |
+| `no-thinking` | Has a model answer at once, also when it could think first |
 | `thinking-judge` | Lets it think only when it checks a claim |
+| `tools` | Looks into each threat with [Linie's tools](ai-pipeline.md#tools-for-models), and has the model write a report |
+| `tools-directly` | The same, with threats listed without describing the project first |
+| `tools-core` | Looks into threats with only `grep`, `read_lines` and `file_info` |
+| `tools-no-notes`, `tools-no-findings`, `tools-no-reference`, `tools-no-report` | As `tools`, without `note`, `list_findings`, the security reference, or the report |
+
+Oracle arms are handed part of the answer from the key, to show what each step is worth. They run only where the key has
+what they need, the same for both versions of a case, and never reach the harness or a published score.
+
+| Arm | Is handed |
+| --- | --- |
+| `oracle-threat` | The true threat, and the files it passes |
+| `oracle-files` | The files it passes, with a plain question about data that crosses them |
+| `oracle-threat-depends`, `oracle-files-depends` | The same, and the second look keeps a weakness when code that is not shown decides whether an attacker reaches it (`depends`) |
+| `oracle-hypothesis` | The true threat, and finds the files with tools |
+| `gold-architecture` | How the host is built, and thinks of threats itself |
 
 To try an idea: add a setting whose default is what happens today, add an arm that changes only that, and compare it with
 `product`. Look at cases won and lost, not only at the averages. Then:
@@ -121,22 +199,71 @@ To try an idea: add a setting whose default is what happens today, add an arm th
 
 ### Results
 
-One trial each unless it says more, on 18 and 19 December 2026, so differences of a few cases mean nothing. Qwen 4 35B (4-bit) is the model
-for daily comparisons. Claude Opus 5.5 shows what is possible, and is no choice in the product.
+One trial each unless it says more, from 18 to 20 December 2026, so differences of a few cases mean nothing. Qwen 4 35B (4-bit) is the model
+for daily comparisons. Claude Opus 5.5 shows what is possible, and is no choice in the product. All scores follow the rules of
+version 0.3, also those of earlier runs, which were counted again. Until 20 December, `product` asked Qwen 3.8 as `shown`
+does now, so it does in these tables.
+
+**Models**, with `product`, thinking as much as their makers have them do. `test` has 39 cases and `real-dev` 28. Chance is in
+brackets.
+
+| Model | `test` | Files | Flows | Quiet | Seconds a question | `real-dev` | Seen there |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Qwen 3.8 27B | 69 | 95 | 43 | 100% | 49 | 4 (4) | 4% |
+| Qwen 4 35B | 69 | 91 | 48 | 100% | 45 | 14 (4) | 61% |
+| Gemma 4 E4B | 41 | 75 | 8 | 80% | 14 | 11 (11) | 11% |
+
+Three cases ran at once, so the seconds include waiting. Against Gemma on `test`, Qwen 3.8 is better in 11 and worse in 1
+(p = 0.01), and Qwen 4 better in 11 and worse in 5 (p = 0.21). No difference on `real-dev` is certain.
+
+**Thinking.** Until 19 December, Linie had models answer at once. Results further down were measured that way unless they say otherwise.
+
+| Model | Cases | Thinks | At once | Better / worse at once | p | Seconds a question, each |
+| --- | --- | --- | --- | --- | --- | --- |
+| Qwen 3.8 27B | 7 files of `test` | 100 | 43 | 0 / 4 | 0.13 | 32 and 9 |
+| Gemma 4 E4B | the same 7 | 79 | 43 | 1 / 3 | 0.63 | 17 and 6 |
+| Qwen 4 35B | all of `test` | 69 | 53 | 3 / 10 | 0.09 | 45 and 9 |
+| Qwen 4 35B | `real-dev` | 14 (4) | 18 (7) | 3 / 3 | 1.00 | 91 and 16 |
+
+Qwen 3.8 thinks at its lowest depth by default. At medium it wrote about as much, 1,940 tokens a question against 2,053 on
+`real-dev`, and scored the same there (4) and on the projects of `test` with `files-only` (20).
+
+**Asking Qwen 3.8 differently**, on `real-dev`, when it thinks. Silent is the share of reviews, before and after the fix, that raised
+nothing at all.
+
+| Arm | Score | Found | Silent | Better / worse | p |
+| --- | --- | --- | --- | --- | --- |
+| `product` | 4 (4) | 1 | 88% | | |
+| `explained-first` | 7 (0) | 3 | 84% | 3 / 1 | 0.63 |
+| `library` | 18 (0) | 5 | 64% | 5 / 0 | 0.06 |
+
+`library` was then tried on `real`, which it was not chosen on, and on `test`:
+
+| Cases | `product` | `library` | Better / worse | p |
+| --- | --- | --- | --- | --- |
+| `real`, 27 of 28 | 7 (0) | 26 (7) | 4 / 1 | 0.38 |
+| `real` and `real-dev` | 5 (2) | 22 (4) | 9 / 1 | 0.02 |
+| `test`, files | 95 | 88 | | |
+| `test`, flows | 43 | 38 | 4 / 5 with the files | 1.00 |
+| `test`, quiet | 100% | 100% | | |
+
+It makes about three times as many claims on real code, 32 against 10 in 110 reviews. Nobody has checked those that are not about a
+known flaw. Asking both ways finds no more real flaws than `library` alone. One file of `real` is left out, because Qwen 3.8 repeats a
+digit in its thinking until Gezel stops it, in every attempt and either way.
 
 **Files of our own**, `dev`. Quiet is the share of safe files left alone.
 
 | Arm | Qwen 4 35B | Quiet | Better / worse | p |
 | --- | --- | --- | --- | --- |
-| `product` | 89 | 100% | | |
-| `library` | 88 | 88% | 4 / 3 | 1.00 |
+| `product` | 92 | 100% | | |
+| `library` | 91 | 88% | 3 / 4 | 1.00 |
+| `library-depends` | 85 | 88% | 1 / 7 | 0.07 |
 | `candidate` | 82 | 63% | 1 / 4 | 0.38 |
-| `explained-first` | 82 | 100% | 1 / 2 | 1.00 |
-| `library-depends` | 77 | 88% | 2 / 6 | 0.29 |
-| `explained` | 77 | 63% | 1 / 5 | 0.22 |
-| `withdraw` | 75 | 88% | 4 / 6 | 0.75 |
-| `name-last` | 73 | 100% | 2 / 5 | 0.45 |
-| `first-look` | 64 | 75% | 1 / 12 | 0.00 |
+| `explained-first` | 82 | 100% | 0 / 3 | 0.25 |
+| `explained` | 80 | 63% | 0 / 5 | 0.06 |
+| `withdraw` | 75 | 88% | 3 / 6 | 0.51 |
+| `name-last` | 73 | 100% | 2 / 6 | 0.29 |
+| `first-look` | 64 | 75% | 0 / 12 | 0.00 |
 
 Opus gets 95 with `product`. Qwen 3.8 27B gets 94, and 72 without the second look, on the 18 pairs and 6 decoys there were
 then. `passes`, `reference` and `reference-first` were no better than `product` on 19 cases, and were stopped.
@@ -156,12 +283,17 @@ then. `passes`, `reference` and `reference-first` were no better than `product` 
 
 | Arm | `dev`, 16 | `test`, 8 | Better / worse, both | p | Questions, `dev` |
 | --- | --- | --- | --- | --- | --- |
-| `product` | 56 | 44 | | | 914 |
+| `product` | 56 | 53 | | | 914 |
 | `files-only` | 67 | 50 | 5 / 1 | 0.22 | 573 |
-| `bundles` | 56 | | 4 / 3 | 1.00 | 816 |
+| `bundles` | 58 | | 4 / 3 | 1.00 | 816 |
 
-On all of `test`, which nothing was tuned on, `product` gets 58 (files 73, flows 44) and `files-only` 61. Both leave every safe
-file alone.
+On all 26 cases that `test` had then, which nothing was tuned on, `product` gets 71 (files 90, flows 53) and `files-only` 70. Both
+leave every safe file alone.
+
+**Flaws in a larger system**, on 20 December 2026: the eight `depot` cases, one trial, Qwen 3.8 27B thinking. `files-only` and
+`product` score 0, `oracle-threat` and `oracle-files` 50, and `gold-architecture` 22. The files shown together matter more than
+the threat, and the second look sets aside flaws that are not about input. See
+[systemic analysis](systemic-analysis.md#first-results).
 
 **Notes that another file may prevent a finding.** They do not change the score, because the finding stays in the list. So the
 summary counts them. Wrong claims should have one, and real flaws should not. With Qwen 4, over one to three trials of each
@@ -170,42 +302,63 @@ case:
 | Cases | Wrong claims with a note | Real flaws with a note |
 | --- | --- | --- |
 | `dev` | 7 of 22 | 0 of 27 |
-| `test` | 15 of 26 | 1 of 17 |
+| `test` | 15 of 26 | 1 of 15 |
 
 What this says:
 
+- **Qwen 3.8 has to think.** Told to answer at once, it often repeats its instructions and reports nothing, with any build of the
+  engine. Saying what the fields of the answer are for makes it name the right input, and it still misses the flaw.
+- **Qwen 4 does better when it thinks, too.** At once it takes a fifth of the time and loses 16 points on `test`. On real flaws it
+  makes no difference.
+- **Categories are less sure than findings.** Qwen 3.8 found 10 of 10 flaws and gave 3 of them a name that does not fit, such as
+  `sql-injection` for a page that shows passwords.
 - **Qwen 4 finds flaws that span files while it reads one file at a time**: all 16 in `dev`. It loses points because it makes
   the same claim when another file prevents the attack.
 - **A look with the files around tells many of these claims from real flaws**: nearly half of the wrong ones get a note, and
   hardly any real flaw. It was first built to set such findings aside. That hid a real flaw, so now it only adds the note.
-- **The ladder does not help to find flaws.** File reviews alone were at least as good, for two thirds of the questions.
+- **The ladder is not proven to help find flaws.** At once, file reviews alone were at least as good, for two thirds of the
+  questions. When the three models think, `product` is better in 7 cases and worse in 3 (p = 0.34), all of them flows.
 - **`bundles` helps Opus and not Qwen 4**: 98 against 56 with `files-only` on 12 projects.
 - **The second look works.** It is the one difference that chance cannot explain. Without it, a model reports the same flaw in
   the fixed version too.
 - **Asking differently about libraries is not proven.** On the flaws it was tuned on, `candidate` looked much better. On
   others, all of the gain was in claims that also appear after the fix. Over both halves it finds 18 flaws and is wrong 11
   times, where `product` finds 10 and is wrong 3 times: the same 7 in the end.
-- **Explaining the fields of an answer changes little.** `explained-first` did better on `test` (91 against 78, three trials),
-  worse on `dev` (81 against 87, two trials) and about the same on real flaws. In all 92 cases it is better in 14 and worse
-  in 11 (p = 0.69). Explained where a claim is judged too, it makes the model stop answering that the code already
+- **Explaining the fields of an answer changes little.** `explained-first` did a little better on `test` (91 against 88, three trials),
+  worse on `dev` (81 against 89, two trials) and about the same on real flaws. In all 92 cases it is better in 12 and worse
+  in 12. Explained where a claim is judged too, it makes the model stop answering that the code already
   prevents the attack.
 - **Opus may gain from `library`**: 5 better, none worse, p = 0.06. Try it again with a larger local model.
 - **Real flaws are much harder than ours.** Qwen 4 raises about 40% of them in the first look, and its second look drops more
-  than half of those. Judging is where it loses most.
+  than half of those. Judging is where it loses most. When it thinks, it raises 17 of 28 and drops 12 of them: 11 because the
+  file does not show an attacker, which the code of a library rarely does.
+- **Qwen 3.8 is nearly silent on real code.** It raised nothing in 51 of 58 answers on `real-dev`, and 1 of the 28 flaws. Often it
+  took `untrustedInput` for a question about the file it was shown, or wrote that it cannot see who calls the code.
+  Told that the arguments of a library can come from an attacker, it found 12 flaws in 55 cases instead of 3.
+  On files of our own it did about as well as before, and left every safe file alone.
 
 ## For the harness
 
 `describe` and `run` follow version 2 of Gezel's task pack contract. Gezel starts `packages/bench/dist/cli.js` after
 `pnpm build`.
 
-- `--answers <folder>` lets the arms of one model share answers to the same question.
+- `--answers <folder>` lets the arms of one model share answers to the same question. Turns with tools are kept there too, in
+  `turns`, and repeated when every tool returns what it did before.
+- Arms with tools need an endpoint that runs Gezel's turns, which a cloud model does not yet
+  ([G-14](gezel-workstream.md)). A result counts a turn's tool calls; the report is kept with it and not scored yet.
 - Arms that use the security reference take it from the desktop build, or from the folder that `LINIEBENCH_REFERENCE` names.
 - `LINIEBENCH_FIXTURES_DIR` names another set, and `LINIEBENCH_ENDPOINT_TOKEN` holds the token for the endpoint.
 - An error that Gezel puts down to the engine is marked `infra`. Anything else that ends an answer counts against the model.
 
 ## Next
 
-1. Run the arms that did best with a larger local model and with a small one.
-2. More cases in `test` and more real flaws. With today's numbers, only large differences can be told from chance.
-3. The Architecture and Reports families.
-4. Scores for the models that Linie offers, from the harness in Gezel ([G-8](gezel-workstream.md)).
+[Systemic analysis](systemic-analysis.md) has the plan. In short:
+
+1. Ask about code whose callers are not shown in a way that neither silences Qwen 3.8 nor makes Qwen 4 drop what it found. Tune on
+   `real-dev` and confirm on `real`. With Qwen 3.8, `library` held up there, and is now how Linie asks it. Try it with Qwen 4
+   when it thinks, and with Gemma.
+2. Run the arms and oracles on the system cases, and read the funnel.
+3. More hosts, in `dev`, `test` and the holdout set, and more real flaws. With today's numbers, only large differences can be
+   told from chance.
+4. The Architecture and Reports families.
+5. Scores for the models that Linie offers, from the harness in Gezel ([G-8](gezel-workstream.md)).

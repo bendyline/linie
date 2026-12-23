@@ -60,6 +60,7 @@ export function recheckVersion(strategy: Strategy, reference: Reference | null =
   return versionOf(
     [
       ...[SYSTEM, RECHECK_TASK, RECHECK_JSON_SCHEMA, DEFAULT_STRATEGY.project.materialChars],
+      DEFAULT_STRATEGY.thinking,
       ...optionalParts({ strategy, reference }),
     ],
     settings(strategy),

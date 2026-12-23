@@ -1,39 +1,43 @@
+import type { AiModelTransfer, ModelLibrary } from '@bendyline/gezel-app-kit';
 import {
-  type AiModel,
   type LinieHost,
-  type ModelProgress,
   type Settings,
   type SettingsChanges,
   changeSettings,
+  withoutGezel,
 } from '@bendyline/linie';
-import { useCallback, useEffect, useState } from 'react';
-
-export interface ModelDownload {
-  id: string;
-  progress: ModelProgress;
-}
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { createHostLibrary } from './model-library.ts';
 
 export interface SettingsControl {
   /** Null until they are loaded. */
   settings: Settings | null;
-  /** The model that is being downloaded, and how far it is. */
-  download: ModelDownload | null;
-  /** Why the last change or download did not work. */
+  library: ModelLibrary;
+  /** How far the download of a model is. Null while there is none. */
+  download: AiModelTransfer | null;
+  /** A download ended badly, and nobody has looked why. The list of models says it. */
+  hasFailedDownload: boolean;
+  /** Why the last change did not work. */
   problem: string | null;
   change(changes: SettingsChanges): Promise<void>;
+  /** Start or stop using the user's own Gezel. Gezel itself asks them to approve it. */
+  connectGezel(isOn: boolean): Promise<void>;
+  /** Load them again, after the app changed them on the user's word, such as by allowing a program. */
   reload(): Promise<void>;
-  /** Review files with this model, downloading it first when needed. */
-  chooseModel(model: AiModel): Promise<void>;
+  /** Somebody looks at the settings now. */
+  look(): void;
 }
 
 /**
- * The settings, and a download that belongs to them. The app holds them for as
- * long as it is open. The download itself goes on without the window, and
- * shows up here again through its events.
+ * The settings, and the models that belong to them. The app holds them for as
+ * long as it is open. Downloads go on without the window, and show up here
+ * again through their events.
  */
 export function useSettings(host: LinieHost): SettingsControl {
+  const library = useMemo(() => createHostLibrary(host), [host]);
   const [settings, setSettings] = useState<Settings | null>(null);
-  const [download, setDownload] = useState<ModelDownload | null>(null);
+  const [download, setDownload] = useState<AiModelTransfer | null>(null);
+  const [hasFailedDownload, setHasFailedDownload] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
 
   const load = useCallback(
@@ -42,37 +46,48 @@ export function useSettings(host: LinieHost): SettingsControl {
   );
   useEffect(() => {
     void load();
-    return host.onEvent((event) => {
-      if (event.type === 'model') setDownload({ id: event.modelId, progress: event.progress });
-      if (event.type !== 'model-done') return;
+    return library.onChange(async (change) => {
+      if (change.kind === 'progress') return setDownload(change.transfer);
       setDownload(null);
-      setProblem(event.error);
+      // The first model that is added becomes the chosen one.
       void load();
+      const models = await library.list();
+      setHasFailedDownload(
+        models.ok && models.value.some((model) => model.problem && model.state !== 'unavailable'),
+      );
     });
-  }, [host, load]);
+  }, [library, load]);
 
   const change = async (changes: SettingsChanges) => {
     setProblem(null);
-    // Show it at once. If it cannot be saved, go back to what is.
-    setSettings((current) => current && changeSettings(current, changes));
-    try {
-      await host.changeSettings(changes);
-    } catch (error) {
-      setProblem((error as Error).message);
-      await load();
-    }
+    // Show it at once, but not a model: the app may ask about it first, and the user may refuse.
+    if (changes.model === undefined)
+      setSettings((current) => current && changeSettings(current, changes));
+    const failed = await host.changeSettings(changes).then(
+      () => false,
+      (error: Error) => {
+        setProblem(error.message);
+        return true;
+      },
+    );
+    if (failed || changes.model !== undefined) await load();
   };
-  const chooseModel = async (model: AiModel) => {
-    if (model.installed) return change({ model: model.id, modelName: model.name });
+  const connectGezel = async (isOn: boolean) => {
     setProblem(null);
-    const starting: ModelProgress = { message: 'Starting', percent: null, bytes: null };
-    setDownload({ id: model.id, progress: starting });
-    try {
-      await host.downloadModel(model.id);
-    } catch (error) {
-      setDownload(null);
-      setProblem((error as Error).message);
-    }
+    setSettings(
+      (current) => current && (isOn ? { ...current, useGezel: true } : withoutGezel(current)),
+    );
+    await (isOn ? host.connectGezel() : host.disconnectGezel()).catch((error: Error) =>
+      setProblem(error.message),
+    );
+    await load();
   };
-  return { settings, download, problem, change, reload: load, chooseModel };
+  const look = () => setHasFailedDownload(false);
+  const reload = useCallback(async () => {
+    await load();
+  }, [load]);
+  return {
+    ...{ settings, library, download, hasFailedDownload, problem },
+    ...{ change, connectGezel, reload, look },
+  };
 }

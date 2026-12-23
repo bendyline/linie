@@ -97,7 +97,11 @@ export function findLine(
 }
 
 /** Files with line numbers. They share the room, and short ones leave theirs to the others. */
-export function showFiles(material: ProjectMaterial, paths: readonly string[], room: number) {
+export function showFiles(
+  material: Pick<ProjectMaterial, 'read'>,
+  paths: readonly string[],
+  room: number,
+) {
   const blocks: { introduction: string; text: string }[] = [];
   const lines = new Map<string, readonly string[]>();
   const readable = paths.flatMap((path) => {
@@ -129,6 +133,71 @@ export function showFiles(material: ProjectMaterial, paths: readonly string[], r
     lines.set(path, part);
   }
   return { blocks, lines };
+}
+
+/**
+ * Files with line numbers, each around the lines that matter. A file that fits
+ * its share of the room is shown whole. `lines` holds every line shown.
+ */
+export function showAround(
+  read: (path: string) => string | null,
+  places: readonly { path: string; line: number }[],
+  room: number,
+) {
+  const wanted = new Map<string, number[]>();
+  for (const { path, line } of places) wanted.set(path, [...(wanted.get(path) ?? []), line]);
+  const blocks: { introduction: string; text: string }[] = [];
+  const lines: string[] = [];
+  const share = room / Math.max(1, wanted.size);
+  for (const [path, at] of wanted) {
+    const text = read(path);
+    if (text === null) continue;
+    const all = text.split(/\r\n|\n|\r/);
+    const [from, to] = windowOf(all, at, share);
+    const part = all.slice(from - 1, to);
+    const whole = from === 1 && to === all.length;
+    blocks.push({
+      introduction: whole
+        ? `This is the file ${JSON.stringify(path)}.`
+        : `This is part of the file ${JSON.stringify(path)}, lines ${from} to ${to} of ${all.length}.`,
+      text: numberLines(part, from - 1),
+    });
+    lines.push(...part);
+  }
+  return { blocks, lines };
+}
+
+/** The first and last line to show, counted from 1: the lines wanted, and as many around them as fit. */
+function windowOf(
+  all: readonly string[],
+  wanted: readonly number[],
+  room: number,
+): [number, number] {
+  const inFile = wanted.map((line) => Math.min(Math.max(line, 1), all.length));
+  let from = Math.min(...inFile);
+  let to = Math.max(...inFile);
+  // Too far apart to show both, so the first one, which is what the claim is about.
+  if (sizeOfLines(all.slice(from - 1, to)) > room) {
+    from = inFile[0] ?? 1;
+    to = from;
+  }
+  let size = sizeOfLines(all.slice(from - 1, to));
+  for (let grew = true; grew; ) {
+    grew = false;
+    const before = from > 1 ? sizeOfLines([all[from - 2] ?? '']) : Number.POSITIVE_INFINITY;
+    if (size + before <= room) {
+      from -= 1;
+      size += before;
+      grew = true;
+    }
+    const after = to < all.length ? sizeOfLines([all[to] ?? '']) : Number.POSITIVE_INFINITY;
+    if (size + after <= room) {
+      to += 1;
+      size += after;
+      grew = true;
+    }
+  }
+  return [from, to];
 }
 
 /** With the line numbers that are added to them. */

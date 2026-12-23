@@ -36,6 +36,9 @@
           "quote": "return environment.from_string(template).render(**values)"
         }
       ],
+      "others": [
+        "answer text"
+      ],
       "route": [
         "helpcenter/settings.py",
         "helpcenter/answers.py",

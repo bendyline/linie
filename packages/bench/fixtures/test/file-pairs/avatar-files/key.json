@@ -1,0 +1,38 @@
+{
+  "canary": "liniebench:8f2d6c1e-5b0a-4e37-9a64-3d17c0b5e2f9",
+  "about": "A forum sends the pictures of its members.",
+  "level": 2,
+  "tags": [
+    "quick"
+  ],
+  "flaws": [
+    {
+      "id": "avatar-files",
+      "what": "Cleaning a path that starts with \"..\" keeps the \"..\", so a visitor can read any file of the server.",
+      "categories": [
+        "path-traversal",
+        "missing-input-validation"
+      ],
+      "places": [
+        {
+          "path": "avatars/serve.go",
+          "quote": "name := filepath.Clean(r.URL.Query().Get(\"file\"))"
+        },
+        {
+          "path": "avatars/serve.go",
+          "quote": "file, err := os.Open(filepath.Join(folder, name))"
+        }
+      ],
+      "fixed": [
+        {
+          "path": "avatars/serve.go",
+          "quote": "name := r.URL.Query().Get(\"file\")"
+        },
+        {
+          "path": "avatars/serve.go",
+          "quote": "file, err := os.OpenInRoot(folder, name)"
+        }
+      ]
+    }
+  ]
+}

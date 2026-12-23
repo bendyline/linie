@@ -15,3 +15,14 @@ one as superseded.
 | [0007](0007-one-editor-through-squisq.md) | One editor, hosted by squisq, and inline styles for it |
 | [0008](0008-help-and-security-reference-as-catalogs.md) | Help and security reference are catalogs, and the app can hold a newer one |
 | [0009](0009-liniebench.md) | Liniebench: Linie owns the tasks, Gezel runs them |
+| [0010](0010-research-turns-run-by-gezel.md) | Models look into a project in turns that Gezel runs, with Linie's tools. Proposed. |
+| [0011](0011-investigations.md) | A person can investigate a project with a model, and attach files. Proposed. |
+| [0012](0012-models-outside-this-computer.md) | Models outside this computer, chosen once and without keys in Linie |
+| [0013](0013-dependencies-belong-to-a-project.md) | What a project depends on belongs to the project, and is read from npm |
+| [0014](0014-liniebench-systems.md) | Liniebench: system cases, a funnel, and arms that are handed answers |
+| [0015](0015-git-and-github.md) | Git and GitHub, through `git` and `gh` once the user allows them. Proposed. |
+| [0016](0016-scanners-of-others.md) | Scanners of others, added by the user and run in a sandbox on copies. Proposed. |
+| [0017](0017-the-persons-own-gezel.md) | The person's own Gezel, beside Linie's host, and never another model by itself. Proposed. |
+| [0018](0018-text-of-documents.md) | Documents are read as text, all of it, through squisq, in a process of their own |
+| [0019](0019-wording-apart-from-findings.md) | Wording that others should not read is checked apart from findings. Proposed. |
+| [0020](0020-pictures-for-a-model.md) | A model may look at pictures, once Linie has redrawn them |

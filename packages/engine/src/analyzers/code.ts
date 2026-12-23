@@ -53,7 +53,7 @@ const SUSPICIOUS: readonly CodeRule[] = [
       'These services accept data from anyone without an account. Check what is sent there and why.',
     cwe: 'CWE-200',
     pattern:
-      /\b(?:discord(?:app)?\.com\/api\/webhooks\/\d|api\.telegram\.org\/bot|webhook\.site\/[\w-]|[\w-]{1,63}\.pipedream\.net|requestbin\.(?:com|net)|[\w-]{1,63}\.ngrok(?:-free)?\.(?:io|app|dev)|[\w-]{1,63}\.burpcollaborator\.net|[\w-]{1,63}\.oast\.(?:fun|live|me|online|pro|site)|transfer\.sh\/|pastebin\.com\/raw\/)/gi,
+      /\b(?:discord(?:app)?\.com\/api\/webhooks\/\d|api\.telegram\.org\/bot|webhook\.site\/[\w-]|requestbin\.(?:com|net)|transfer\.sh\/|pastebin\.com\/raw\/|[\w-]{1,63}\.(?:pipedream\.net|ngrok(?:-free)?\.(?:io|app|dev)|burpcollaborator\.net|oast\.(?:fun|live|me|online|pro|site)))/gi,
   },
   {
     id: 'code/reads-credential-files',

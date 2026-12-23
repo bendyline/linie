@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { DEFAULT_SETTINGS, type ScanProgress, noStages, stageCounts } from '@bendyline/linie';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { type AiPort, type AiRequest, StrategySchema } from './ai/index.ts';
 import { Engine, type EngineScanOptions } from './index.ts';
@@ -12,18 +13,30 @@ const MODEL = {
   downloadBytes: null,
   fit: null,
   recommended: true,
+  toolTurns: true,
 };
+/** A model that Linie asks in another way than the rest. */
+const QWEN = 'test:qwen3.8-27b-q4';
 
 /** Reviews files by a rule of its own: a line with `BAD` is a problem. */
 class FakeAi implements AiPort {
   parallel = 1;
   readonly paths: string[] = [];
+  readonly prepared: string[] = [];
+  readonly prompts: string[] = [];
   answer: (path: string) => string | null = () => null;
 
-  listModels = async () => [MODEL, { ...MODEL, id: 'test:missing', installed: false }];
-  prepareModel = async () => {};
+  listModels = async () => [
+    MODEL,
+    { ...MODEL, id: 'test:missing', installed: false },
+    { ...MODEL, id: QWEN, name: 'Qwen 3.8', recommended: false },
+  ];
+  prepareModel = async (id: string) => {
+    this.prepared.push(id);
+  };
   close = async () => {};
   complete = async ({ prompt }: AiRequest) => {
+    this.prompts.push(prompt);
     if (prompt.includes('Task: check a claim')) {
       const second = { entryQuote: 'BAD', protectionQuote: 'none', reason: '', verdict: 'real' };
       const entry = /^\d+: (.*BAD.*)$/m.exec(prompt)?.[1];
@@ -77,7 +90,7 @@ function write(files: Record<string, string>): void {
 }
 
 const scan = (options: EngineScanOptions = {}) =>
-  engine.scan('app', { profile: 'comprehensive', model: MODEL.id, ...options });
+  engine.scan('app', { profile: 'project', model: MODEL.id, ...options });
 
 describe('a scan with a model', () => {
   it('adds what the model found, next to what the checks found', async () => {
@@ -99,6 +112,44 @@ describe('a scan with a model', () => {
     });
   });
 
+  it('tells how far every file is, and ends with what the result says', async () => {
+    write({ 'a.js': '1', 'copy.js': '1', 'b.js': 'answer badly', 'notes.md': 'x', 'c.bin': '\0' });
+    ai.answer = (path) => (path === 'b.js' ? 'nonsense' : null);
+    const seen: string[] = [];
+    const onProgress = ({ stage, files }: ScanProgress) => {
+      const some = Object.entries(files ?? {}).filter(([, count]) => count > 0);
+      const text = `${stage}: ${some.map(([name, count]) => `${count} ${name}`).join(', ')}`;
+      if (text !== seen.at(-1)) seen.push(text);
+    };
+    await scan({ onProgress });
+    expect(seen.filter((text) => !/^(checking|wording)/.test(text))).toEqual([
+      'reading: ',
+      // A model does not read the notes.
+      'reviewing: 3 unread, 1 analyzed, 1 binary',
+      // Files with the same content are read once, and one without an answer was not read.
+      'reviewing: 2 reviewed, 1 unread, 1 analyzed, 1 binary',
+      'rechecking: 2 reviewed, 1 unread, 1 analyzed, 1 binary',
+    ]);
+    expect(seen).toContain('checking: 5 pending');
+    const expected = { ...noStages(), reviewed: 2, unread: 1, analyzed: 1, binary: 1 };
+    expect(stageCounts(engine.result('app'))).toEqual(expected);
+
+    // Files that were read before are so from the start, and a changed one starts over.
+    seen.length = 0;
+    write({ 'a.js': '2' });
+    await engine.scan('app', { onProgress });
+    expect(seen.slice(1)).toEqual([
+      'checking: 1 reviewed, 1 unread, 1 analyzed, 1 pending, 1 binary',
+      'checking: 1 reviewed, 2 unread, 1 analyzed, 1 binary',
+      'wording: 1 reviewed, 2 unread, 1 analyzed, 1 binary',
+    ]);
+    expect(stageCounts(engine.result('app'))).toMatchObject({
+      reviewed: 1,
+      unread: 2,
+      analyzed: 1,
+    });
+  });
+
   it('counts what it asked, and takes another strategy for a new question', async () => {
     write({ 'api.js': '// BAD' });
     await scan();
@@ -110,6 +161,24 @@ describe('a scan with a model', () => {
     await scan({ strategy: StrategySchema.parse({ review: { secondLook: 'off' } }) });
     expect(engine.usage.questions).toBe(3);
     expect(engine.result('app').findings).toMatchObject([{ confidence: 'low' }]);
+  });
+
+  it('asks each model in the way that suits it, and counts what is left the same way', async () => {
+    write({ 'api.js': '// BAD' });
+    const aboutLibraries = () =>
+      ai.prompts.filter((text) => /(belong to|code of) a library/.test(text));
+    await engine.scan('app');
+    engine.settings = { ...engine.settings, model: QWEN };
+    expect(engine.filesToReview('app')).toBe(1);
+    await scan({ model: QWEN });
+    // The first look and the second.
+    expect(aboutLibraries()).toHaveLength(2);
+    expect(engine.filesToReview('app')).toBe(0);
+
+    ai.prompts.length = 0;
+    await scan();
+    expect(ai.prompts).not.toHaveLength(0);
+    expect(aboutLibraries()).toEqual([]);
   });
 
   it('uses no model unless asked', async () => {
@@ -162,9 +231,9 @@ describe('a scan with a model', () => {
 
   it('reads only the top files in a standard scan', async () => {
     write(Object.fromEntries(Array.from({ length: 60 }, (_, n) => [`f${n}.js`, `f(${n})`])));
-    await scan({ profile: 'standard' });
+    await scan({ profile: 'core' });
     expect(ai.paths).toHaveLength(40);
-    await scan({ profile: 'standard' });
+    await scan({ profile: 'core' });
     expect(ai.paths).toHaveLength(40);
   });
 
@@ -172,6 +241,7 @@ describe('a scan with a model', () => {
     write({ 'login.js': 'login()', 'b.js': 'b()' });
     ai.answer = (path) => (path === 'login.js' ? 'I cannot help with that' : null);
     engine.settings = {
+      ...DEFAULT_SETTINGS,
       model: MODEL.id,
       modelName: MODEL.name,
       reviewWhen: 'always',
@@ -198,6 +268,34 @@ describe('a scan with a model', () => {
     await expect(scan()).rejects.toThrow('connection refused');
     expect(engine.store.latestScan(engine.corpus('app').id)?.state).toBe('stopped');
     expect(engine.result('app').review?.failed).toBe(2);
+  });
+
+  it('stops every lane when it gives up, also one that waits for an answer', async () => {
+    write(Object.fromEntries(Array.from({ length: 10 }, (_, n) => [`f${n}.js`, `f(${n})`])));
+    ai.parallel = 3;
+    const answer = ai.complete;
+    let asked = 0;
+    let slow: AbortSignal | undefined;
+    ai.complete = async (request: AiRequest) => {
+      asked += 1;
+      if (asked > 1) throw new Error('grammar support is not installed');
+      // The first answer comes after the others failed, unless the question is taken back.
+      slow = request.signal;
+      await new Promise((resolve, reject) => {
+        setTimeout(resolve, 50);
+        request.signal?.addEventListener('abort', () => reject(request.signal?.reason));
+      });
+      return answer(request);
+    };
+    await expect(scan()).rejects.toThrow('grammar support is not installed');
+    const { id } = engine.corpus('app');
+    const { done } = engine.store.latestScan(id) ?? {};
+    // Nothing goes on asking, nor counts on, for the scan that stopped.
+    const before = asked;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(asked).toBe(before);
+    expect(engine.store.latestScan(id)).toMatchObject({ state: 'stopped', done });
+    expect(slow?.aborted).toBe(true);
   });
 
   it('treats a stored answer in an outdated shape as no answer', async () => {
@@ -227,16 +325,46 @@ describe('a scan with a model', () => {
 describe('choosing a model', () => {
   it('explains what to do when there is none to use', async () => {
     write({ 'a.js': 'a()' });
-    const deep = { profile: 'standard' } as const;
+    const deep = { profile: 'core' } as const;
     await expect(engine.scan('app', deep)).rejects.toThrow('Choose a model first');
     await expect(scan({ model: 'nope' })).rejects.toThrow('no model "nope"');
     await expect(scan({ model: 'test:missing' })).rejects.toThrow('Download the model first');
   });
 
+  it('gets the recommended model ready, and chooses it once it answers', async () => {
+    const setUp = await engine.setUpModel();
+    expect(setUp).toMatchObject({ model: MODEL, downloaded: false });
+    expect(setUp.checkSeconds).toBeGreaterThanOrEqual(0);
+    // Prepared although it is here, as its engine may not be.
+    expect(ai.prepared).toEqual([MODEL.id]);
+    expect(engine.settings).toMatchObject({ model: MODEL.id, modelName: MODEL.name });
+  });
+
+  it('keeps the chosen model when it gets ready again', async () => {
+    engine.settings = { ...engine.settings, model: 'test:missing' };
+    expect(await engine.setUpModel({ check: false })).toEqual({
+      model: expect.objectContaining({ id: 'test:missing' }),
+      downloaded: true,
+      checkSeconds: null,
+    });
+    expect(ai.paths).toEqual([]);
+  });
+
+  it('chooses no model that gives no answer', async () => {
+    ai.complete = async () => ({ text: '', truncated: false });
+    await expect(engine.setUpModel()).rejects.toThrow('Test is here, but gave no answer');
+    expect(engine.settings.model).toBeNull();
+  });
+
+  it('refuses a model that is not there', async () => {
+    await expect(engine.setUpModel({ model: 'nope' })).rejects.toThrow('no model "nope"');
+    expect(ai.prepared).toEqual([]);
+  });
+
   it('remembers the choice', async () => {
     write({ 'a.js': 'a()' });
     engine.settings = { ...engine.settings, model: MODEL.id };
-    await engine.scan('app', { profile: 'standard' });
+    await engine.scan('app', { profile: 'core' });
     expect(ai.paths).toEqual(['a.js']);
   });
 });

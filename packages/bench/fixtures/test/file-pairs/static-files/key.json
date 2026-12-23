@@ -28,6 +28,10 @@
           "path": "server/static.js",
           "quote": "const stream = createReadStream(file);"
         }
+      ],
+      "others": [
+        "symlink",
+        "symbolic link"
       ]
     }
   ]

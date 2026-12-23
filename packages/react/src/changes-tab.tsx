@@ -3,6 +3,7 @@ import {
   type Finding,
   type LinieHost,
   type ScanResult,
+  locationOf,
   printable,
 } from '@bendyline/linie';
 import { useEffect, useState } from 'react';
@@ -32,7 +33,7 @@ export function ChangesTab({ host, result, attempt }: ChangesTabProps) {
     (finding) => changes.added.includes(finding.fingerprint) && !finding.triage,
   );
   return (
-    <section aria-label="Changes">
+    <section className="linie-changes" aria-label="Changes">
       <h2>New findings</h2>
       <FindingList findings={added} none="None in the code that changed." />
       <h2>Findings that are gone</h2>
@@ -61,9 +62,7 @@ function FindingList({ findings, none }: { findings: readonly Finding[]; none: s
       {findings.map((finding) => (
         <li key={finding.fingerprint}>
           <SeverityMark severity={finding.severity} /> {printable(finding.title)}{' '}
-          <code>
-            {printable(finding.path)}:{finding.line}
-          </code>
+          <code>{printable(locationOf(finding))}</code>
         </li>
       ))}
     </ul>

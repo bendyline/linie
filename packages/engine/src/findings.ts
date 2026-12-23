@@ -4,6 +4,8 @@ import {
   type CorpusSource,
   type Coverage,
   type FileFinding,
+  FileFindingSchema,
+  type FileStage,
   type Finding,
   type FindingChanges,
   PACKAGE_VERDICTS,
@@ -13,11 +15,15 @@ import {
   type ReviewCoverage,
   type ScanResult,
   type Snapshot,
+  type StageCounts,
   type Triage,
+  holdsPackages,
   isFromModel,
+  noStages,
   severityRank,
 } from '@bendyline/linie';
 import type { ContentStore, SnapshotFile } from '@bendyline/linie-store';
+import { z } from 'zod';
 import { type FileReview, FileReviewSchema } from './ai/file-review.ts';
 import { isReviewable } from './ai/priority.ts';
 import type { FileAnalysis } from './analyzers/analyze-content.ts';
@@ -26,12 +32,65 @@ import { BUILT_IN_VERSION } from './analyzers/version.ts';
 import { latestAssessment } from './assessment.ts';
 import { notesOf } from './notes.ts';
 import { readRecord } from './npm/record.ts';
+import { packageOf, stageOfPackage } from './npm/stage.ts';
 import { latestRecheck } from './recheck.ts';
+import {
+  ScannerTally,
+  anyScannerResult,
+  scannerFindings,
+  scannerResult,
+} from './scanners/results.ts';
+import type { Scanner } from './scanners/scanner.ts';
 import { OTHER_SERVERS } from './site/crawl.ts';
+import { leftOut } from './wording/collect.ts';
+import { WORDING_REVIEW, newestWordingReview } from './wording/reviewed.ts';
 
-const BUILT_IN = 'built-in';
+export const BUILT_IN = 'built-in';
 export const FILE_REVIEW = 'ai-file-review';
-const ASSESSMENT = 'ai-assessment';
+/** The analyzer of the findings that an assessment adds. */
+export const ASSESSMENT = 'ai-assessment';
+/** The analyzer of the findings that a model logged in a conversation, after a second look. */
+export const INVESTIGATION = 'ai-investigation';
+const INVESTIGATION_VERSION = '1';
+
+/**
+ * Where the findings of conversations about some content are kept. They are
+ * kept by the content, so they stay while it is unchanged, whichever
+ * conversation found them and whether or not it is still there.
+ */
+export function investigationKey(hash: string) {
+  return { subject: hash, analyzer: INVESTIGATION, version: INVESTIGATION_VERSION, settings: '' };
+}
+
+const InvestigationFindingsSchema = z.object({ findings: z.array(FileFindingSchema) });
+
+/** What conversations found in some content. */
+export function investigationFindings(store: ContentStore, hash: string): FileFinding[] {
+  return (
+    InvestigationFindingsSchema.safeParse(store.getResult(investigationKey(hash))).data?.findings ??
+    []
+  );
+}
+
+/** Add what a conversation found to its content. What is there already stays. */
+export function addInvestigationFindings(
+  store: ContentStore,
+  found: readonly (FileFinding & { path: string; file: string })[],
+): void {
+  const results = [...Map.groupBy(found, ({ file }) => file)].map(([hash, group]) => {
+    const kept = investigationFindings(store, hash);
+    const keyOf = ({ rule, line, evidence }: FileFinding) => JSON.stringify([rule, line, evidence]);
+    const known = new Set(kept.map(keyOf));
+    for (const { file: _file, path: _path, ...finding } of group) {
+      const parsed = FileFindingSchema.parse(finding);
+      if (known.has(keyOf(parsed))) continue;
+      known.add(keyOf(parsed));
+      kept.push(parsed);
+    }
+    return { key: investigationKey(hash), value: { findings: kept } };
+  });
+  store.putResults(results);
+}
 
 /** Where the built-in checks' result for a file is stored. */
 export function builtInKey(file: Pick<SnapshotFile, 'path' | 'hash'>) {
@@ -43,20 +102,23 @@ export function builtInKey(file: Pick<SnapshotFile, 'path' | 'hash'>) {
   };
 }
 
-/** Combine the stored results for every file in a snapshot. */
+/** Combine the stored results for every file in a snapshot. `scanners` are those the user added. */
 export function collectFindings(
   store: ContentStore,
   source: CorpusSource,
   snapshot: Snapshot,
+  scanners: readonly Scanner[],
 ): Pick<
   ScanResult,
-  'findings' | 'coverage' | 'review' | 'packages' | 'assessment' | 'askedForHidden'
+  'findings' | 'coverage' | 'scanners' | 'review' | 'packages' | 'assessment' | 'askedForHidden'
 > {
   const triage = store.listTriage(snapshot.corpusId);
   let findings: Finding[] = [];
   const coverage: Coverage = {
     files: 0,
     analyzed: 0,
+    documents: 0,
+    partlyRead: 0,
     binary: 0,
     tooLarge: 0,
     failed: 0,
@@ -71,14 +133,36 @@ export function collectFindings(
     models: [],
   };
 
+  const scanned = new ScannerTally(scanners, source);
+  const investigated: Finding[] = [];
+  const exposed: Finding[] = [];
+  const inPackages = new Map<string, StageCounts>();
   for (const file of store.listFiles(snapshot.root)) {
     if (file.kind !== 'file') continue;
     coverage.files += 1;
     const analysis = store.getResult(builtInKey(file)) as FileAnalysis | undefined;
+    if (holdsPackages(source)) {
+      const id = packageOf(file.path);
+      const files = inPackages.get(id) ?? noStages();
+      inPackages.set(id, files);
+      countFile(store, file, analysis, files);
+    }
     if (!analysis) coverage.pending += 1;
     else if (analysis.status === 'too-large') coverage.tooLarge += 1;
     else coverage[analysis.status] += 1;
-    findings.push(...placeFindings(file, BUILT_IN, analysis, triage));
+    if (analysis?.status === 'analyzed' && analysis.document) {
+      coverage.documents += 1;
+      if (analysis.document.unread.length > 0) coverage.partlyRead += 1;
+    }
+    const own = placeFindings(file, BUILT_IN, analysis, triage);
+    findings.push(...own);
+    if (analysis?.status === 'analyzed') scanned.add(store, file);
+    for (const scanner of scanners) {
+      const found = scannerFindings(scannerResult(store, scanner, file));
+      findings.push(...placeScanned(file, scanner, found, own, triage));
+    }
+    investigated.push(...placeInvestigated(store, file, triage));
+    exposed.push(...placeExposed(store, source, file, triage));
 
     if (analysis?.status !== 'analyzed' || !isReviewable(fileKind(file.path))) continue;
     review.eligible += 1;
@@ -91,10 +175,12 @@ export function collectFindings(
     findings.push(...placeFindings(file, FILE_REVIEW, answer, triage));
   }
   findings = withPreventers(store, snapshot, findings);
+  findings.push(...exposed.filter((finding) => !isKnownSecret(finding, findings)));
   const assessment = latestAssessment(store, snapshot);
   if (assessment)
     findings.push(...assessmentFindings(store, assessment, snapshot, findings, triage));
-  const packages = isNpm(source) ? packagesIn(store, snapshot.root) : null;
+  findings.push(...notFoundIn(findings, investigated));
+  const packages = holdsPackages(source) ? packagesIn(store, snapshot.root) : null;
   findings.push(...notedFindings(store, source, snapshot.root, triage));
   for (const item of packages ?? []) findings.push(...packageFindings(store, item, triage));
   const shown = findings.filter((finding) => concerns(source, finding)).map(placeIn(source));
@@ -102,12 +188,38 @@ export function collectFindings(
   return {
     findings: shown.sort(worstFirst),
     coverage,
+    scanners: scanned.coverage(store, snapshot.root),
     review: used ? review : null,
     assessment,
-    packages: packages && packageHealth(store, packages, shown, snapshot),
+    packages: packages && packageHealth(store, packages, shown, snapshot, inPackages),
     askedForHidden:
       source.kind === 'website' ? (notesOf(store, snapshot.root)?.askedForHidden ?? false) : null,
   };
+}
+
+/** Count one file of a package at the stage where it is. */
+function countFile(
+  store: ContentStore,
+  file: SnapshotFile,
+  analysis: FileAnalysis | undefined,
+  files: StageCounts,
+): void {
+  if (analysis?.status === 'analyzed' && isReviewable(fileKind(file.path))) {
+    files[newestReview(store, file.hash)?.status === 'reviewed' ? 'reviewed' : 'unread'] += 1;
+    return;
+  }
+  files[analysis?.status ?? 'pending'] += 1;
+}
+
+/** How far Linie is with a package it once downloaded, whatever project that was for. */
+export function stageOfTree(store: ContentStore, tree: string): FileStage {
+  const files = noStages();
+  for (const file of store.listFiles(tree)) {
+    if (file.kind !== 'file') continue;
+    const analysis = store.getResult(builtInKey(file)) as FileAnalysis | undefined;
+    countFile(store, file, analysis, files);
+  }
+  return stageOfPackage(files);
 }
 
 /** Which findings arrived or left with the code that changed between two snapshots. */
@@ -116,6 +228,7 @@ export function compareFindings(
   source: CorpusSource,
   from: Snapshot,
   to: Snapshot,
+  scanners: readonly Scanner[],
 ): FindingChanges {
   const triage = store.listTriage(to.corpusId);
   const changes: FindingChanges = { sinceSnapshot: from.id, added: [], resolved: [] };
@@ -124,8 +237,14 @@ export function compareFindings(
       path: change.type === 'renamed' ? change.previousPath : change.path,
       hash: change.type === 'modified' ? change.previousHash : change.hash,
     };
-    const old = change.type === 'added' ? [] : fileFindings(store, before, triage);
-    const now = change.type === 'removed' ? [] : fileFindings(store, change, triage);
+    // What a scanner finds is only new if it also saw the file as it was before.
+    const compared = scanners.filter(
+      (scanner) => change.type === 'added' || anyScannerResult(store, scanner, before),
+    );
+    const old =
+      change.type === 'added' ? [] : fileFindings(store, source, before, triage, compared);
+    const now =
+      change.type === 'removed' ? [] : fileFindings(store, source, change, triage, compared);
     const oldKeys = new Set(old.map(withoutPath));
     const nowKeys = new Set(now.map(withoutPath));
     for (const finding of now) {
@@ -141,7 +260,7 @@ export function compareFindings(
   const [before = [], after = []] = noted;
   for (const { fingerprint } of after) if (!had.has(fingerprint)) changes.added.push(fingerprint);
   changes.resolved.push(...before.filter((item) => !has.has(item.fingerprint)));
-  if (isNpm(source)) {
+  if (holdsPackages(source)) {
     const [before, after] = [packagesIn(store, from.root), packagesIn(store, to.root)];
     const ids = (list: readonly PackageTree[]) => new Set(list.map((item) => item.id));
     for (const item of after.filter(({ id }) => !ids(before).has(id))) {
@@ -168,17 +287,100 @@ export function newestReview(store: ContentStore, hash: string): FileReview | un
 /** Everything found in one file, by whichever version of the checks looked at it last. */
 function fileFindings(
   store: ContentStore,
+  source: CorpusSource,
   file: { path: string; hash: string },
   triage: ReadonlyMap<string, Triage>,
+  scanners: readonly Scanner[],
 ): Finding[] {
   const key = builtInKey(file);
   // Old content may be gone from disk, so a result from older checks has to do.
   const checks = (store.getResult(key) ?? store.getLatestResult(key)) as FileAnalysis | undefined;
   const review = newestReview(store, file.hash);
-  return [
-    ...placeFindings(file, BUILT_IN, checks, triage),
+  const own = placeFindings(file, BUILT_IN, checks, triage);
+  const findings = [
+    ...own,
+    ...scanners.flatMap((scanner) => {
+      const found = scannerFindings(anyScannerResult(store, scanner, file));
+      return placeScanned(file, scanner, found, own, triage);
+    }),
     ...placeFindings(file, FILE_REVIEW, review, triage),
+    ...placeInvestigated(store, file, triage),
   ];
+  const exposed = placeExposed(store, source, file, triage);
+  return [...findings, ...exposed.filter((finding) => !isKnownSecret(finding, findings))];
+}
+
+/**
+ * What a scanner of others found in a file. Linie's own checks know some of the same things, and a
+ * decision about one of theirs should not have to be made twice. So theirs stand, unless the
+ * scanner takes it more seriously.
+ */
+function placeScanned(
+  file: { path: string; hash: string },
+  scanner: Scanner,
+  findings: readonly FileFinding[],
+  own: readonly Finding[],
+  triage: ReadonlyMap<string, Triage>,
+): Finding[] {
+  if (findings.length === 0) return [];
+  return placeFindings(file, scanner.id, { status: 'analyzed', findings }, triage).filter(
+    (finding) =>
+      !own.some(
+        (other) =>
+          other.line === finding.line &&
+          severityRank(other.severity) >= severityRank(finding.severity) &&
+          scanner.isSame(finding, other),
+      ),
+  );
+}
+
+/** Passwords and keys that a model noticed while it read the wording of a file. */
+function placeExposed(
+  store: ContentStore,
+  source: CorpusSource,
+  file: { path: string; hash: string },
+  triage: ReadonlyMap<string, Triage>,
+): Finding[] {
+  if (leftOut(source, file.path)) return [];
+  const review = newestWordingReview(store, file.hash);
+  if (review?.status !== 'read' || review.secrets.length === 0) return [];
+  return placeFindings(
+    file,
+    WORDING_REVIEW,
+    { status: 'reviewed', findings: review.secrets },
+    triage,
+  );
+}
+
+/** Whether another check says of the same line that it holds a secret. */
+function isKnownSecret({ path, line }: Finding, others: readonly Finding[]): boolean {
+  return others.some(
+    (other) =>
+      other.path === path &&
+      other.line === line &&
+      (other.rule.startsWith('secret/') || other.rule === 'ai/hardcoded-secret'),
+  );
+}
+
+function placeInvestigated(
+  store: ContentStore,
+  file: { path: string; hash: string },
+  triage: ReadonlyMap<string, Triage>,
+): Finding[] {
+  const findings = investigationFindings(store, file.hash);
+  if (findings.length === 0) return [];
+  return placeFindings(file, INVESTIGATION, { status: 'reviewed', findings }, triage);
+}
+
+/** Findings that no other check found first, at the same line and by the same rule. */
+function notFoundIn(others: readonly Finding[], findings: readonly Finding[]): Finding[] {
+  return findings.filter(
+    (finding) =>
+      !others.some(
+        ({ path, line, rule }) =>
+          path === finding.path && line === finding.line && rule === finding.rule,
+      ),
+  );
 }
 
 /** Give a file's findings their path, fingerprint and the user's decisions. */
@@ -245,20 +447,13 @@ function assessmentFindings(
   if (assessment.findings.length === 0) return [];
   const files = new Map([...store.listFiles(snapshot.root)].map(({ path, hash }) => [path, hash]));
   const current = assessment.findings.filter(({ path, file }) => files.get(path) === file);
-  return [...Map.groupBy(current, (finding) => finding.path)]
-    .flatMap(([path, group]) => {
-      const findings = group.map(({ path: _path, file: _file, ...finding }) => finding);
-      const file = { path, hash: files.get(path) as string };
-      return placeFindings(file, ASSESSMENT, { status: 'reviewed', findings }, triage);
-    })
-    .filter(
-      (finding) =>
-        // The review of the single file may have found it first.
-        !others.some(
-          ({ path, line, rule }) =>
-            path === finding.path && line === finding.line && rule === finding.rule,
-        ),
-    );
+  const placed = [...Map.groupBy(current, (finding) => finding.path)].flatMap(([path, group]) => {
+    const findings = group.map(({ path: _path, file: _file, ...finding }) => finding);
+    const file = { path, hash: files.get(path) as string };
+    return placeFindings(file, ASSESSMENT, { status: 'reviewed', findings }, triage);
+  });
+  // The review of the single file may have found it first.
+  return notFoundIn(others, placed);
 }
 
 /** What getting a release or a website showed, such as files that should not be there. */
@@ -277,17 +472,14 @@ function notedFindings(
   });
 }
 
-function isNpm({ kind }: CorpusSource): boolean {
-  return kind === 'npm-project' || kind === 'npm-package';
-}
-
 interface PackageTree {
   /** `name@version`, which is also its folder in the snapshot. */
   id: string;
   tree: string;
 }
 
-function packagesIn(store: ContentStore, root: string): PackageTree[] {
+/** The packages in a corpus that holds packages. */
+export function packagesIn(store: ContentStore, root: string): PackageTree[] {
   return store.readFolder(root).flatMap(({ name, hash }) =>
     // A scope is a folder of its own.
     name.startsWith('@') && !name.includes('@', 1)
@@ -316,7 +508,7 @@ function packageFindings(
  * concern, and would bury what matters to you.
  */
 function concerns(source: CorpusSource, { rule, path }: Finding): boolean {
-  if (!isNpm(source)) return true;
+  if (!holdsPackages(source)) return true;
   if (/^(?:weakness|suppression|dependency|workflow|secret)\//.test(rule)) return false;
   // Only a package's own manifest runs scripts, not ones in its folders.
   return !rule.startsWith('autorun/') || /^(?:@[^/]+\/)?[^/]+\/[^/]+$/.test(path);
@@ -330,7 +522,7 @@ function concerns(source: CorpusSource, { rule, path }: Finding): boolean {
 export function placeIn(source: CorpusSource) {
   type Placed = Pick<Finding, 'path' | 'rule' | 'place'>;
   const isProduct = (finding: Placed) =>
-    source.kind === 'website' || (isNpm(source) && finding.place !== 'test');
+    source.kind === 'website' || (holdsPackages(source) && finding.place !== 'test');
   const isOthersWeakness = ({ path, rule }: Placed) =>
     source.kind === 'website' &&
     path.startsWith(`${OTHER_SERVERS}/`) &&
@@ -346,6 +538,7 @@ function packageHealth(
   packages: readonly PackageTree[],
   findings: readonly Finding[],
   snapshot: Snapshot,
+  inPackages: ReadonlyMap<string, StageCounts>,
 ): PackageHealth[] {
   const missing = new Map(
     snapshot.omissions
@@ -353,16 +546,17 @@ function packageHealth(
       .map((omission) => [omission.path, omission.detail ?? 'It could not be downloaded']),
   );
   const open = findings.filter((finding) => !finding.triage && finding.place !== 'test');
-  const byPackage = Map.groupBy(open, ({ path }) => /^(?:@[^/]+\/)?[^/]+/.exec(path)?.[0] ?? '');
+  const byPackage = Map.groupBy(open, ({ path }) => packageOf(path));
   return packages
     .map(({ id, tree }): PackageHealth => {
       const own = [...(byPackage.get(id) ?? [])].sort(worstFirst);
       const worst = own.length > 0 ? severityRank((own[0] as Finding).severity) : -1;
       const problem = missing.get(id) ?? (readRecord(store, id, tree) ? null : 'Not checked');
-      const at = id.lastIndexOf('@');
+      // The first one starts a scope, and an address as version can have more.
+      const at = id.indexOf('@', 1);
       return {
-        name: id.slice(0, at),
-        version: id.slice(at + 1),
+        name: id.slice(0, at).replaceAll('%2f', '/'),
+        version: id.slice(at + 1).replaceAll('%2f', '/'),
         verdict:
           worst >= severityRank('critical')
             ? 'danger'
@@ -374,6 +568,7 @@ function packageHealth(
                   ? 'look'
                   : 'ok',
         reasons: [...new Set([...own.map(({ title }) => title), ...(problem ? [problem] : [])])],
+        stage: stageOfPackage(inPackages.get(id) ?? noStages()),
       };
     })
     .sort(

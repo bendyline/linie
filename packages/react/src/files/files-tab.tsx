@@ -35,10 +35,11 @@ export function FilesTab({ host, result, path, onOpen, onDecide, attempt }: File
   const [filter, setFilter] = useState<FileFilter>('all');
   const [search, setSearch] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const { corpus, findings, snapshot, coverage } = result;
+  const { corpus, findings, snapshot, coverage, review } = result;
 
-  // A decision about a finding changes the result, but not the list, which can be long.
-  const version = JSON.stringify([snapshot.id, snapshot.checkedAt, coverage]);
+  // A decision about a finding changes the result, but not the list, which can be long. A model
+  // can read files without changing what the built-in checks covered.
+  const version = JSON.stringify([snapshot.id, snapshot.checkedAt, coverage, review]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: the list changes with each version
   useEffect(() => {
     void attempt(async () => setFiles(await host.getFiles(corpus.id)));

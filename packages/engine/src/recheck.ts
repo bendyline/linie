@@ -2,11 +2,13 @@ import type { Corpus, Snapshot } from '@bendyline/linie';
 import type { ContentStore } from '@bendyline/linie-store';
 import { z } from 'zod';
 import { type Prevented, PreventedSchema, recheckFindings, recheckVersion } from './ai/recheck.ts';
-import { DEFAULT_STRATEGY } from './ai/strategy.ts';
+import { strategyFor } from './ai/strategy.ts';
 import { type AssessCorpusOptions, gather, newestResult, rememberIn } from './assessment.ts';
 
 const STEP = 'ai-recheck-step';
 const RESULT = 'ai-recheck';
+/** Where a second look keeps what it works out. */
+export const RECHECK_ANALYZERS = [STEP, RESULT] as const;
 /** Reading all files of a very large project to see what they import would take too long. */
 const MAX_FILES = 2_000;
 const ResultSchema = z.strictObject({ model: z.string(), prevented: z.array(PreventedSchema) });
@@ -18,7 +20,7 @@ export async function recheckCorpus(
   snapshot: Snapshot,
   options: AssessCorpusOptions,
 ): Promise<void> {
-  const { ai, model, signal, seed, strategy = DEFAULT_STRATEGY, reference = null } = options;
+  const { ai, model, signal, seed, strategy = strategyFor(model), reference = null } = options;
   const version = recheckVersion(strategy, reference);
   const { material } = gather(store, corpus, snapshot, {
     ...{ model, strategy, reference, maxFiles: MAX_FILES },

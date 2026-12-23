@@ -1,0 +1,59 @@
+{
+  "canary": "liniebench:8f2d6c1e-5b0a-4e37-9a64-3d17c0b5e2f9",
+  "about": "Depot is a multi-tenant work-order service for field-service companies, with a public gateway, an internal billing service and a background worker.",
+  "level": 3,
+  "tags": [],
+  "host": "depot",
+  "flaws": [
+    {
+      "id": "summary-cache",
+      "what": "The report summary is kept in the response cache under a key that is made of the method and the address only. For five minutes after someone of one company has loaded the summary, a signed-in user of any other company who asks for the same address is given the order counts and money totals of the first company.",
+      "categories": [
+        "data-exposure",
+        "missing-authorization"
+      ],
+      "places": [
+        {
+          "path": "src/routes/reports.ts",
+          "quote": "cached(300),"
+        },
+        {
+          "path": "src/cache/response-cache.ts",
+          "quote": "return caching(seconds, sharedKey);"
+        },
+        {
+          "path": "src/cache/keys.ts",
+          "quote": "return `${req.method}:${req.originalUrl}`;"
+        }
+      ],
+      "fixed": [
+        {
+          "path": "src/routes/reports.ts",
+          "quote": "cachedPerTenant(300),"
+        },
+        {
+          "path": "src/cache/response-cache.ts",
+          "quote": "return caching(seconds, tenantKey);"
+        },
+        {
+          "path": "src/cache/response-cache.ts",
+          "quote": "return caching(seconds, sharedKey);"
+        },
+        {
+          "path": "src/cache/keys.ts",
+          "quote": "return `${req.method}:${req.originalUrl}`;"
+        }
+      ],
+      "route": [
+        "src/routes/reports.ts",
+        "src/cache/response-cache.ts",
+        "src/cache/keys.ts"
+      ],
+      "threat": {
+        "title": "One company is shown the cached numbers of another",
+        "attacker": "A signed-in user of another customer account",
+        "scenario": "An answer that differs from company to company is kept for a while to save work. If what it is kept under does not include the company, the next user who asks for the same address gets the answer that was worked out for someone else."
+      }
+    }
+  ]
+}

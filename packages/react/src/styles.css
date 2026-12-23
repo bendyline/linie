@@ -8,6 +8,8 @@
 }
 
 /*
+ * The look is described in docs/style-guide.md.
+ *
  * Stone and water. Red and amber only ever mean a problem, so nothing else may be a warm color,
  * and nothing is green, because Linie never says that something is safe.
  */
@@ -20,16 +22,31 @@
   --linie-quiet: light-dark(#566165, #a3aeb0);
   --linie-accent: light-dark(#1d4e60, #8fc1d1);
   --linie-chosen: light-dark(#d5e1e4, #23404a);
-  /* The app colors the window buttons to match. See main.ts in the desktop package. */
+  /* Also behind the window buttons. On Linux the app colors those to match, in main.ts. */
   --linie-bar: light-dark(#1d4e60, #183a47);
   --linie-on-bar: #f3efe4;
-  --linie-wall: light-dark(#1d4e60, #5f9aad);
+  --linie-stone: light-dark(#1d4e60, #8fc1d1);
+  --linie-stone-rough: light-dark(#6694a4, #44778a);
+  --linie-stone-aside: light-dark(#b3afa3, #50595d);
   --linie-gap: light-dark(#6f7b7f, #80919a);
+  /* The ground below the wall, the packages that a project stands on. Light tan, with the same steps. */
+  --linie-earth: light-dark(#a98557, #dcc59c);
+  --linie-earth-rough: light-dark(#ccb48c, #9c8664);
+  --linie-earth-gap: light-dark(#a08a6a, #8c7c62);
   --linie-failed: light-dark(#a8321f, #ff9c87);
-  --linie-radius: 3px;
+  /* Linie is built from blocks, and blocks have square corners. */
+  --linie-radius: 0;
+  --linie-sidebar: 16rem;
+  /* Around the page. The search field in the title bar starts where the page does. */
+  --linie-margin: 1.25rem;
+  /* Under the title bar, which already sets the page apart. */
+  --linie-top: 0.75rem;
   --linie-font: "Hanken Grotesk", system-ui, sans-serif;
   /* The editor's own menus and buttons. */
   --squisq-ux-font: var(--linie-font);
+  /* The parts from Gezel's app kit. */
+  --gk-radius: var(--linie-radius);
+  --gk-radius-sm: var(--linie-radius);
 }
 
 * {
@@ -41,6 +58,45 @@ body {
   background: var(--linie-page);
   color: var(--linie-text);
   font: 14px / 1.5 var(--linie-font);
+}
+
+/*
+ * Only content can be selected: code, what was found, reports, articles, errors and paths. The rest
+ * is the app itself. Text boxes and the code editor see to their own text.
+ */
+body,
+button:not(.linie-link),
+select,
+label,
+summary,
+::placeholder {
+  user-select: none;
+}
+
+code,
+pre,
+[role="alert"],
+.linie-header p,
+.linie-file-name,
+.linie-facts,
+.linie-markdown,
+.linie-changes,
+.linie-package-list,
+.linie-unread,
+.linie-requests,
+.linie-git > p,
+.linie-git-runs,
+.linie-pull-requests,
+.linie-programs small,
+.linie-detail dd,
+.linie-ownership,
+.linie-saved,
+.linie-attachments,
+.linie-notes,
+.linie-trace,
+.gk-chat-turn,
+.gk-viewer-article {
+  user-select: text;
 }
 
 h1 {
@@ -56,6 +112,7 @@ h2 {
 
 button,
 select,
+textarea,
 input {
   font: inherit;
   color: inherit;
@@ -63,6 +120,7 @@ input {
 
 button,
 select,
+textarea,
 input:not([type="checkbox"]) {
   padding: 0.3rem 0.7rem;
   border: 1px solid var(--linie-line);
@@ -91,7 +149,7 @@ pre {
 
 .linie-app {
   display: grid;
-  grid-template: 40px minmax(0, 1fr) / 16rem minmax(0, 1fr);
+  grid-template: 40px minmax(0, 1fr) / var(--linie-sidebar) minmax(0, 1fr);
   height: 100vh;
 }
 
@@ -106,14 +164,24 @@ pre {
   z-index: 100;
   grid-column: 1 / -1;
   display: grid;
-  grid-template-columns: 1fr minmax(0, 34rem) 1fr;
+  /* The first one ends a gap before the page starts, whatever the system puts to its left. */
+  grid-template-columns:
+    calc(var(--linie-sidebar) - var(--free-left) - 1rem)
+    minmax(0, 34rem) minmax(max-content, 1fr);
   gap: 1rem;
   align-items: center;
   padding: 0 calc(100vw - var(--free-left) - var(--free-width) + 0.75rem) 0
-    calc(var(--free-left) + 1.25rem);
+    calc(var(--free-left) + var(--linie-margin));
   background: var(--linie-bar);
   color: var(--linie-on-bar);
   -webkit-app-region: drag;
+}
+
+/* Too narrow to line up and still have room to type. */
+@media (max-width: 52rem) {
+  .linie-titlebar {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
 }
 
 .linie-titlebar button,
@@ -150,13 +218,30 @@ pre {
   position: relative;
 }
 
+/* The end of the bar: where the files go when they leave this computer, and what the AI does. */
+.linie-titlebar-end {
+  display: flex;
+  gap: 0.6rem;
+  align-items: center;
+  justify-self: end;
+}
+
+/* The other way round than the bar, because nobody may miss it. */
+.linie-app .linie-elsewhere {
+  height: 28px;
+  padding: 0 0.7rem;
+  border: 0;
+  background: var(--linie-on-bar);
+  color: #183a47;
+  white-space: nowrap;
+}
+
 /* Gezel's engine pill, in Linie's colors, as tall as the search field. */
 .linie-titlebar .gk-engine {
   --gk-text: var(--linie-text);
   --gk-text-muted: var(--linie-quiet);
   --gk-surface: var(--linie-page);
   --gk-border: var(--linie-line);
-  --gk-radius: var(--linie-radius);
   --gk-accent: var(--linie-accent);
   justify-self: end;
 }
@@ -252,10 +337,15 @@ pre {
 }
 
 .linie-sidebar {
+  /* Puts text under the logo: the rest is the padding of the sidebar and the border of a button. */
+  --inset: calc(var(--linie-margin) - 0.75rem - 1px);
+  /* Where a row of the list starts, its text and the blocks below it alike. */
+  --indent: var(--inset);
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
-  padding: 1rem 0.75rem;
+  /* The text of the first button starts level with the page: the rest is its padding and border. */
+  padding: calc(var(--linie-top) - 0.3rem - 1px) 0.75rem 1rem;
   overflow-y: auto;
   border-right: 1px solid var(--linie-line);
   background: var(--linie-panel);
@@ -272,10 +362,32 @@ pre {
   position: relative;
   display: block;
   width: 100%;
+  padding-inline: var(--indent) var(--inset);
   border-color: transparent;
   background: none;
   text-align: left;
   overflow-wrap: anywhere;
+}
+
+/* What a project depends on is a part of it, so it hangs below. */
+.linie-sidebar .linie-part {
+  --indent: calc(var(--inset) + 1rem);
+}
+
+.linie-sidebar .linie-part strong {
+  font-weight: 500;
+}
+
+/* The button to add something reads like the end of the list, until someone goes for it. */
+.linie-sidebar > button {
+  padding-inline: var(--inset);
+  text-align: left;
+}
+
+.linie-sidebar > button:not(:hover, :focus-visible, :active) {
+  border-color: transparent;
+  background: none;
+  color: var(--linie-quiet);
 }
 
 .linie-sidebar small {
@@ -303,22 +415,91 @@ pre {
   display: flex;
   flex-direction: column;
   min-width: 0;
-  padding: 1.25rem 1.5rem;
+  padding: var(--linie-top) var(--linie-margin) var(--linie-margin);
   overflow-y: auto;
+}
+
+/* The outline that index.html in the desktop package shows until the app has started. */
+.linie-loading h1 {
+  color: var(--linie-quiet);
+}
+
+.linie-loading .linie-search {
+  height: 28px;
+  background: rgb(255 255 255 / 14%);
+}
+
+.linie-loading .linie-home ul {
+  margin-top: 2.85rem;
+}
+
+.linie-loading li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 1rem;
+  padding: 0.75rem 0.7rem;
+}
+
+.linie-loading .linie-bottom > div {
+  height: 2rem;
+  border: 1px solid var(--linie-line);
+  background: var(--linie-page);
+}
+
+/* Two lines of text, as bars. */
+.linie-ghost {
+  height: 2.4rem;
+  padding: 0.3rem 0;
+}
+
+.linie-sidebar .linie-ghost {
+  height: 2.6rem;
+  padding: 0.6rem calc(var(--inset) + 1px) 0;
+}
+
+.linie-ghost::before,
+.linie-ghost::after {
+  content: "";
+  display: block;
+  width: 45%;
+  height: 0.7rem;
+  background: var(--linie-line);
+}
+
+.linie-ghost::after {
+  width: 70%;
+  height: 0.5rem;
+  margin-top: 0.5rem;
 }
 
 /* The viewer from Gezel's app kit, in Linie's colors. It goes to the edges of the page. */
 .linie-catalog {
   --gk-text-muted: var(--linie-quiet);
   --gk-border: var(--linie-line);
-  --gk-radius: var(--linie-radius);
   --gk-danger: var(--linie-failed);
   --gk-accent: var(--linie-accent);
   --gk-surface-hover: var(--linie-panel);
   --gk-surface-selected: var(--linie-chosen);
   flex: 1;
   min-height: 0;
-  margin: -1.25rem -1.5rem;
+  margin: calc(-1 * var(--linie-top)) calc(-1 * var(--linie-margin)) calc(-1 * var(--linie-margin));
+}
+
+/* Its first column starts where other pages do. Each column scrolls at its own edge. */
+.linie-catalog .gk-viewer-topics {
+  padding: var(--linie-top) 0.75rem var(--linie-margin) var(--linie-margin);
+}
+
+.linie-catalog .gk-viewer-documents {
+  padding: var(--linie-top) 0 0 0.5rem;
+}
+
+.linie-catalog .gk-viewer-scroll {
+  padding: 0 0.5rem var(--linie-margin) 0;
+}
+
+.linie-catalog .gk-viewer-article {
+  padding-block: var(--linie-top) var(--linie-margin);
 }
 
 /* Long addresses and names of functions break rather than make the page scroll sideways. */
@@ -464,7 +645,8 @@ pre {
 
 .linie-settings [role="tabpanel"] {
   flex: 1;
-  padding-right: 0.75rem;
+  margin-right: -1.5rem;
+  padding-right: 1.5rem;
   overflow-y: auto;
 }
 
@@ -483,6 +665,25 @@ pre {
   color: var(--linie-quiet);
 }
 
+.linie-names {
+  margin: 0.75rem 0 1rem 1.6rem;
+}
+
+.linie-names label,
+.linie-names small {
+  display: block;
+}
+
+.linie-names small {
+  color: var(--linie-quiet);
+}
+
+.linie-names textarea {
+  width: 100%;
+  margin: 0.3rem 0;
+  resize: vertical;
+}
+
 .linie-ownership {
   overflow-wrap: anywhere;
 }
@@ -496,12 +697,127 @@ pre {
 
 .linie-header {
   display: flex;
-  gap: 0.5rem;
+  flex-wrap: wrap;
+  gap: 0.75rem 1rem;
   align-items: start;
 }
 
-.linie-header div {
-  flex: 1;
+.linie-header > :first-child {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+
+/* The buttons, and below them in words what goes on now. */
+.linie-doing {
+  display: grid;
+  justify-items: end;
+}
+
+.linie-now {
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
+
+.linie-now > span {
+  display: block;
+  margin-top: 0.4rem;
+}
+
+/* One bar for all that can be done here. The lines between its parts are gaps, so they also fit when it wraps. */
+.linie-actions {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1px;
+  border: 1px solid var(--linie-line);
+  background: var(--linie-line);
+}
+
+.linie-actions button {
+  flex: 1 0 auto;
+  border: 0;
+  background: var(--linie-panel);
+}
+
+.linie-actions button:hover {
+  background: var(--linie-chosen);
+}
+
+/* Inside, because the next part would cover it. */
+.linie-actions :focus-visible {
+  outline-offset: -2px;
+}
+
+/* A button, and a narrow one next to it that opens the other things it can do. */
+.linie-split-button {
+  display: flex;
+  flex: 1 0 auto;
+  gap: 1px;
+}
+
+.linie-actions .linie-split-opener {
+  flex: none;
+  padding-inline: 0.55rem;
+}
+
+.linie-split-opener[aria-expanded="true"] {
+  background: var(--linie-chosen);
+}
+
+.linie-split-opener svg {
+  display: block;
+  width: 10px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+}
+
+/* Below the whole bar and as far right as it, because it is wider than the button. */
+.linie-menu {
+  position: absolute;
+  z-index: 1;
+  inset: calc(100% + 4px) -1px auto auto;
+  width: min(27rem, calc(100vw - 2rem));
+  border: 1px solid var(--linie-line);
+  background: var(--linie-page);
+  box-shadow: 0 0.5rem 1.5rem rgb(0 0 0 / 30%);
+}
+
+.linie-actions .linie-menu button {
+  display: block;
+  width: 100%;
+  padding: 0.6rem 0.9rem;
+  border-left: 3px solid transparent;
+  background: none;
+  text-align: left;
+  white-space: normal;
+}
+
+.linie-actions .linie-menu button + button {
+  border-top: 1px solid var(--linie-line);
+}
+
+/* As with the tabs, the chosen one has a thicker piece of line. */
+.linie-actions .linie-menu [aria-checked="true"] {
+  border-left-color: var(--linie-accent);
+}
+
+.linie-actions .linie-menu button:is(:hover, :focus-visible) {
+  background: var(--linie-chosen);
+}
+
+/* Sets apart what is not a way to scan, such as starting over. */
+.linie-menu hr {
+  height: 0.4rem;
+  margin: 0;
+  border: solid var(--linie-line);
+  border-width: 1px 0;
+  background: var(--linie-panel);
+}
+
+.linie-menu small {
+  display: block;
+  color: var(--linie-quiet);
 }
 
 .linie-header p {
@@ -530,7 +846,6 @@ pre {
   padding: 0.4rem 0.9rem;
   border: 0;
   border-bottom: 3px solid transparent;
-  border-radius: 0;
   background: none;
   color: var(--linie-quiet);
   font-weight: 500;
@@ -545,33 +860,117 @@ pre {
   color: var(--linie-text);
 }
 
+.linie-status {
+  display: block;
+  margin-top: 0.6rem;
+}
+
+.linie-status:not(:last-child) {
+  margin-bottom: 0.6rem;
+}
+
+/*
+ * Each label is at least as wide as its text, and else as wide as its blocks. So it stands below
+ * them, or close to it when there are few. One line high from the start, so that nothing moves.
+ */
+.linie-wall-labels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1rem;
+  min-height: 1.5em;
+  margin: 0.4rem 0 0;
+  padding: 0;
+  color: var(--linie-quiet);
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+  list-style: none;
+}
+
+.linie-wall-labels li {
+  flex: 0 1 0;
+  min-width: max-content;
+}
+
+.linie-wall-labels li > span {
+  display: inline-block;
+  width: 18px;
+  height: 10px;
+  margin-right: 0.4rem;
+}
+
+.linie-wall-labels strong {
+  color: var(--linie-text);
+  font-weight: 600;
+}
+
 .linie-wall {
   display: grid;
   gap: 3px;
-  max-width: 46rem;
-  margin: 0.9rem 0 0.35rem;
 }
 
 .linie-wall > span {
   display: flex;
   gap: 3px;
-  height: 11px;
+  height: 14px;
 }
 
 /* A block is as wide as two halves and the joint between them. */
 .linie-wall > span > span {
   flex: 2 1 3px;
+  transition: background-color 0.4s;
 }
 
-.linie-wall > span + span > :is(:first-child, :last-child) {
+.linie-wall .linie-wall-half {
   flex: 1 1 0;
 }
 
-.linie-wall-laid {
-  background: var(--linie-wall);
+/*
+ * With fewer files than blocks, a block keeps the size that it has in a whole wall, with its 24
+ * blocks and 23 joints a course, and the wall ends early.
+ */
+.linie-wall-short > span > span {
+  flex: 0 0 calc((100% - 23 * 3px) / 24);
 }
 
-.linie-wall-gap {
+.linie-wall-short .linie-wall-half {
+  flex: 0 0 calc((100% - 23 * 3px) / 48 - 1.5px);
+}
+
+/*
+ * The deeper Linie looked, the more solid the block: a hole, rough stone, and smooth stone with an
+ * edge that catches the light. One blue that gets stronger, so that the order shows without a key.
+ */
+.linie-wall-pending {
+  box-shadow: inset 0 0 0 1px var(--linie-gap);
+}
+
+.linie-wall-unread,
+.linie-wall-analyzed {
+  background: var(--linie-stone-rough)
+    repeating-linear-gradient(
+      135deg,
+      transparent 0 3px,
+      color-mix(in srgb, var(--linie-page) 38%, transparent) 3px 4px
+    );
+}
+
+/* Once a model reads files, the ones that no model reads go no further, so they lose the blue. */
+.linie-wall-by-model .linie-wall-analyzed {
+  background-color: var(--linie-stone-aside);
+}
+
+.linie-wall-reviewed {
+  background: var(--linie-stone);
+  box-shadow: inset 0 2px rgb(255 255 255 / 28%), inset 0 -2px rgb(0 0 0 / 28%);
+}
+
+/* Not on the way to anything, so without a color. */
+.linie-wall-binary {
+  background: var(--linie-stone-aside);
+}
+
+.linie-wall-too-large {
+  background: repeating-linear-gradient(45deg, var(--linie-stone-aside) 0 2px, transparent 2px 5px);
   box-shadow: inset 0 0 0 1px var(--linie-gap);
 }
 
@@ -581,8 +980,24 @@ pre {
 
 /* The block that is being laid fills up, and pulses to show that work goes on. */
 .linie-wall-next {
-  background: linear-gradient(var(--linie-wall), var(--linie-wall)) no-repeat;
+  position: relative;
+}
+
+.linie-wall-next::after {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: var(--fill);
+  background: var(--linie-stone);
   animation: linie-pulse 1.2s ease-in-out infinite alternate;
+  content: "";
+}
+
+.linie-wall-to-analyzed::after {
+  background: var(--linie-stone-rough);
+}
+
+.linie-wall-to-binary::after {
+  background: var(--linie-stone-aside);
 }
 
 .linie-wall-set {
@@ -591,24 +1006,72 @@ pre {
 
 @keyframes linie-set {
   from {
-    background: color-mix(in srgb, var(--linie-wall), white 60%);
+    filter: brightness(1.6);
   }
 }
 
-.linie-wall-counting > span > span {
-  animation: linie-pulse 0.8s ease-in-out infinite alternate;
+.linie-wall-waiting > span > span {
+  animation: linie-wave 0.8s ease-in-out infinite alternate;
+}
+
+@keyframes linie-wave {
+  from {
+    opacity: 0.55;
+  }
 }
 
 /* In the list it lies on the lower edge of its row, so that nothing moves when work starts. */
 .linie-wall-small {
   position: absolute;
   inset: auto 0.7rem 0;
-  margin: 0;
+}
+
+.linie-sidebar .linie-wall-small {
+  inset-inline: var(--indent) var(--inset);
 }
 
 .linie-wall-small > span {
   gap: 1px;
   height: 4px;
+}
+
+/*
+ * What a project stands on: the ground, a little apart from its wall. Its blocks are small square
+ * clods of earth, with the same looks as the stones above in tan instead of blue.
+ */
+.linie-ground {
+  --linie-stone: var(--linie-earth);
+  --linie-stone-rough: var(--linie-earth-rough);
+  --linie-gap: var(--linie-earth-gap);
+}
+
+/* Its labels say it in words alone. */
+.linie-ground .linie-wall-labels li > span {
+  display: none;
+}
+
+.linie-wall-foundation {
+  margin-top: 0.5rem;
+}
+
+.linie-wall-foundation > span {
+  align-items: start;
+  height: auto;
+}
+
+.linie-wall-foundation > span > span {
+  flex: 1 1 0;
+  aspect-ratio: 1;
+}
+
+/* Too low for a texture. */
+.linie-wall-small .linie-wall-unread,
+.linie-wall-small .linie-wall-analyzed {
+  background: var(--linie-stone-rough);
+}
+
+.linie-wall-small .linie-wall-reviewed {
+  box-shadow: none;
 }
 
 .linie-quiet,
@@ -691,6 +1154,15 @@ ul.linie-pane,
   color: var(--linie-quiet);
 }
 
+.linie-finding-list h3 {
+  margin: 1rem 0 0.25rem;
+  font-size: 1rem;
+}
+
+.linie-finding-list li:first-child h3 {
+  margin-top: 0;
+}
+
 .linie-toolbar {
   display: flex;
   flex-wrap: wrap;
@@ -750,11 +1222,36 @@ ul.linie-pane,
 .linie-count {
   min-width: 1.3rem;
   padding: 0 0.3rem;
-  border-radius: 999px;
   background: var(--linie-line);
   font-size: 0.75rem;
   line-height: 1.3rem;
   text-align: center;
+}
+
+/*
+ * A status light, one of the few round things. It fills up with the stones of the wall: hollow,
+ * then half full of rough stone for the built-in checks, then full of smooth stone once a model
+ * read it too.
+ */
+.linie-light {
+  width: 0.625rem;
+  height: 0.625rem;
+  flex: none;
+  margin-left: 0.1rem;
+  border-radius: 50%;
+}
+
+.linie-light-none {
+  box-shadow: inset 0 0 0 1px var(--linie-gap);
+}
+
+.linie-light-checked {
+  background: linear-gradient(to right, var(--linie-stone-rough) 50%, transparent 50%);
+  box-shadow: inset 0 0 0 1px var(--linie-stone-rough);
+}
+
+.linie-light-read {
+  background: var(--linie-stone);
 }
 
 .linie-file-name {
@@ -763,12 +1260,25 @@ ul.linie-pane,
   overflow-wrap: anywhere;
 }
 
+.linie-file-head {
+  display: flex;
+  gap: 0.75rem;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
 .linie-code {
   flex: 1;
   min-height: 0;
   border: 1px solid var(--linie-line);
   border-radius: var(--linie-radius);
   overflow: hidden;
+}
+
+/* Monaco's search box brings its own round corners. */
+.linie-code .find-widget,
+.linie-code .find-widget * {
+  border-radius: var(--linie-radius) !important;
 }
 
 .linie-mark-low {
@@ -810,8 +1320,10 @@ ul.linie-pane,
   z-index: 2;
 }
 
+/* Goes to the edges of the window, so that its scroll bar does. The margin is inside. */
 .linie-facts {
-  padding: 0 0.5rem 1rem 0.25rem;
+  margin: 0 calc(-1 * var(--linie-margin)) calc(-1 * var(--linie-margin)) 0;
+  padding: 0 var(--linie-margin) var(--linie-margin) 0.25rem;
 }
 
 .linie-facts h3 {
@@ -929,6 +1441,10 @@ dd {
   margin-top: 0;
 }
 
+.linie-models .linie-while-closed {
+  margin-top: 0.75rem;
+}
+
 .linie-models fieldset {
   border: 1px solid var(--linie-line);
   border-radius: var(--linie-radius);
@@ -938,24 +1454,18 @@ dd {
   display: block;
 }
 
-.linie-models ul {
-  padding: 0;
-  list-style: none;
+/* The list of models and the dialog that adds more are Gezel's, in Linie's colors. */
+.linie-models,
+.linie-add-model {
+  --gk-text-muted: var(--linie-quiet);
+  --gk-border: var(--linie-line);
+  --gk-danger: var(--linie-failed);
+  --gk-error: var(--linie-failed);
+  --gk-accent: var(--linie-accent);
+  --gk-accent-text: light-dark(#ffffff, #10191c);
 }
 
-.linie-models li {
-  display: flex;
-  gap: 1rem;
-  align-items: center;
-  padding: 0.5rem 0;
-  border-bottom: 1px solid var(--linie-line);
-}
-
-.linie-models li div {
-  flex: 1;
-}
-
-.linie-models li .linie-progress {
+.linie-progress {
   flex: 0 1 16rem;
 }
 
@@ -999,24 +1509,103 @@ dd {
   }
 }
 
-.linie-models small {
-  display: block;
-  color: var(--linie-quiet);
-}
-
 .linie-packages th {
   padding-right: 1.5rem;
   text-align: left;
   font-weight: normal;
 }
 
+.linie-dependencies > p {
+  max-width: 44rem;
+}
+
+/* The project's repository: its branch, work not committed yet, other branches and pull requests. */
+.linie-git > p {
+  max-width: 44rem;
+  overflow-wrap: anywhere;
+}
+
+.linie-git h2:not(:first-child) {
+  margin-top: 1.75rem;
+}
+
+.linie-git-work {
+  width: max-content;
+  max-width: 100%;
+}
+
+.linie-git-pick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.75rem;
+  align-items: center;
+}
+
+.linie-git-pick select {
+  max-width: 18rem;
+}
+
+.linie-git-parts,
+.linie-git-runs,
+.linie-pull-requests,
+.linie-programs {
+  max-width: 44rem;
+  padding: 0;
+  list-style: none;
+}
+
+.linie-git-parts button {
+  display: block;
+  width: 100%;
+  margin-bottom: -1px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.linie-git-runs li {
+  padding: 0.3rem 0;
+  font-family: ui-monospace, Consolas, monospace;
+  overflow-wrap: anywhere;
+}
+
+.linie-pull-requests li,
+.linie-programs li {
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--linie-line);
+}
+
+.linie-pull-requests li > div,
+.linie-programs li > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.linie-git-parts small,
+.linie-pull-requests small,
+.linie-programs small,
+.linie-detail dd small {
+  display: block;
+  color: var(--linie-quiet);
+}
+
+.linie-pull-requests button,
+.linie-programs button {
+  flex: none;
+}
+
 .linie-package-list,
+.linie-unread,
 .linie-requests {
   padding: 0;
   list-style: none;
 }
 
 .linie-package-list li,
+.linie-unread li,
 .linie-requests li {
   padding: 0.4rem 0;
   border-bottom: 1px solid var(--linie-line);
@@ -1027,4 +1616,154 @@ dd {
 .linie-requests small {
   display: block;
   color: var(--linie-quiet);
+}
+
+/* A tab that is kept, with its conversation, while another one is shown. */
+.linie-fill[hidden] {
+  display: none;
+}
+
+/*
+ * The chat from Gezel's app kit, in Linie's colors. Amber marks what went wrong
+ * with a file or a tool call, so it keeps meaning a problem.
+ */
+.linie-investigate {
+  --gk-text-muted: var(--linie-quiet);
+  --gk-border: var(--linie-line);
+  --gk-danger: var(--linie-failed);
+  --gk-warning: light-dark(#7a5300, #ffd36b);
+  --gk-accent: var(--linie-accent);
+  --gk-accent-text: var(--linie-page);
+  --gk-surface-hover: var(--linie-panel);
+  --gk-surface-selected: var(--linie-chosen);
+}
+
+.linie-chat {
+  gap: 0.5rem;
+  padding-right: 0.5rem;
+}
+
+.linie-investigate {
+  margin-top: 1rem;
+}
+
+.linie-chat-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.linie-investigate .gk-chat-turn {
+  border-bottom: 1px solid var(--linie-line);
+}
+
+.linie-investigate .gk-chat-question {
+  padding: 0.5rem 0.75rem;
+  background: var(--linie-panel);
+}
+
+/* The answer starts where the words of the question do. */
+.linie-investigate .gk-chat-answer {
+  padding: 0 0.75rem;
+}
+
+.linie-investigate .gk-chat-question p {
+  overflow-wrap: anywhere;
+}
+
+.linie-investigate .gk-chat-answer .linie-markdown {
+  max-width: 48rem;
+}
+
+.linie-investigate .gk-chat-step-detail,
+.linie-trace pre {
+  font-size: 0.8rem;
+}
+
+.linie-chat-notes p {
+  margin: 0.25rem 0;
+}
+
+.linie-starters ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding: 0;
+  list-style: none;
+}
+
+.linie-issues {
+  margin: 0.5rem 0;
+  padding: 0;
+  list-style: none;
+}
+
+.linie-issues li {
+  padding: 0.4rem 0.6rem;
+  border-left: 3px solid var(--linie-line);
+  overflow-wrap: anywhere;
+}
+
+.linie-issues li[data-outcome="added"] {
+  border-left-color: var(--linie-accent);
+}
+
+.linie-issues small,
+.linie-attachments small,
+.linie-notes small {
+  display: block;
+}
+
+.linie-investigate-side {
+  padding-left: 0.5rem;
+}
+
+.linie-investigate-side .linie-tabs {
+  margin-top: 0;
+}
+
+.linie-investigate-panel {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.linie-attachments,
+.linie-trace table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.linie-attachments :is(th, td),
+.linie-trace :is(th, td) {
+  padding: 0.3rem 0.5rem 0.3rem 0;
+  border-bottom: 1px solid var(--linie-line);
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+.linie-attachments tr[data-refused] td:first-child,
+.linie-trace tr[data-state="failed"] td {
+  color: var(--gk-warning);
+}
+
+.linie-trace h3 {
+  margin: 1rem 0 0.25rem;
+  font-size: 1rem;
+}
+
+.linie-trace pre {
+  margin: 0.25rem 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.linie-notes {
+  padding-left: 1.25rem;
+}
+
+.linie-notes li {
+  margin-bottom: 0.5rem;
+  overflow-wrap: anywhere;
 }

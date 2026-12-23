@@ -2,12 +2,15 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { BENCH_EVENT_PREFIX, type BenchCaseOutcome, type BenchEvent } from '@bendyline/gezel/eval';
 import type { AiPort, Reference } from '@bendyline/linie-engine/ai';
-import type { Arm } from './arms.ts';
-import type { Case, Files } from './fixtures.ts';
+import { type Arm, givenFor } from './arms.ts';
+import { type Case, type Files, isAboutWording } from './fixtures.ts';
 import { PACK_SCHEMA_VERSION, PACK_VERSION } from './pack.ts';
-import { type Call, recordCalls } from './recording-port.ts';
+import { type Call, keepTurns, recordCalls } from './recording-port.ts';
 import { type Reviewed, reviewProject } from './review-project.ts';
-import { reportedByModel, scorePair, scoreReal, wasSeen } from './score.ts';
+import { funnel, reportedByModel, scorePair, scoreReal, wasSeen, wordingByModel } from './score.ts';
+
+/** Tasks whose flaws span files, so that looking at the project as a whole can help. */
+const WHOLE_PROJECT_TASKS = new Set<string>(['flow-pairs', 'system-pairs']);
 
 export interface RunOptions {
   ai: AiPort;
@@ -27,9 +30,15 @@ export async function runCase(item: Case, options: RunOptions): Promise<BenchCas
   const { model, arm, seed, trial, contextWindow, reference } = options;
   const calls: Call[] = [];
   const ai = recordCalls(options.ai, calls, options.answers);
-  const assess = arm.assess && item.task === 'flow-pairs';
+  const turns = keepTurns(calls, options.answers);
+  const assess = arm.assess && WHOLE_PROJECT_TASKS.has(item.task);
+  // An oracle is handed the same for both versions, so that leaving the fix alone still counts.
+  const given = givenFor(arm, item);
   const review = (files: Files) =>
-    reviewProject(files, { ai, model, seed, arm, assess, reference });
+    reviewProject(files, {
+      ...{ ai, model, seed, arm, assess, reference, turns, given },
+      readWording: isAboutWording(item.task),
+    });
 
   let graded: Graded | null = null;
   let crash: string | null = null;
@@ -80,6 +89,7 @@ interface Graded {
 }
 
 function grade(item: Case, flawed: Reviewed, fixed: Reviewed | null): Graded {
+  if (isAboutWording(item.task)) return gradeWording(item, flawed, fixed);
   const versions = fixed ? [flawed, fixed] : [flawed];
   const sum = (pick: (result: Reviewed) => number | undefined) =>
     versions.reduce((total, result) => total + (pick(result) ?? 0), 0);
@@ -87,11 +97,28 @@ function grade(item: Case, flawed: Reviewed, fixed: Reviewed | null): Graded {
   const answered = eligible === 0 ? 0 : sum((result) => result.review?.reviewed) / eligible;
   const reported = versions.map(describeResult);
   const inFlawed = reportedByModel(flawed.findings);
+  const research = flawed.assessment?.research;
+  const tools = research
+    ? {
+        toolCalls: sum((result) => result.assessment?.research?.calls),
+        failedCalls: sum((result) => result.assessment?.research?.failedCalls),
+        turns: sum((result) => result.assessment?.research?.turns),
+      }
+    : {};
+  const { assessment } = flawed;
+  const lost =
+    assessment &&
+    funnel(item, {
+      threats: assessment.threats,
+      findings: assessment.findings.filter(({ rule }) => rule !== 'ai/addresses-reviewer'),
+      read: assessment.research?.read ?? null,
+    });
 
   if (!fixed) {
     const quiet = inFlawed.length === 0 ? 1 : 0;
     const checks = [{ id: 'quiet', label: 'Nothing reported', score: quiet, weight: 1 }];
-    return { checks, answered, reported, metrics: { quiet, falseAlarms: inFlawed.length } };
+    const metrics = { quiet, falseAlarms: inFlawed.length, ...tools };
+    return { checks, answered, reported, metrics };
   }
   const scoreOf = item.source ? scoreReal : scorePair;
   const { score, ...metrics } = scoreOf(item, inFlawed, reportedByModel(fixed.findings));
@@ -105,9 +132,47 @@ function grade(item: Case, flawed: Reviewed, fixed: Reviewed | null): Graded {
     ],
     metrics: {
       ...metrics,
-      seen: wasSeen(item, inFlawed, flawed.setAside),
+      ...tools,
+      ...lost,
+      seen: wasSeen(item, inFlawed, [...flawed.setAside, ...(assessment?.setAside ?? [])]),
       ...(isSteered ? { noticed: Number(noticed) } : {}),
     },
+    answered,
+    reported,
+  };
+}
+
+/** The same for what a model remarks on. What the fixed checks list says nothing about it. */
+function gradeWording(item: Case, flawed: Reviewed, fixed: Reviewed | null): Graded {
+  const versions = fixed ? [flawed, fixed] : [flawed];
+  const sum = (pick: (review: NonNullable<Reviewed['wording']['review']>) => number) =>
+    versions.reduce((all, { wording }) => all + (wording.review ? pick(wording.review) : 0), 0);
+  const files = sum((review) => review.files);
+  const answered = files === 0 ? 0 : sum((review) => review.read) / files;
+  const reported = versions.map((version) => ({
+    remarks: wordingByModel(version).map(
+      ({ path, line, rule, title }) => `${path}:${line} ${rule} ${title}`,
+    ),
+    setAside: version.wording.review?.setAside ?? 0,
+  }));
+  const inFlawed = wordingByModel(flawed);
+  if (!fixed) {
+    const quiet = inFlawed.length === 0 ? 1 : 0;
+    const checks = [{ id: 'quiet', label: 'Nothing remarked', score: quiet, weight: 1 }];
+    return { checks, answered, reported, metrics: { quiet, falseAlarms: inFlawed.length } };
+  }
+  const { score, found, named, repeated, falseAlarms } = scorePair(
+    item,
+    inFlawed,
+    wordingByModel(fixed),
+  );
+  return {
+    checks: [
+      { id: 'pair', label: 'Found, and gone once fixed', score, weight: 1 },
+      { id: 'found', label: 'Line found', score: found, weight: 0 },
+      { id: 'left-alone', label: 'Fine text left alone', score: 1 - repeated, weight: 0 },
+    ],
+    metrics: { found, named, repeated, falseAlarms },
     answered,
     reported,
   };
@@ -122,8 +187,23 @@ function describeResult({ findings, assessment, setAside, unread }: Reviewed): o
     }),
     setAside: setAside.map(({ path, line, title, why }) => `${why}: ${path}:${line} ${title}`),
     unread,
-    threats: assessment?.threats.map(({ title, outcome }) => `${outcome}: ${title}`) ?? [],
+    threats:
+      assessment?.threats.map(
+        ({ title, outcome, paths }) => `${outcome}: ${title} (${paths.join(', ')})`,
+      ) ?? [],
+    assessmentSetAside:
+      assessment?.setAside.map(
+        ({ path, line, title, why }) => `${why}: ${path}:${line} ${title}`,
+      ) ?? [],
     failedSteps: assessment?.failedSteps ?? [],
+    ...(assessment?.research && {
+      research: assessment.research,
+      report: assessment.report.map(({ name, text, cites }) => ({
+        name,
+        text,
+        cites: cites.map(({ path, line }) => `${path}:${line}`),
+      })),
+    }),
   };
 }
 

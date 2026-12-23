@@ -1,4 +1,6 @@
 import {
+  type Dependencies,
+  FILE_STAGES,
   type Finding,
   type Omission,
   PACKAGE_VERDICTS,
@@ -9,9 +11,12 @@ import {
   type ReviewCoverage,
   SEVERITIES,
   type ScanResult,
+  type ScannerCoverage,
   type Severity,
   isFromModel,
+  locationOf,
   modelLabel,
+  modelPlace,
   severityRank,
 } from '@bendyline/linie';
 import type { MarkdownBlockNode, MarkdownDocument } from '@bendyline/squisq/markdown';
@@ -43,6 +48,7 @@ const OMISSION_REASONS: Record<Omission['reason'], string> = {
   'not-downloaded': 'could not be downloaded',
   'not-opened': 'recorded, but Linie could not look inside',
   'not-requested': 'not asked for',
+  conflict: 'in a merge conflict',
 };
 
 const number = (value: number) => value.toLocaleString('en-US');
@@ -71,6 +77,7 @@ export function scanReport(result: ScanResult, options: ReportOptions): Markdown
         : []),
       ...changes(result),
       ...coverage(result),
+      ...(result.dependencies ? dependencies(result.dependencies) : []),
       ...(source.length > 0 ? [heading(2, 'Findings in source code'), ...problems(source)] : []),
       ...(result.assessment ? assessmentSection(result.assessment, result.snapshot.root) : []),
       ...elsewhere(open),
@@ -86,8 +93,37 @@ const VERDICTS: Record<PackageHealth['verdict'], string> = {
   ok: 'Nothing found',
 };
 
+/** What the project installs. One that was not looked into is said to be so, and not left out. */
+function dependencies({ stages, packages, unread }: Dependencies): MarkdownBlockNode[] {
+  const total = FILE_STAGES.reduce((sum, stage) => sum + stages[stage], 0);
+  const waiting = number(stages.pending);
+  return [
+    heading(2, 'What the project depends on'),
+    ...(packages
+      ? [
+          ...billOfHealth(packages, 3),
+          ...(stages.pending > 0
+            ? [paragraph(`${waiting} of ${number(total)} packages were not checked yet.`)]
+            : []),
+        ]
+      : total > 0
+        ? [
+            paragraph(
+              `Its lockfiles install ${number(total)} npm packages. They are not part of this scan, so this report says nothing about them.`,
+            ),
+          ]
+        : []),
+    ...(unread.length > 0
+      ? [
+          paragraph('Linie could not use these lists of dependencies:'),
+          list(unread.map(({ path, why }) => [quoted(path), `: ${why}`])),
+        ]
+      : []),
+  ];
+}
+
 /** How each package stands. Packages that could not be checked are never counted as fine. */
-function billOfHealth(packages: readonly PackageHealth[]): MarkdownBlockNode[] {
+function billOfHealth(packages: readonly PackageHealth[], depth: 2 | 3 = 2): MarkdownBlockNode[] {
   const amount = (verdict: PackageHealth['verdict']) =>
     packages.filter((item) => item.verdict === verdict).length;
   const serious = amount('danger') + amount('attention');
@@ -114,7 +150,7 @@ function billOfHealth(packages: readonly PackageHealth[]): MarkdownBlockNode[] {
     ),
     ...(notable.length > 0
       ? [
-          heading(2, 'Packages to look at'),
+          heading(depth, 'Packages to look at'),
           table(
             ['Verdict', 'Package', 'Why'],
             notable.map((item) => [
@@ -191,7 +227,13 @@ function siteCoverage(askedForHidden: boolean): string {
     : `${seen} It did not look for hidden files, which it does only for a site that is proven to be yours.`;
 }
 
-function coverage({ coverage, review, snapshot, askedForHidden }: ScanResult): MarkdownBlockNode[] {
+function coverage({
+  coverage,
+  scanners,
+  review,
+  snapshot,
+  askedForHidden,
+}: ScanResult): MarkdownBlockNode[] {
   const gaps: string[] = [];
   if (coverage.pending > 0) gaps.push(`${files(coverage.pending)} not checked yet`);
   if (coverage.failed > 0) {
@@ -200,6 +242,11 @@ function coverage({ coverage, review, snapshot, askedForHidden }: ScanResult): M
   if (coverage.tooLarge > 0) gaps.push(`${files(coverage.tooLarge)} too large for the text checks`);
   if (coverage.binary > 0)
     gaps.push(`${files(coverage.binary)} not text; only recorded, not checked`);
+  if (coverage.partlyRead > 0) {
+    gaps.push(
+      `parts of ${number(coverage.partlyRead)} ${coverage.partlyRead === 1 ? 'document' : 'documents'}, such as pictures or macros; the text around them was checked`,
+    );
+  }
 
   const omitted = Map.groupBy(snapshot.omissions, (omission) => omission.reason);
   return [
@@ -208,6 +255,7 @@ function coverage({ coverage, review, snapshot, askedForHidden }: ScanResult): M
       `Linie's built-in checks read ${number(coverage.analyzed)} of ${files(coverage.files)}. They look for known patterns, and a problem that matches none is not reported. Nothing was run.`,
     ),
     ...(askedForHidden === null ? [] : [paragraph(siteCoverage(askedForHidden))]),
+    ...scanners.map(scannerCoverage),
     reviewCoverage(review),
     ...(gaps.length > 0 ? [paragraph('Not checked:'), list(gaps.map((gap) => [gap]))] : []),
     ...(omitted.size > 0
@@ -228,11 +276,25 @@ function coverage({ coverage, review, snapshot, askedForHidden }: ScanResult): M
   ];
 }
 
+/** What a scanner of others read. One that could not run must not look like one that found nothing. */
+function scannerCoverage(scanner: ScannerCoverage): MarkdownBlockNode {
+  const { name, version, checked, skipped, problem } = scanner;
+  const open = scanner.files - checked - skipped;
+  return paragraph(
+    `${name} ${version}, a scanner of others, read ${number(checked)} of ${files(scanner.files)}.${checked > 0 ? ' It ran in a sandbox, on copies.' : ''}`,
+    skipped > 0 ? ` It could not read ${files(skipped)} to the end.` : '',
+    open > 0 ? ` It has not checked ${files(open)}${problem ? `: ${problem}` : ' yet'}.` : '',
+  );
+}
+
+/** `qwen on this computer`, because a reader wants to know who saw the code. */
+const modelAndPlace = (id: string) => `${modelLabel(id)} ${modelPlace(id)}`;
+
 function reviewCoverage(review: ReviewCoverage | null): MarkdownBlockNode {
   if (!review) return paragraph('No AI model was used.');
   const unread = review.eligible - review.reviewed;
   return paragraph(
-    `An AI model on this computer (${review.models.map(modelLabel).join(', ') || 'none finished'}) read ${number(review.reviewed)} of the ${files(review.eligible)} worth reading, most important first. ${number(unread)} ${unread === 1 ? 'was' : 'were'} not read by a model. Models miss problems and report some that are not real, so check their findings yourself.`,
+    `An AI model (${review.models.map(modelAndPlace).join(', ') || 'none finished'}) read ${number(review.reviewed)} of the ${files(review.eligible)} worth reading, most important first. ${number(unread)} ${unread === 1 ? 'was' : 'were'} not read by a model. Models miss problems and report some that are not real, so check their findings yourself.`,
     review.setAside > 0
       ? ` ${number(review.setAside)} of its concerns were set aside: they misquoted the file, or a second look did not confirm them.`
       : '',
@@ -318,7 +380,7 @@ function elsewhere(findings: readonly Finding[]): MarkdownBlockNode[] {
 }
 
 function at(finding: Finding) {
-  return quoted(`${finding.path}:${finding.line}`);
+  return quoted(locationOf(finding));
 }
 
 function date(ms: number): string {

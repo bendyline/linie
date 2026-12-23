@@ -2,7 +2,14 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { type AiPort, type AiRequest, StrategySchema } from './ai/index.ts';
+import {
+  type AiPort,
+  type AiRequest,
+  StrategySchema,
+  type TurnReply,
+  type TurnRequest,
+  type TurnToolResult,
+} from './ai/index.ts';
 import { Engine } from './index.ts';
 
 const MODEL = {
@@ -12,6 +19,7 @@ const MODEL = {
   downloadBytes: null,
   fit: null,
   recommended: true,
+  toolTurns: true,
 };
 const ROUTE = "app.get('/export', (req, res) => res.send(exportAll(req.query.user)));";
 const FILES = {
@@ -30,6 +38,9 @@ const QUESTIONS = {
   secondLook: 'Task: check a claim',
 };
 type Question = keyof typeof QUESTIONS;
+type TurnKind = 'investigate' | 'report';
+/** What a model does in a turn: it calls tools, as Gezel's loop would. */
+type Script = (call: (name: string, input: unknown) => Promise<TurnToolResult>) => Promise<void>;
 
 const concern = {
   path: 'src/routes.js',
@@ -76,6 +87,39 @@ class FakeAi implements AiPort {
     this.asked.push(question);
     this.prompts.push(prompt);
     return { text: JSON.stringify(this.answers[question]), truncated: false };
+  };
+
+  readonly turns: { kind: TurnKind; task: string; tools: string[] }[] = [];
+  scripts: Record<TurnKind, Script> = {
+    investigate: async (call) => {
+      await call('grep', { pattern: 'exportAll' });
+      await call('read_lines', { path: 'routes.js' });
+      await call('log_issue', { ...concern, entryQuote: ROUTE });
+      await call('finish', { outcome: 'found', summary: 'Anyone can export.' });
+    },
+    report: async (call) => {
+      await call('write_report', {
+        section: 'summary',
+        text: 'Exports are open to anyone.',
+        cites: [{ path: 'src/routes.js', quote: ROUTE }],
+      });
+      await call('finish', {});
+    },
+  };
+
+  runTurn = async (request: TurnRequest): Promise<TurnReply> => {
+    const kind = request.task.includes('Task: write a security report') ? 'report' : 'investigate';
+    this.turns.push({ kind, task: request.task, tools: request.tools.map(({ name }) => name) });
+    let ended = false;
+    await this.scripts[kind](async (name, input) => {
+      if (ended) throw new Error(`${name} was called after the turn ended.`);
+      const tool = request.tools.find((candidate) => candidate.name === name);
+      if (!tool) return { text: `There is no tool ${name}.`, isError: true };
+      const result = await tool.run(input, { budgetChars: 40_000 });
+      ended = result.endTurn === true;
+      return result;
+    });
+    return { text: '', finish: ended ? 'end_turn' : 'tool_limit' };
   };
 }
 
@@ -152,6 +196,68 @@ describe('an assessment', () => {
     ai.answers[question] = answer;
     expect((await assess()).threats).toMatchObject([{ outcome: 'not found in the code' }]);
     expect(fromModel()).toEqual([]);
+  });
+
+  it('counts what it drops, and why, as the review of a file does', async () => {
+    ai.answers.investigate = {
+      reasoning: '',
+      concerns: [concern, { ...concern, line: 1, quote: 'runAsAdmin(user)', title: 'Made up' }],
+    };
+    ai.answers.secondLook = {
+      entryQuote: 'none',
+      protectionQuote: 'none',
+      reason: '',
+      verdict: 'speculative',
+    };
+    const { setAside, findings } = await assess();
+    expect(findings).toEqual([]);
+    expect(setAside).toEqual([
+      {
+        path: 'src/routes.js',
+        line: 2,
+        rule: 'ai/missing-authorization',
+        title: concern.title,
+        why: 'speculative',
+      },
+      {
+        path: 'src/routes.js',
+        line: 1,
+        rule: 'ai/missing-authorization',
+        title: 'Made up',
+        why: 'quote not in file',
+      },
+    ]);
+  });
+
+  it('starts from what it is handed, and asks only for the rest', async () => {
+    const given = {
+      overview: {
+        summary: 'A shop, as its author describes it.',
+        components: [{ name: 'Web', purpose: 'Answers', paths: ['src/routes.js', 'made/up.js'] }],
+        entryPoints: [{ path: 'src/routes.js', description: 'Requests' }],
+      },
+      threats: [{ ...threat, title: 'Handed over', severity: 'high' as const }],
+    };
+    const assessment = await engine.assess('shop', { model: MODEL.id, given });
+    // Data flows and access were not handed over, so the model is asked for them.
+    expect(ai.asked).toEqual(['dataFlows', 'access', 'investigate', 'secondLook']);
+    expect(assessment.overview).toMatchObject({
+      summary: given.overview.summary,
+      components: [{ paths: ['src/routes.js'] }],
+    });
+    expect(assessment.threats).toMatchObject([
+      { title: 'Handed over', paths: ['src/routes.js', 'src/export.js'], outcome: 'confirmed' },
+    ]);
+    // What it was handed is shown as data, not as part of the task.
+    const [asked = ''] = ai.prompts.filter((prompt) => prompt.includes(QUESTIONS.dataFlows));
+    expect(asked).toContain('A shop, as its author describes it.');
+  });
+
+  it('refuses what it is handed when it is not the right shape', async () => {
+    const given = { threats: [{ ...threat, severity: 'high', run: 'rm -rf /' }] };
+    await expect(
+      engine.assess('shop', { model: MODEL.id, given: given as never }),
+    ).rejects.toThrow();
   });
 
   it('asks nothing twice', async () => {
@@ -237,7 +343,7 @@ describe('a strategy that follows what files rely on', () => {
     ai.answers.threats = { threats: [] };
   });
   const run = async () => {
-    await engine.scan('shop', { profile: 'comprehensive', model: MODEL.id, strategy });
+    await engine.scan('shop', { profile: 'project', model: MODEL.id, strategy });
     return engine.assess('shop', { model: MODEL.id, strategy });
   };
 
@@ -321,5 +427,177 @@ describe('a strategy that reads related files together', () => {
     await run(12_000);
     expect(asked).toHaveLength(1);
     expect(asked[0]).not.toContain('It shows the first');
+  });
+});
+
+describe('a strategy that investigates with tools', () => {
+  const strategy = StrategySchema.parse({ project: { investigate: 'tools' } });
+  const run = () => engine.assess('shop', { model: MODEL.id, strategy });
+  const turnsOf = (kind: TurnKind) => ai.turns.filter((turn) => turn.kind === kind);
+
+  it('follows a threat across files, and keeps what holds up to a second look', async () => {
+    const assessment = await run();
+    expect(ai.turns.map(({ kind }) => kind)).toEqual(['investigate', 'report']);
+    // The threat is looked into with tools, and judged by a question.
+    expect(ai.asked).toEqual(['overview', 'dataFlows', 'access', 'threats', 'secondLook']);
+    expect(assessment).toMatchObject({
+      threats: [{ outcome: 'confirmed', title: threat.title }],
+      failedSteps: [],
+      report: [
+        {
+          name: 'summary',
+          text: 'Exports are open to anyone.',
+          cites: [{ path: 'src/routes.js', line: 2, code: ROUTE }],
+        },
+      ],
+      research: { turns: 2, calls: 6, read: ['src/routes.js'] },
+    });
+    expect(fromModel()).toMatchObject([
+      { path: 'src/routes.js', line: 2, title: concern.title, analyzer: 'ai-assessment' },
+    ]);
+    expect(engine.result('shop').findings).toContainEqual(
+      expect.objectContaining({ rule: 'weakness/dynamic-code', path: 'src/export.js' }),
+    );
+    expect(engine.usage).toMatchObject({ turns: 2 });
+  });
+
+  it('counts the calls that Linie refused, and the issues that did not hold up', async () => {
+    ai.scripts.investigate = async (call) => {
+      await call('read_lines', { path: 'src/nothing.js' });
+      await call('read_lines', { path: 'src/routes.js' });
+      await call('log_issue', { ...concern, entryQuote: ROUTE });
+      await call('finish', { outcome: 'found', summary: 'Anyone can export.' });
+    };
+    ai.answers.secondLook = {
+      entryQuote: 'none',
+      protectionQuote: 'none',
+      reason: '',
+      verdict: 'handled',
+    };
+    const assessment = await run();
+    expect(assessment.research).toMatchObject({ calls: 6, failedCalls: 1 });
+    expect(assessment.setAside).toMatchObject([
+      { path: 'src/routes.js', line: 2, why: 'already handled' },
+    ]);
+  });
+
+  it('judges what a turn logged from the code alone', async () => {
+    await run();
+    const [judging = ''] = ai.prompts.filter((prompt) => prompt.includes(QUESTIONS.secondLook));
+    expect(judging).toContain(ROUTE);
+    expect(judging).not.toContain('Anyone can export.');
+    expect(judging).not.toContain(threat.scenario);
+  });
+
+  it('tells the report what the turns found, and what the fixed checks did', async () => {
+    await run();
+    const [report] = turnsOf('report');
+    expect(report?.task).toContain(`src/routes.js:2 high: ${concern.title} (confirmed`);
+    expect(report?.task).toMatch(/src\/export\.js:2 \w+: .*\(a fixed check\)/);
+    expect(report?.task).toContain(`- confirmed: ${threat.title}`);
+    expect(report?.tools).toContain('write_report');
+    expect(report?.tools).not.toContain('log_issue');
+  });
+
+  it.each([
+    [
+      'it does not hold up to a second look',
+      'not found in the code',
+      undefined,
+      { entryQuote: 'none', protectionQuote: 'none', reason: 'A guess', verdict: 'speculative' },
+    ],
+    [
+      'the model found nothing and said so',
+      'not found in the code',
+      async (call: Parameters<Script>[0]) => {
+        await call('read_lines', { path: 'src/routes.js' });
+        await call('finish', { outcome: 'not-found', summary: 'A check stops it.' });
+      },
+      undefined,
+    ],
+    [
+      'the model ran out of calls',
+      'could not be checked',
+      async (call: Parameters<Script>[0]) => {
+        await call('read_lines', { path: 'src/routes.js' });
+      },
+      undefined,
+    ],
+  ] as const)('confirms nothing when %s', async (_name, outcome, investigate, secondLook) => {
+    if (investigate) ai.scripts.investigate = investigate;
+    if (secondLook) ai.answers.secondLook = secondLook;
+    expect((await run()).threats).toMatchObject([{ outcome }]);
+    expect(fromModel()).toEqual([]);
+  });
+
+  it('passes notes from one turn to the next', async () => {
+    ai.answers.threats = { threats: [threat, { ...threat, title: 'A second threat' }] };
+    const { investigate } = ai.scripts;
+    ai.scripts.investigate = async (call) => {
+      await call('note', { text: 'Nothing checks who asks for an export.', paths: ['routes.js'] });
+      await investigate(call);
+    };
+    await run();
+    const [first, second] = turnsOf('investigate');
+    const note = 'Nothing checks who asks for an export. (src/routes.js)';
+    expect(first?.task).not.toContain(note);
+    expect(second?.task).toContain(note);
+    expect(turnsOf('report')[0]?.task).toContain(note);
+  });
+
+  it('repeats a kept turn without the model, unless what it read has changed', async () => {
+    await run();
+    expect(ai.turns).toHaveLength(2);
+    await run();
+    expect(ai.turns).toHaveLength(2);
+
+    // The turns read nothing of the README.
+    write('README.md', '# Shop\nNow with more words.');
+    await engine.scan('shop');
+    await run();
+    expect(ai.turns).toHaveLength(2);
+
+    // The investigation read this file; the report saw nothing that changed.
+    write('src/routes.js', `import { exportAll } from './export.js';\n${ROUTE}\n// Later.\n`);
+    await engine.scan('shop');
+    expect((await run()).threats).toMatchObject([{ outcome: 'confirmed' }]);
+    expect(ai.turns.map(({ kind }) => kind)).toEqual(['investigate', 'report', 'investigate']);
+  });
+
+  it('does not show a model what an earlier assessment of the project concluded', async () => {
+    await run();
+    let listed = '';
+    ai.scripts.investigate = async (call) => {
+      listed = (await call('list_findings', {})).text;
+      await call('finish', { outcome: 'unsure', summary: '' });
+    };
+    write('src/new.js', 'export const day = 24;\n');
+    await engine.scan('shop');
+    await run();
+    expect(listed).toContain('weakness/dynamic-code');
+    expect(listed).not.toContain(concern.title);
+  });
+
+  it('says so when the way to the model cannot run turns', async () => {
+    Reflect.deleteProperty(ai, 'runTurn');
+    await expect(run()).rejects.toThrow('cannot run turns');
+  });
+
+  it('leaves the report out when the strategy does', async () => {
+    const without = StrategySchema.parse({
+      project: { investigate: 'tools', tools: ['grep', 'read_lines', 'note'] },
+    });
+    const assessment = await engine.assess('shop', { model: MODEL.id, strategy: without });
+    expect(ai.turns.map(({ kind, tools }) => [kind, tools])).toEqual([
+      ['investigate', ['grep', 'read_lines', 'note', 'log_issue', 'finish']],
+    ]);
+    expect(assessment).toMatchObject({ report: [], failedSteps: [], research: { turns: 1 } });
+  });
+
+  it('says the report failed when the model wrote none', async () => {
+    ai.scripts.report = async (call) => {
+      await call('finish', {});
+    };
+    expect((await run()).failedSteps).toEqual(['report']);
   });
 });

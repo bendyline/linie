@@ -5,7 +5,9 @@ import { Dialog } from './dialog.tsx';
 import { ErrorMessage } from './error-message.tsx';
 import { GeneralSettings } from './general-settings.tsx';
 import { NetworkLog } from './network-log.tsx';
+import { ScannerSettings } from './scanner-settings.tsx';
 import type { SettingsControl } from './use-settings.ts';
+import { WordingSettings } from './wording-settings.tsx';
 
 const TABS = ['General', 'AI', 'Network'] as const;
 export type SettingsTab = (typeof TABS)[number];
@@ -15,11 +17,14 @@ export interface SettingsDialogProps {
   appInfo: AppInfo;
   control: SettingsControl;
   firstTab: SettingsTab;
+  /** Close the settings and open an article of the help. */
+  onHelp(articleId: string): void;
   onClose(): void;
 }
 
 /** Every change counts at once, so there is nothing to save. */
-export function SettingsDialog({ host, appInfo, control, firstTab, onClose }: SettingsDialogProps) {
+export function SettingsDialog(props: SettingsDialogProps) {
+  const { host, appInfo, control, firstTab, onHelp, onClose } = props;
   const [tab, setTab] = useState(firstTab);
   const id = useId();
   const { settings, problem } = control;
@@ -53,10 +58,21 @@ export function SettingsDialog({ host, appInfo, control, firstTab, onClose }: Se
       </div>
       <div role="tabpanel" id={`${id}-panel`} aria-labelledby={`${id}-${TABS.indexOf(tab)}`}>
         {settings && tab === 'General' && (
-          <GeneralSettings appInfo={appInfo} settings={settings} onChange={control.change} />
+          <GeneralSettings
+            appInfo={appInfo}
+            settings={settings}
+            onChange={control.change}
+            onForget={async (program) => {
+              await host.forgetProgram(program);
+              await control.reload();
+            }}
+          >
+            <WordingSettings settings={settings} onChange={control.change} />
+            <ScannerSettings host={host} />
+          </GeneralSettings>
         )}
         {settings && tab === 'AI' && (
-          <AiSettings host={host} settings={settings} control={control} />
+          <AiSettings host={host} settings={settings} control={control} onHelp={onHelp} />
         )}
         {tab === 'Network' && <NetworkLog host={host} />}
       </div>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { modelLabel, printable } from './index.ts';
+import { isThroughGezel, modelLabel, modelPlace, printable } from './index.ts';
 
 describe('printable', () => {
   it('leaves ordinary text alone, whatever the language', () => {
@@ -22,4 +22,13 @@ describe('printable', () => {
 it('shows a model without its engine', () => {
   expect(modelLabel('llama-cpp:qwen3.8-27b-q4')).toBe('qwen3.8-27b-q4');
   expect(modelLabel('qwen3.8-27b-q4')).toBe('qwen3.8-27b-q4');
+});
+
+it('knows from its id where a model runs, and never says "here" of one it does not know', () => {
+  expect(modelPlace('mlx:qwen')).toBe('on this computer');
+  expect(modelPlace('openai:gpt-9')).toBe('at OpenAI, through Gezel');
+  // Ollama can pass a question on to another computer.
+  expect(modelPlace('ollama:qwen')).not.toContain('this computer');
+  for (const id of ['mlx:a', 'codex-cli:a', 'a']) expect(isThroughGezel(id)).toBe(false);
+  for (const id of ['openai:a', 'ollama:a', 'constructor:a']) expect(isThroughGezel(id)).toBe(true);
 });

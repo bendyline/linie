@@ -35,15 +35,15 @@ export function AddDialog({ host, onAdded, onClose }: AddDialogProps) {
       <ul>
         <Choice
           name="A folder"
-          text="Looks for security problems and keeps watching for changes. Your files never leave this computer."
+          text="Looks for security problems and keeps watching for changes. Your files never leave this computer. Linie can also check the npm packages that the project depends on, when you ask it to."
         >
           <button type="button" className="linie-primary" onClick={() => add(host.addFolder)}>
             Choose folder…
           </button>
         </Choice>
         <Choice
-          name="The npm packages of a project"
-          text="Downloads and reads every package in a lockfile, without installing any. Their names go to npm and to OSV, a public database of vulnerabilities."
+          name="A lockfile on its own"
+          text="Downloads and reads every npm package in it, without installing any. Their names go to npm and to OSV, a public database of vulnerabilities."
         >
           <button type="button" onClick={() => add(host.addNpmProject)}>
             Choose lockfile…
@@ -84,7 +84,14 @@ export function AddDialog({ host, onAdded, onClose }: AddDialogProps) {
   );
 }
 
-function Choice({ name, text, children }: { name: string; text: string; children: ReactNode }) {
+interface ChoiceProps {
+  name: string;
+  text: string;
+  children: ReactNode;
+}
+
+/** One thing to choose, what it means, and the button for it. */
+function Choice({ name, text, children }: ChoiceProps) {
   return (
     <li>
       <div>

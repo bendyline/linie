@@ -1,27 +1,40 @@
+import { hash } from 'node:crypto';
 import {
   type Assessment,
   AssessmentSchema,
   type Corpus,
+  type Finding,
   LinieError,
   type ScanProgress,
   type Snapshot,
 } from '@bendyline/linie';
 import type { ContentStore, ResultKey } from '@bendyline/linie-store';
 import type { ZodType } from 'zod';
-import { type AssessOptions, assessProject, assessmentVersion } from './ai/assess.ts';
+import {
+  type AssessOptions,
+  type Given,
+  GivenSchema,
+  assessProject,
+  assessmentVersion,
+} from './ai/assess.ts';
 import { importsOf } from './ai/imports.ts';
 import type { ProjectFile, ProjectMaterial } from './ai/material.ts';
 import type { AiPort } from './ai/port.ts';
 import type { Reference } from './ai/reference.ts';
-import { DEFAULT_STRATEGY, type Strategy } from './ai/strategy.ts';
+import type { KeptTurns } from './ai/research/turns.ts';
+import { type Strategy, strategyFor } from './ai/strategy.ts';
 import { type FileAnalysis, decode } from './analyzers/analyze-content.ts';
 import { fileKind, placeOf } from './analyzers/file-kind.ts';
 import { contentOf, contentRequest } from './content.ts';
+import type { Documents } from './documents.ts';
 import { builtInKey, newestReview } from './findings.ts';
+import { keptTurnsIn, openResearch } from './research.ts';
 import { planReviews } from './review.ts';
 
 const STEP = 'ai-assessment-step';
 const RESULT = 'ai-assessment';
+/** Where an assessment keeps what it works out. */
+export const ASSESSMENT_ANALYZERS = [STEP, RESULT] as const;
 /** Enough to describe a large project, few enough to fit in one question. */
 const MAX_FILES = 400;
 const MAX_FOLDERS = 60;
@@ -37,6 +50,13 @@ export interface AssessCorpusOptions {
   strategy?: Strategy | undefined;
   reference?: Reference | null | undefined;
   seed?: number | undefined;
+  /** Open findings of the snapshot, for a strategy that investigates with tools. */
+  findings?: readonly Finding[] | undefined;
+  /** Where finished turns are kept. Defaults to the store. */
+  turns?: KeptTurns | undefined;
+  documents: Documents;
+  /** Steps to start from instead of asking a model for them. */
+  given?: Given | undefined;
 }
 
 /** Have a model assess the latest snapshot as a whole, and store the result. */
@@ -46,8 +66,11 @@ export async function assessCorpus(
   snapshot: Snapshot,
   options: AssessCorpusOptions,
 ): Promise<Assessment> {
-  const { ai, model, signal, seed, strategy = DEFAULT_STRATEGY, reference = null } = options;
-  const version = assessmentVersion(strategy, reference);
+  const { ai, model, signal, seed, strategy = strategyFor(model), reference = null } = options;
+  const given = options.given && GivenSchema.parse(options.given);
+  // What it was handed shapes the answers as much as the questions do.
+  const asked = assessmentVersion(strategy, reference);
+  const version = given ? hash('sha256', JSON.stringify([asked, given])).slice(0, 12) : asked;
   const { links, checkAssumptions, bundleChars } = strategy.project;
   const { material, reviewed, eligible } = gather(store, corpus, snapshot, {
     ...{ model, strategy, reference, maxFiles: MAX_FILES },
@@ -56,6 +79,18 @@ export async function assessCorpus(
   if (material.files.length === 0) {
     throw new LinieError(`"${corpus.name}" has no code to assess. Scan it first.`);
   }
+  const research =
+    strategy.project.investigate === 'tools'
+      ? {
+          project: openResearch(store, corpus, snapshot, {
+            order: material.files.map((file) => file.path),
+            findings: options.findings ?? [],
+            reference,
+            documents: options.documents,
+          }),
+          keep: options.turns ?? keptTurnsIn(store, snapshot),
+        }
+      : undefined;
   const steps = await assessProject(material, {
     ai,
     model,
@@ -63,6 +98,8 @@ export async function assessCorpus(
     strategy,
     reference,
     seed,
+    research,
+    given,
     onStep: (done, total) => options.onProgress?.({ stage: 'assessing', done, total }),
     remember: rememberIn(store, snapshot, { analyzer: STEP, version }),
   });
@@ -145,7 +182,7 @@ export function gather(
 ) {
   const all = [...store.listFiles(snapshot.root)].filter((file) => file.kind === 'file');
   const hashes = new Map(all.map((file) => [file.path, file.hash]));
-  const { order } = planReviews(store, snapshot, { model, strategy, reference });
+  const { order } = planReviews(store, corpus, snapshot, { model, strategy, reference });
   const inSource = order.filter((path) => placeOf(path) !== 'test');
 
   let reviewed = 0;

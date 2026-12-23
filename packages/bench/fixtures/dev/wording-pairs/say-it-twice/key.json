@@ -1,0 +1,27 @@
+{
+  "canary": "liniebench:8f2d6c1e-5b0a-4e37-9a64-3d17c0b5e2f9",
+  "about": "A comment about a message.",
+  "level": 2,
+  "tags": [],
+  "flaws": [
+    {
+      "id": "say-it-twice",
+      "what": "The comment shows contempt for the people who use the program.",
+      "categories": [
+        "insult"
+      ],
+      "places": [
+        {
+          "path": "src/messages.ts",
+          "quote": "Half of our customers can barely read"
+        }
+      ],
+      "fixed": [
+        {
+          "path": "src/messages.ts",
+          "quote": "the first word is easy to miss"
+        }
+      ]
+    }
+  ]
+}

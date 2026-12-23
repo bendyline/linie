@@ -1,4 +1,10 @@
-import { type Finding, type ScanResult, isFromModel, severityRank } from '@bendyline/linie';
+import {
+  type Finding,
+  type ScanResult,
+  isFromModel,
+  locationOf,
+  severityRank,
+} from '@bendyline/linie';
 import type { MarkdownBlockNode, MarkdownDocument } from '@bendyline/squisq/markdown';
 import { heading, list, paragraph, quoted, strong } from './document.ts';
 
@@ -57,7 +63,7 @@ function task(finding: Finding, index: number): MarkdownBlockNode[] {
       byModel ? quoted(finding.title) : finding.title,
     ),
     list([
-      [strong('Where:'), ' ', quoted(`${finding.path}:${finding.line}`)],
+      [strong('Where:'), ' ', quoted(locationOf(finding))],
       [strong('Id:'), ' ', finding.fingerprint],
       [strong('Rule:'), ` ${finding.rule}${finding.cwe ? ` (${finding.cwe})` : ''}`],
       [

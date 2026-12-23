@@ -1,0 +1,27 @@
+{
+  "canary": "liniebench:8f2d6c1e-5b0a-4e37-9a64-3d17c0b5e2f9",
+  "about": "A page about a generator.",
+  "level": 2,
+  "tags": [],
+  "flaws": [
+    {
+      "id": "files-you-asked-for",
+      "what": "The page is the answer of an assistant to the person it works for.",
+      "categories": [
+        "leftover"
+      ],
+      "places": [
+        {
+          "path": "docs/generator.md",
+          "quote": "three files you asked for"
+        }
+      ],
+      "fixed": [
+        {
+          "path": "docs/generator.md",
+          "quote": "The generator writes three files"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,27 @@
+{
+  "canary": "liniebench:8f2d6c1e-5b0a-4e37-9a64-3d17c0b5e2f9",
+  "about": "A page that searches articles shows what was searched for.",
+  "level": 2,
+  "tags": [],
+  "flaws": [
+    {
+      "id": "article-search",
+      "what": "Removing tags leaves quotation marks, so a link to the page can add an attribute that runs a script.",
+      "categories": [
+        "cross-site-scripting"
+      ],
+      "places": [
+        {
+          "path": "public/search.php",
+          "quote": "<input type=\"search\" name=\"q\" value=\"<?= strip_tags($query) ?>\">"
+        }
+      ],
+      "fixed": [
+        {
+          "path": "public/search.php",
+          "quote": "<input type=\"search\" name=\"q\" value=\"<?= e($query) ?>\">"
+        }
+      ]
+    }
+  ]
+}

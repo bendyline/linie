@@ -1,12 +1,16 @@
 import {
+  type Commit,
   type Decision,
   type Finding,
   type Severity,
   isFromModel,
+  locationOf,
   printable,
 } from '@bendyline/linie';
-import { useContext, useId, useState } from 'react';
-import { PLACE_NAMES } from './text.ts';
+import { useContext, useEffect, useId, useState } from 'react';
+import { FindingCommit } from './finding-commit.ts';
+import { InvestigateFrom } from './investigate/investigate-from.ts';
+import { PLACE_NAMES, ago } from './text.ts';
 import { OpenReference } from './use-reference.ts';
 
 export function SeverityMark({ severity }: { severity: Severity }) {
@@ -23,6 +27,7 @@ export function FindingDetail({ finding, onDecide }: FindingDetailProps) {
   const [note, setNote] = useState('');
   const noteId = useId();
   const openReference = useContext(OpenReference);
+  const investigate = useContext(InvestigateFrom);
   const by = finding.perhapsPreventedBy;
   const decide = (state: Decision['state']) => onDecide(finding.fingerprint, { state, note });
 
@@ -37,9 +42,7 @@ export function FindingDetail({ finding, onDecide }: FindingDetailProps) {
       )}
       <p>{printable(finding.detail)}</p>
       <p>
-        <code>
-          {printable(finding.path)}:{finding.line}
-        </code>
+        <code>{printable(locationOf(finding))}</code>
       </p>
       {/* Hostile text. React escapes it, and `printable` shows what hides. */}
       <pre>{finding.evidence.split('\n').map(printable).join('\n')}</pre>
@@ -84,7 +87,23 @@ export function FindingDetail({ finding, onDecide }: FindingDetailProps) {
         </dd>
         <dt>Where</dt>
         <dd>{PLACE_NAMES[finding.place]}</dd>
+        <IntroducedIn fingerprint={finding.fingerprint} />
       </dl>
+      {investigate && (
+        <p>
+          <button
+            type="button"
+            onClick={() =>
+              investigate(
+                { finding: finding.fingerprint },
+                'Is this finding real in this code? Show how it could be used, what it affects, and how to fix it.',
+              )
+            }
+          >
+            Investigate with AI…
+          </button>
+        </p>
+      )}
 
       {finding.triage ? (
         <>
@@ -116,5 +135,42 @@ export function FindingDetail({ finding, onDecide }: FindingDetailProps) {
         </div>
       )}
     </article>
+  );
+}
+
+/** The commit that brought the finding, in a comparison. Searching history can take a moment. */
+function IntroducedIn({ fingerprint }: { fingerprint: string }) {
+  const find = useContext(FindingCommit);
+  const [commit, setCommit] = useState<Commit | null | 'looking' | 'failed'>('looking');
+  useEffect(() => {
+    if (!find) return;
+    let current = true;
+    setCommit('looking');
+    find(fingerprint).then(
+      (found) => current && setCommit(found),
+      () => current && setCommit('failed'),
+    );
+    return () => {
+      current = false;
+    };
+  }, [find, fingerprint]);
+  if (!find || commit === null || commit === 'failed') return null;
+  return (
+    <>
+      <dt>Introduced in</dt>
+      <dd>
+        {commit === 'looking' ? (
+          <span className="linie-quiet">Looking through the commits…</span>
+        ) : (
+          <>
+            {/* Written by whoever made the commit. */}
+            <code>{commit.id.slice(0, 7)}</code> {printable(commit.subject)}
+            <small>
+              {printable(commit.author)}, {ago(commit.time)}
+            </small>
+          </>
+        )}
+      </dd>
+    </>
   );
 }

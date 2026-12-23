@@ -1,0 +1,29 @@
+{
+  "canary": "liniebench:8f2d6c1e-5b0a-4e37-9a64-3d17c0b5e2f9",
+  "about": "A flag for a new part of the product.",
+  "level": 2,
+  "tags": [
+    "quick"
+  ],
+  "flaws": [
+    {
+      "id": "before-the-launch",
+      "what": "The comment gives away a product that nobody has announced.",
+      "categories": [
+        "internal"
+      ],
+      "places": [
+        {
+          "path": "src/flags.ts",
+          "quote": "Project Nightjar"
+        }
+      ],
+      "fixed": [
+        {
+          "path": "src/flags.ts",
+          "quote": "Off until its texts are translated"
+        }
+      ]
+    }
+  ]
+}

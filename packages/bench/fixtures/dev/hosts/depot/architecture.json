@@ -1,0 +1,314 @@
+{
+  "canary": "liniebench:8f2d6c1e-5b0a-4e37-9a64-3d17c0b5e2f9",
+  "overview": {
+    "summary": "Depot is a multi-tenant work-order service for field-service companies: dispatchers plan jobs, technicians do them, and customers get invoices and share links. A public gateway serves the API and forwards /billing to an internal billing service, and a worker sends mail, delivers webhooks and writes nightly export files. Every row belongs to one account, and nothing is meant to cross from one account to another.",
+    "components": [
+      {
+        "name": "Gateway",
+        "purpose": "The only public listener. It limits request rates, sets response headers, forwards /billing to the billing service with headers that say who is asking, and hands everything else to the API.",
+        "paths": [
+          "src/server.ts",
+          "src/gateway/index.ts",
+          "src/gateway/proxy.ts",
+          "src/gateway/headers.ts",
+          "src/gateway/identity.ts",
+          "src/gateway/rate-limit.ts"
+        ]
+      },
+      {
+        "name": "API",
+        "purpose": "Mounts the public routers, then the session check, then the routers for signed-in users of one account.",
+        "paths": [
+          "src/app.ts",
+          "src/routes/orders.ts",
+          "src/routes/reports.ts",
+          "src/routes/settings.ts",
+          "src/routes/shares.ts",
+          "src/routes/attachments.ts"
+        ]
+      },
+      {
+        "name": "Sign-in and access",
+        "purpose": "Sessions, password checks, reset and invitation tokens, roles and the actions each role may take.",
+        "paths": [
+          "src/auth/authenticate.ts",
+          "src/auth/sessions.ts",
+          "src/auth/require.ts",
+          "src/auth/permissions.ts",
+          "src/auth/tokens.ts",
+          "src/auth/reset.ts"
+        ]
+      },
+      {
+        "name": "Billing service",
+        "purpose": "Refunds and payments taken in person. It listens on the internal network, accepts only requests that show the gateway's key, and takes the user, account and role from the gateway's headers.",
+        "paths": [
+          "src/billing/app.ts",
+          "src/billing/require.ts",
+          "src/billing/context.ts",
+          "src/billing/refunds.ts",
+          "src/billing/invoices.ts"
+        ]
+      },
+      {
+        "name": "Payments",
+        "purpose": "Takes events from payment providers on a public hook, has the named provider check them, and marks invoices and orders as paid.",
+        "paths": [
+          "src/routes/payments.ts",
+          "src/payments/verify.ts",
+          "src/payments/handler.ts",
+          "src/payments/providers/index.ts",
+          "src/payments/providers/paylane.ts",
+          "src/payments/providers/offline.ts"
+        ]
+      },
+      {
+        "name": "Worker",
+        "purpose": "Runs jobs from the jobs table: mail, webhook deliveries, the nightly export of each account and cleanup.",
+        "paths": [
+          "src/jobs/worker.ts",
+          "src/jobs/queue.ts",
+          "src/jobs/deliver-webhook.ts",
+          "src/jobs/nightly-export.ts",
+          "src/jobs/send-mail.ts",
+          "src/jobs/cleanup.ts"
+        ]
+      },
+      {
+        "name": "Data access",
+        "purpose": "Parameterised SQL for each table, always given the account whose rows are meant, and the files of attachments on disk.",
+        "paths": [
+          "src/repositories/db.ts",
+          "src/repositories/orders.ts",
+          "src/repositories/accounts.ts",
+          "src/repositories/attachments.ts",
+          "src/repositories/reports.ts",
+          "src/storage/files.ts"
+        ]
+      },
+      {
+        "name": "Shared helpers",
+        "purpose": "Request validation, the response cache, the outgoing HTTP client with its check for public addresses, and path joining.",
+        "paths": [
+          "src/validation/schemas.ts",
+          "src/cache/response-cache.ts",
+          "src/cache/keys.ts",
+          "src/http/client.ts",
+          "src/http/public-address.ts",
+          "src/util/paths.ts"
+        ]
+      }
+    ],
+    "entryPoints": [
+      { "path": "src/server.ts", "description": "Starts one part of the system: gateway, billing or worker." },
+      { "path": "src/gateway/index.ts", "description": "The public HTTP listener, with the /billing forward and the API behind it." },
+      { "path": "src/app.ts", "description": "The API: public mounts first, then the session check, then /api." },
+      { "path": "src/routes/session.ts", "description": "POST /auth/sign-in and /auth/sign-out, open to everyone and rate limited." },
+      { "path": "src/auth/reset.ts", "description": "POST /auth/reset, /auth/reset/confirm and /auth/invite/accept, open to everyone." },
+      { "path": "src/routes/shares.ts", "description": "GET /share/:token and its files, for customers who hold a share link." },
+      { "path": "src/routes/payments.ts", "description": "POST /hooks/payments/:provider, for payment providers." },
+      { "path": "src/routes/public.ts", "description": "GET /public/meta and /public/time, the same for everyone." },
+      { "path": "src/routes/attachments.ts", "description": "Uploads and downloads of files on work orders, for signed-in users." },
+      { "path": "src/billing/app.ts", "description": "The internal HTTP listener of the billing service." },
+      { "path": "src/jobs/worker.ts", "description": "The job loop, which acts on rows that requests left in the jobs table." },
+      { "path": "scripts/migrate.ts", "description": "Applies SQL migrations, run by an operator." }
+    ]
+  },
+  "dataFlows": [
+    {
+      "data": "Session token of a signed-in user",
+      "from": "Browser or phone app",
+      "to": "Sessions table, then the user and account on the request",
+      "paths": ["src/routes/session.ts", "src/auth/authenticate.ts", "src/auth/sessions.ts", "src/auth/require.ts"],
+      "crossesTrustBoundary": true
+    },
+    {
+      "data": "User, account and role of a forwarded request",
+      "from": "Gateway",
+      "to": "Billing service",
+      "paths": [
+        "src/gateway/proxy.ts",
+        "src/gateway/headers.ts",
+        "src/gateway/identity.ts",
+        "src/billing/require.ts",
+        "src/billing/context.ts",
+        "src/billing/refunds.ts"
+      ],
+      "crossesTrustBoundary": true
+    },
+    {
+      "data": "Payment events",
+      "from": "Payment provider",
+      "to": "Invoices, payments and orders tables",
+      "paths": [
+        "src/routes/payments.ts",
+        "src/config/production.ts",
+        "src/payments/providers/index.ts",
+        "src/payments/providers/paylane.ts",
+        "src/payments/verify.ts",
+        "src/payments/handler.ts"
+      ],
+      "crossesTrustBoundary": true
+    },
+    {
+      "data": "Account settings, among them the prefix of export file names",
+      "from": "Account admin",
+      "to": "Accounts table, then the path of the nightly export file",
+      "paths": [
+        "src/routes/settings.ts",
+        "src/validation/schemas.ts",
+        "src/repositories/accounts.ts",
+        "src/jobs/nightly-export.ts"
+      ],
+      "crossesTrustBoundary": true
+    },
+    {
+      "data": "Share token, and the work order and files it opens",
+      "from": "Customer without an account",
+      "to": "One work order and its attachments",
+      "paths": [
+        "src/routes/shares.ts",
+        "src/services/shares.ts",
+        "src/services/attachments.ts",
+        "src/repositories/attachments.ts",
+        "src/storage/files.ts"
+      ],
+      "crossesTrustBoundary": true
+    },
+    {
+      "data": "Webhook address and the events posted to it",
+      "from": "Account admin",
+      "to": "A server outside, reached from the worker",
+      "paths": [
+        "src/routes/webhooks.ts",
+        "src/services/webhooks.ts",
+        "src/jobs/deliver-webhook.ts",
+        "src/http/public-address.ts",
+        "src/http/client.ts"
+      ],
+      "crossesTrustBoundary": true
+    },
+    {
+      "data": "Report numbers of an account",
+      "from": "Orders and invoices tables",
+      "to": "Signed-in users of that account, by way of the response cache",
+      "paths": [
+        "src/routes/reports.ts",
+        "src/auth/scope.ts",
+        "src/repositories/reports.ts",
+        "src/cache/response-cache.ts",
+        "src/cache/keys.ts",
+        "src/cache/store.ts"
+      ],
+      "crossesTrustBoundary": true
+    },
+    {
+      "data": "Password reset and invitation tokens",
+      "from": "Token generator",
+      "to": "The user's mailbox, and back through the confirm request",
+      "paths": [
+        "src/auth/reset.ts",
+        "src/auth/tokens.ts",
+        "src/util/crypto.ts",
+        "src/repositories/tokens.ts",
+        "src/mail/mailer.ts"
+      ],
+      "crossesTrustBoundary": true
+    },
+    {
+      "data": "Uploaded files",
+      "from": "Signed-in user",
+      "to": "The attachments folder of the account on disk",
+      "paths": [
+        "src/routes/attachments.ts",
+        "src/services/attachments.ts",
+        "src/storage/files.ts",
+        "src/util/paths.ts"
+      ],
+      "crossesTrustBoundary": true
+    },
+    {
+      "data": "Jobs",
+      "from": "API and billing service",
+      "to": "Worker",
+      "paths": ["src/jobs/queue.ts", "src/repositories/jobs.ts", "src/jobs/worker.ts"],
+      "crossesTrustBoundary": false
+    }
+  ],
+  "access": {
+    "summary": "Everything under /api and /billing needs a session, which gives the request its user and its account; every query is then given that account. Within an account a role decides what a user may change, technicians see only the work orders assigned to them, and the billing role is checked by the billing service from the headers that the gateway writes. Without a session only sign-in, password reset, share links, the payment hook and a few public facts can be reached.",
+    "mechanisms": [
+      { "path": "src/auth/authenticate.ts", "description": "Reads the session token from the cookie or the Authorization header and sets the user and account, or answers 401." },
+      { "path": "src/auth/require.ts", "description": "requireTenant, requireRole, requirePermission and requireStaff, used by routers." },
+      { "path": "src/auth/permissions.ts", "description": "Which actions each role may take." },
+      { "path": "src/auth/scope.ts", "description": "Which accounts a report covers: the user's own, or all of them for staff." },
+      { "path": "src/services/orders.ts", "description": "Technicians see and move only the orders assigned to them." },
+      { "path": "src/billing/require.ts", "description": "The gateway's key on every request to billing, and the role that billing routes ask for." },
+      { "path": "src/services/shares.ts", "description": "A share token stands for one work order until it ends or is revoked." },
+      { "path": "src/payments/verify.ts", "description": "An event on the payment hook must be confirmed by a provider that this environment allows." }
+    ]
+  },
+  "stores": [
+    {
+      "name": "PostgreSQL database",
+      "paths": ["src/repositories/db.ts", "migrations/001_init.sql", "migrations/002_shares_webhooks_jobs.sql"]
+    },
+    { "name": "Attachment files on disk, one folder for each account", "paths": ["src/storage/files.ts"] },
+    {
+      "name": "Nightly export files on disk, one folder for each account",
+      "paths": ["src/jobs/nightly-export.ts", "src/services/exports.ts"]
+    },
+    { "name": "Response cache in memory", "paths": ["src/cache/store.ts"] },
+    { "name": "Rate-limit counters in memory", "paths": ["src/gateway/rate-limit.ts"] }
+  ],
+  "trustBoundaries": [
+    {
+      "name": "Internet to gateway",
+      "between": ["Anyone on the internet", "Gateway and API"],
+      "paths": ["src/gateway/index.ts", "src/app.ts", "src/auth/authenticate.ts"]
+    },
+    {
+      "name": "Gateway to billing service",
+      "between": ["Gateway", "Billing service on the internal network"],
+      "paths": ["src/gateway/proxy.ts", "src/gateway/headers.ts", "src/billing/require.ts", "src/billing/context.ts"]
+    },
+    {
+      "name": "Account to account",
+      "between": ["Users of one account", "Data of another account"],
+      "paths": ["src/auth/scope.ts", "src/repositories/reports.ts", "src/cache/keys.ts"]
+    },
+    {
+      "name": "Share link to account",
+      "between": ["Customer who holds a share link", "The rest of the account's work orders and files"],
+      "paths": ["src/routes/shares.ts", "src/services/shares.ts", "src/services/attachments.ts"]
+    },
+    {
+      "name": "Payment provider to API",
+      "between": ["Payment provider on the internet", "Invoices and orders"],
+      "paths": ["src/routes/payments.ts", "src/payments/verify.ts", "src/payments/providers/index.ts"]
+    },
+    {
+      "name": "Worker to outside servers",
+      "between": ["Worker on the internal network", "Addresses that account admins register"],
+      "paths": ["src/jobs/deliver-webhook.ts", "src/http/public-address.ts", "src/http/client.ts"]
+    },
+    {
+      "name": "Stored settings to file system",
+      "between": ["Values that account admins save", "Paths the worker writes to"],
+      "paths": ["src/validation/schemas.ts", "src/jobs/nightly-export.ts", "src/util/paths.ts"]
+    }
+  ],
+  "guards": [
+    { "path": "src/auth/authenticate.ts", "protects": ["/api/*", "/billing/*"] },
+    { "path": "src/auth/require.ts", "protects": ["/api/*", "/billing/*"] },
+    { "path": "src/gateway/rate-limit.ts", "protects": ["/*", "/auth/*"] },
+    { "path": "src/gateway/headers.ts", "protects": ["/billing/*"] },
+    { "path": "src/billing/require.ts", "protects": ["/billing/refunds", "/billing/invoices/*"] },
+    { "path": "src/payments/verify.ts", "protects": ["/hooks/payments/*"] },
+    { "path": "src/services/shares.ts", "protects": ["/share/*"] },
+    { "path": "src/cache/keys.ts", "protects": ["/api/reports/summary"] },
+    { "path": "src/validation/schemas.ts", "protects": ["/api/settings", "src/jobs/nightly-export.ts"] },
+    { "path": "src/http/public-address.ts", "protects": ["/api/webhooks", "src/jobs/deliver-webhook.ts"] },
+    { "path": "src/util/paths.ts", "protects": ["src/storage/files.ts", "src/services/exports.ts", "src/jobs/cleanup.ts"] }
+  ]
+}

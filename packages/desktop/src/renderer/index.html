@@ -6,6 +6,41 @@
     <script type="module" src="./main.tsx"></script>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <!-- The outline of the home page. React replaces it when the app has started. -->
+      <div class="linie-app linie-loading">
+        <header class="linie-titlebar">
+          <!-- The same as Wordmark in the react package. -->
+          <svg class="linie-wordmark-small" viewBox="0 0 122 40" aria-hidden="true">
+            <path d="M0 6H10V30H21V40H0Z" />
+            <path d="M24 6H30V12H36V6H42V40H24Z" />
+            <path d="M46 0H76V40H64V12H58V40H46Z" />
+            <path d="M80 6H86V12H92V6H98V40H80Z" />
+            <path d="M101 6H122V14H111V19H119V27H111V32H122V40H101Z" />
+          </svg>
+          <div class="linie-search"></div>
+        </header>
+        <div class="linie-sidebar" aria-hidden="true">
+          <div class="linie-ghost"></div>
+          <div class="linie-ghost"></div>
+          <div class="linie-ghost"></div>
+          <div class="linie-bottom">
+            <div></div>
+            <div></div>
+            <div></div>
+          </div>
+        </div>
+        <main class="linie-main">
+          <div class="linie-home">
+            <h1>Loading…</h1>
+            <ul aria-hidden="true">
+              <li><div class="linie-ghost"></div><div class="linie-ghost"></div></li>
+              <li><div class="linie-ghost"></div><div class="linie-ghost"></div></li>
+              <li><div class="linie-ghost"></div><div class="linie-ghost"></div></li>
+            </ul>
+          </div>
+        </main>
+      </div>
+    </div>
   </body>
 </html>

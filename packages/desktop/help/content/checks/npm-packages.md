@@ -2,12 +2,18 @@
 id: npm-packages
 title: npm packages
 summary: What Linie says about the packages a project installs.
-order: 31
-aliases: [lockfile, vulnerability, OSV]
+order: 32
+aliases: [lockfile, vulnerability, OSV, dependencies]
 ---
 
-Choose the lockfile of a project: from npm 7 or newer, pnpm, or Yarn 1. Linie downloads and reads every package in it, without
-installing any.
+A project with a lockfile has a tab **Dependencies**, which says how many packages it installs. Select **Check dependencies**, and
+Linie downloads and reads every one, without installing any. After that they are listed below the project on the left. Remove
+them there to stop checking them.
+
+Linie reads lockfiles from npm 7 or newer, pnpm and Yarn 1. The tab also names lists that it cannot use. To check a lockfile
+without its project, choose **Add…**.
+
+A package that Linie read for one project counts for every other project that installs the same version.
 
 | Verdict | Means |
 | --- | --- |

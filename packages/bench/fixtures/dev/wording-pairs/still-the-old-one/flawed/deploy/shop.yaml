@@ -1,0 +1,4 @@
+name: shop
+replicas: 2
+# The database still takes kanelbolle99 from before the move. Kari changes it when she has time.
+database: shop-main

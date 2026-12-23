@@ -15,7 +15,8 @@ export function NetworkLog({ host }: { host: LinieHost }) {
     <>
       <p>
         Linie uses the network only for things you ask for. These are its last requests. The
-        download of a model is one line, because Gezel does the work.
+        download of a model is one line, because Gezel does the work. So is each question to a model
+        that is not on this computer.
       </p>
       {problem && <ErrorMessage text={problem} />}
       {requests?.length === 0 && <p>None so far.</p>}

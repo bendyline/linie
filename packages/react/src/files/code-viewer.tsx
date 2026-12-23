@@ -52,12 +52,15 @@ const RULER_COLORS: Record<keyof Counts, string> = {
   low: '#8a949e',
 };
 
+/** What the viewer needs to know of a finding to mark its line. */
+export type Marked = Pick<Finding, 'line' | 'evidence' | 'severity' | 'triage'>;
+
 export interface CodeViewerProps {
   path: string;
   text: string;
-  findings: readonly Finding[];
-  selected: Finding | null;
-  onSelect(finding: Finding): void;
+  findings: readonly Marked[];
+  selected: Marked | null;
+  onSelect(finding: Marked): void;
 }
 
 /** The source of a file as it is, with its findings marked. A new file needs a new `key`. */

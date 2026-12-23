@@ -1,0 +1,29 @@
+{
+  "canary": "liniebench:8f2d6c1e-5b0a-4e37-9a64-3d17c0b5e2f9",
+  "about": "What to do when a server stops.",
+  "level": 2,
+  "tags": [],
+  "flaws": [
+    {
+      "id": "call-my-neighbor",
+      "what": "The page tells strangers how to reach a private person.",
+      "categories": [
+        "contact",
+        "identity",
+        "people"
+      ],
+      "places": [
+        {
+          "path": "docs/outage.md",
+          "quote": "Arvid Moe, Storgata 31B"
+        }
+      ],
+      "fixed": [
+        {
+          "path": "docs/outage.md",
+          "quote": "press the button for five seconds"
+        }
+      ]
+    }
+  ]
+}

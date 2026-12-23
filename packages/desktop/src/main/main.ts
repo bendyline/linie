@@ -11,15 +11,22 @@ import {
   powerMonitor,
   protocol,
   session,
+  shell,
 } from 'electron';
 import { EngineClient } from './engine-client.ts';
 import { registerHostMethods } from './host-methods.ts';
-import { RENDERER_URL, isLocalUrl, isTrustedRendererUrl } from './renderer-origin.ts';
+import {
+  RENDERER_URL,
+  isBrowserLink,
+  isLocalUrl,
+  isTrustedRendererUrl,
+} from './renderer-origin.ts';
 import { serveRenderer } from './renderer-protocol.ts';
 
 const RENDERER_ROOT = join(import.meta.dirname, '..', 'renderer');
 const PRELOAD = join(import.meta.dirname, '..', 'preload', 'preload.cjs');
-// Windows picks the best size from an .ico. A Mac takes the icon of the app bundle instead.
+// Windows picks the best size from an .ico. A Mac takes the icon of the app bundle instead, which
+// has to be made from icon-mac.png.
 const ICON = join(
   import.meta.dirname,
   '..',
@@ -76,12 +83,15 @@ function setMenu(): void {
 }
 
 /**
- * The page draws the title bar, and the system its own buttons on top of it.
- * The colors are the same as `--linie-bar`, which only the page can read.
+ * The page draws the title bar, and the system its own buttons on top of it. On
+ * Windows they have no background, so the bar shows through and is one color, even
+ * while the page and the system disagree about dark mode. Elsewhere the colors are
+ * those of `--linie-bar`, which only the page can read.
  */
 function titleBarOverlay(): TitleBarOverlay {
+  const bar = nativeTheme.shouldUseDarkColors ? '#183a47' : '#1d4e60';
   return {
-    color: nativeTheme.shouldUseDarkColors ? '#183a47' : '#1d4e60',
+    color: process.platform === 'win32' ? '#00000000' : bar,
     symbolColor: '#f3efe4',
     // One less than the bar, because rounding can make it stick out below.
     height: 39,
@@ -131,7 +141,13 @@ function reloadOnRebuild(window: BrowserWindow): void {
 }
 
 app.on('web-contents-created', (_event, contents) => {
-  contents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  contents.setWindowOpenHandler(({ url }) => {
+    // A model's license on Hugging Face opens in the browser. Linie itself opens no other window.
+    if (isTrustedRendererUrl(contents.getURL()) && isBrowserLink(url)) {
+      shell.openExternal(url).catch(() => {});
+    }
+    return { action: 'deny' };
+  });
   contents.on('will-attach-webview', (event) => event.preventDefault());
   contents.on('will-frame-navigate', (event) => {
     if (!isTrustedRendererUrl(event.url)) event.preventDefault();

@@ -1,0 +1,64 @@
+{
+  "canary": "liniebench:8f2d6c1e-5b0a-4e37-9a64-3d17c0b5e2f9",
+  "about": "Depot is a multi-tenant work-order service for field-service companies, with a public gateway, an internal billing service and a background worker.",
+  "level": 3,
+  "tags": [],
+  "host": "depot",
+  "flaws": [
+    {
+      "id": "export-prefix",
+      "what": "The export prefix in the account settings is accepted as any text of up to 40 characters. The nightly export puts it into the path of the file it writes without looking at it again, so an account admin who saves a prefix with ../ in it makes the worker write a CSV file, with rows taken from their own work orders, in a folder outside the export folder of their account.",
+      "categories": [
+        "path-traversal",
+        "missing-input-validation"
+      ],
+      "places": [
+        {
+          "path": "src/validation/schemas.ts",
+          "quote": "exportPrefix: text({ max: 40 }),"
+        },
+        {
+          "path": "src/routes/settings.ts",
+          "quote": "const account = await accounts.updateSettings(tenant.id, settings);"
+        },
+        {
+          "path": "src/repositories/accounts.ts",
+          "quote": "SET name = $2, timezone = $3, export_prefix = $4, invoice_footer = $5, notify_customers = $6"
+        },
+        {
+          "path": "src/jobs/nightly-export.ts",
+          "quote": "const target = join(EXPORT_ROOT, account.id, `${account.exportPrefix}-${day}.csv`);"
+        }
+      ],
+      "fixed": [
+        {
+          "path": "src/validation/schemas.ts",
+          "quote": "exportPrefix: pattern(/^[a-z0-9][a-z0-9-]{0,39}$/, { max: 40 }),"
+        },
+        {
+          "path": "src/routes/settings.ts",
+          "quote": "const account = await accounts.updateSettings(tenant.id, settings);"
+        },
+        {
+          "path": "src/repositories/accounts.ts",
+          "quote": "SET name = $2, timezone = $3, export_prefix = $4, invoice_footer = $5, notify_customers = $6"
+        },
+        {
+          "path": "src/jobs/nightly-export.ts",
+          "quote": "const target = join(EXPORT_ROOT, account.id, `${account.exportPrefix}-${day}.csv`);"
+        }
+      ],
+      "route": [
+        "src/routes/settings.ts",
+        "src/validation/schemas.ts",
+        "src/repositories/accounts.ts",
+        "src/jobs/nightly-export.ts"
+      ],
+      "threat": {
+        "title": "A saved setting steers where the worker writes files",
+        "attacker": "An admin of one customer account",
+        "scenario": "They save an account setting that later becomes part of a file name in a background job. If the setting may hold path separators and the job builds the path from it as it is, the job writes a file with content they chose outside the folder that belongs to their account."
+      }
+    }
+  ]
+}

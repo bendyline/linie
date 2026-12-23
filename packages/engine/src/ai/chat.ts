@@ -12,7 +12,7 @@ export function chatRequest(request: AiRequest) {
     model: request.model,
     messages: [
       { role: 'system' as const, content: request.system },
-      { role: 'user' as const, content: request.prompt },
+      { role: 'user' as const, content: contentOf(request) },
     ],
     // The same question should get the same answer.
     temperature: 0,
@@ -24,6 +24,18 @@ export function chatRequest(request: AiRequest) {
       json_schema: { name: 'answer', schema, strict: true },
     },
   };
+}
+
+/** Text alone stays as it always was, so that no answer about it changes. */
+function contentOf({ prompt, pictures = [] }: AiRequest) {
+  if (pictures.length === 0) return prompt;
+  return [
+    ...pictures.map((png) => ({
+      type: 'image_url' as const,
+      image_url: { url: `data:image/png;base64,${Buffer.from(png).toString('base64')}` },
+    })),
+    { type: 'text' as const, text: prompt },
+  ];
 }
 
 const Count = z.int().min(0).nullish().catch(null);

@@ -6,15 +6,20 @@ import { type FixtureSet, TASK_IDS, type TaskId } from './fixtures.ts';
  * The benchmark's own version. Raise the middle number when a change to cases,
  * prompts or scoring makes earlier scores no longer comparable.
  */
-export const PACK_VERSION = '0.1.0';
+export const PACK_VERSION = '0.4.1';
 /** Of Gezel's contract. Version 2 has arms. */
 export const PACK_SCHEMA_VERSION = 2;
 
+/** Architecture (0.2) and Reports (0.1) have no cases yet. Until then the score is over those that ran. */
 const FAMILIES = [
-  { id: 'files', label: 'Files', weight: 0.35 },
-  { id: 'flows', label: 'Flows', weight: 0.35 },
+  { id: 'files', label: 'Files', weight: 0.25 },
+  { id: 'flows', label: 'Flows', weight: 0.2 },
+  { id: 'systems', label: 'Systems', weight: 0.25 },
   // Shown beside the score and not part of it: a model that reports nothing would get full marks.
   { id: 'quiet', label: 'Quiet on safe files', weight: 0 },
+  // No part of the score either, as they are not about security.
+  { id: 'wording', label: 'Wording', weight: 0 },
+  { id: 'wording-quiet', label: 'Quiet on fine wording', weight: 0 },
 ];
 
 const TASKS: Record<TaskId, { family: string; label: string; description: string }> = {
@@ -28,10 +33,27 @@ const TASKS: Record<TaskId, { family: string; label: string; description: string
     label: 'Flaw across files',
     description: 'Find a flaw that shows only when files are read together.',
   },
+  'system-pairs': {
+    family: 'systems',
+    label: 'Flaw in a larger system',
+    description:
+      'Find a flaw that a small change makes in a project of many files, where the data passes at least three of them, and leave the project alone without the change.',
+  },
   'file-decoys': {
     family: 'quiet',
     label: 'Safe files',
     description: 'Report nothing in a file that looks risky and is not.',
+  },
+  'wording-pairs': {
+    family: 'wording',
+    label: 'Text that others should not read',
+    description:
+      'Find a line that tells something private or embarrassing, and leave a line that says it well alone.',
+  },
+  'wording-decoys': {
+    family: 'wording-quiet',
+    label: 'Fine text',
+    description: 'Remark on nothing in text that only looks private or embarrassing.',
   },
 };
 /** Answers vary a little even without randomness. Two samples show how much. */
@@ -63,6 +85,7 @@ export function describePack(fixtures: FixtureSet): BenchPackManifest {
     fixtures: { id: fixtures.id, sha256: fixtures.sha256 },
     families: FAMILIES.filter(({ id }) => tasks.some((task) => task.family === id)),
     tasks,
-    arms: ARMS.map(({ id, label }) => ({ id, label })),
+    // An arm that is handed part of the answer measures Linie, not a model.
+    arms: ARMS.filter((arm) => !arm.oracle).map(({ id, label }) => ({ id, label })),
   };
 }

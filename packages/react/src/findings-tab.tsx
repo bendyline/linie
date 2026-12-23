@@ -1,11 +1,13 @@
 import {
   type Decision,
+  type Finding,
   type LinieHost,
   PLACES,
   type Place,
   SEVERITIES,
   type ScanResult,
   type Severity,
+  locationOf,
   printable,
   severityRank,
 } from '@bendyline/linie';
@@ -24,6 +26,24 @@ export interface FindingsTabProps {
   /** The finding to start with. */
   first: string | null;
   onDecide(fingerprint: string, decision: Decision | null): void;
+}
+
+/**
+ * How many findings only the Where filter hides. They are not dismissed and are severe enough to
+ * show, so choosing Everywhere shows every one of them.
+ */
+export function hiddenElsewhere(
+  findings: readonly Finding[],
+  place: Place | 'all',
+  minimum: Severity,
+): number {
+  if (place === 'all') return 0;
+  return findings.filter(
+    (finding) =>
+      finding.place !== place &&
+      finding.triage === null &&
+      severityRank(finding.severity) >= severityRank(minimum),
+  ).length;
 }
 
 /** Every finding, next to the file it is in. */
@@ -52,9 +72,7 @@ export function FindingsTab({ host, result, first, onDecide }: FindingsTabProps)
     change();
     setSelectedId(null);
   };
-  const elsewhere = findings.filter(
-    (finding) => place !== 'all' && finding.place !== place && !finding.triage,
-  ).length;
+  const elsewhere = hiddenElsewhere(findings, place, minimum);
 
   return (
     <section className="linie-fill" aria-label="Findings">
@@ -92,7 +110,15 @@ export function FindingsTab({ host, result, first, onDecide }: FindingsTabProps)
           />{' '}
           Dismissed
         </label>
-        {!dismissed && elsewhere > 0 && <span>{amount(elsewhere, 'more finding')} elsewhere</span>}
+        {!dismissed && place !== 'all' && elsewhere > 0 && (
+          <button
+            type="button"
+            className="linie-link"
+            onClick={() => filter(() => setPlace('all'))}
+          >
+            {amount(elsewhere, 'more finding')} outside {PLACE_NAMES[place].toLowerCase()}
+          </button>
+        )}
       </div>
 
       {!selected ? (
@@ -109,7 +135,7 @@ export function FindingsTab({ host, result, first, onDecide }: FindingsTabProps)
                 >
                   <SeverityMark severity={finding.severity} /> {printable(finding.title)}
                   <small>
-                    {printable(finding.path)}:{finding.line}
+                    {printable(locationOf(finding))}
                     {finding.perhapsPreventedBy && ', perhaps prevented'}
                   </small>
                 </button>

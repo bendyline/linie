@@ -19,6 +19,49 @@ export interface TreeNode {
   counts: Counts;
   /** Files about which nothing is known. They must not look clean. */
   unchecked: number;
+  looked: Looked;
+  depth: Depth;
+}
+
+/** Files that the built-in checks read, and of those, which a model read and which it could. */
+export interface Looked {
+  checked: number;
+  read: number;
+  /** Includes files that a model skipped or failed to read. */
+  unread: number;
+}
+
+/**
+ * How far Linie has looked, for the light beside a name: `none` while anything is unchecked,
+ * `checked` by the built-in checks, and `read` once a model read every file it could. Null where
+ * neither can look, as at a picture. A folder is only as far as the file furthest behind in it,
+ * and never fuller than a folder inside it. A file that no model reads does not hold its folder
+ * back, but a folder of nothing else is only checked.
+ */
+export type Depth = 'none' | 'checked' | 'read' | null;
+
+/** From what the files inside say, before the folders inside have their say. */
+function depthOf({ unchecked, looked: { checked, read, unread } }: TreeNode): Depth {
+  if (unchecked > 0) return 'none';
+  if (checked === 0) return null;
+  return read > 0 && unread === 0 ? 'read' : 'checked';
+}
+
+/** Gives a folder and everything in it its depth, the folders inside first. */
+function settle(folder: TreeNode): Depth {
+  let isFolderBehind = false;
+  for (const child of folder.children) {
+    if (!child.file && settle(child) === 'checked') isFolderBehind = true;
+  }
+  const depth = depthOf(folder);
+  folder.depth = depth === 'read' && isFolderBehind ? 'checked' : depth;
+  return folder.depth;
+}
+
+function lookedAt({ status, review }: FileSummary): Looked {
+  if (status !== 'analyzed') return { checked: 0, read: 0, unread: 0 };
+  const isRead = review === 'reviewed';
+  return { checked: 1, read: Number(isRead), unread: Number(review !== null && !isRead) };
 }
 
 export const FILE_FILTERS = {
@@ -79,16 +122,26 @@ export function buildTree(
     children: [],
     counts: { ...NONE },
     unchecked: 0,
+    looked: { checked: 0, read: 0, unread: 0 },
+    depth: null,
   });
   const root = folder('', '');
   const folders = new Map([['', root]]);
   for (const file of files) {
-    const own = counts.get(file.path) ?? NONE;
-    const unchecked = isUnchecked(file) ? 1 : 0;
     const names = file.path.split('/');
-    const name = names.pop() as string;
+    const node: TreeNode = {
+      name: names.pop() as string,
+      path: file.path,
+      file,
+      children: [],
+      counts: counts.get(file.path) ?? NONE,
+      unchecked: isUnchecked(file) ? 1 : 0,
+      looked: lookedAt(file),
+      depth: null,
+    };
+    node.depth = depthOf(node);
     let parent = root;
-    add(parent, own, unchecked);
+    add(parent, node);
     for (const part of names) {
       const path = parent.path ? `${parent.path}/${part}` : part;
       let next = folders.get(path);
@@ -97,24 +150,28 @@ export function buildTree(
         folders.set(path, next);
         parent.children.push(next);
       }
-      add(next, own, unchecked);
+      add(next, node);
       parent = next;
     }
-    parent.children.push({ name, path: file.path, file, children: [], counts: own, unchecked });
+    parent.children.push(node);
   }
   for (const { children } of folders.values()) {
     children.sort(
       (a, b) => Number(a.file !== null) - Number(b.file !== null) || (a.name < b.name ? -1 : 1),
     );
   }
+  settle(root);
   return root;
 }
 
-function add(folder: TreeNode, { high, medium, low }: Counts, unchecked: number): void {
-  folder.counts.high += high;
-  folder.counts.medium += medium;
-  folder.counts.low += low;
+function add(folder: TreeNode, { counts, unchecked, looked }: TreeNode): void {
+  folder.counts.high += counts.high;
+  folder.counts.medium += counts.medium;
+  folder.counts.low += counts.low;
   folder.unchecked += unchecked;
+  folder.looked.checked += looked.checked;
+  folder.looked.read += looked.read;
+  folder.looked.unread += looked.unread;
 }
 
 export interface Row {

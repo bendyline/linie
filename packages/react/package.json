@@ -28,11 +28,11 @@
   },
   "files": ["dist", "src/styles.css", "src/fonts", "!dist/**/*.map", "!dist/**/*.tsbuildinfo"],
   "dependencies": {
-    "@bendyline/gezel-app-kit": "1.0.0",
+    "@bendyline/gezel-app-kit": "1.0.1",
     "@bendyline/linie": "workspace:*",
-    "@bendyline/squisq": "2.14.10",
-    "@bendyline/squisq-editor-react": "2.14.10",
-    "@bendyline/squisq-react": "2.12.44",
+    "@bendyline/squisq": "2.15.1",
+    "@bendyline/squisq-editor-react": "2.15.1",
+    "@bendyline/squisq-react": "2.13.1",
     "monaco-editor": "0.50.0"
   },
   "peerDependencies": {

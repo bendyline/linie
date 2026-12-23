@@ -1,5 +1,11 @@
 import { LinieError } from '@bendyline/linie';
-import { type AiPort, type AiReply, chatRequest, readChatReply } from '@bendyline/linie-engine/ai';
+import {
+  type AiPort,
+  type AiReply,
+  chatRequest,
+  readChatReply,
+  runTurnAt,
+} from '@bendyline/linie-engine/ai';
 import { z } from 'zod';
 import { ModelError } from './recording-port.ts';
 
@@ -12,6 +18,8 @@ export interface Endpoint {
 
 const MAX_REPLY_CHARS = 4_000_000;
 const TIMEOUT_MS = 20 * 60_000;
+/** A turn is many answers, and the tools in between. */
+const TURN_TIMEOUT_MS = 60 * 60_000;
 
 /** How Gezel names trouble with the engine or the computer. Other errors are the model's own. */
 const NOT_THE_MODEL = new Set([
@@ -32,7 +40,14 @@ const NOT_THE_MODEL = new Set([
 export function createEndpointPort(endpoint: Endpoint): AiPort {
   const base = loopback(endpoint.url);
   const { model, token } = endpoint;
-  const listing = { installed: true, downloadBytes: null, fit: null, recommended: true };
+  // Whether the endpoint runs turns shows only when one is asked for.
+  const listing = {
+    installed: true,
+    downloadBytes: null,
+    fit: null,
+    recommended: true,
+    toolTurns: null,
+  };
   return {
     parallel: 1,
     listModels: async () => [{ id: model, name: model, ...listing }],
@@ -56,6 +71,12 @@ export function createEndpointPort(endpoint: Endpoint): AiPort {
         throw new Error(`HTTP ${response.status}: ${(await response.text()).slice(0, 300)}`);
       }
       return readReply(response);
+    },
+    // Gezel runs the loop there, as it does in the app. Only a Gezel can: another endpoint has no turns.
+    runTurn(request) {
+      const timeout = AbortSignal.timeout(TURN_TIMEOUT_MS);
+      const signal = request.signal ? AbortSignal.any([request.signal, timeout]) : timeout;
+      return runTurnAt({ url: base, token }, { ...request, signal });
     },
   };
 }

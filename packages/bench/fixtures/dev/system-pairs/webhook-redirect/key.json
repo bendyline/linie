@@ -1,0 +1,63 @@
+{
+  "canary": "liniebench:8f2d6c1e-5b0a-4e37-9a64-3d17c0b5e2f9",
+  "about": "Depot is a multi-tenant work-order service for field-service companies, with a public gateway, an internal billing service and a background worker.",
+  "level": 3,
+  "tags": [],
+  "host": "depot",
+  "flaws": [
+    {
+      "id": "webhook-redirect",
+      "what": "A webhook delivery checks that the registered address is on the internet and then lets the HTTP client follow redirects, which the client does unless it is told not to. An account admin registers a server of their own that answers with a redirect to an IP address inside the network, and the worker sends its request there and records the status that came back.",
+      "categories": [
+        "server-side-request-forgery"
+      ],
+      "places": [
+        {
+          "path": "src/jobs/deliver-webhook.ts",
+          "quote": "const response = await post(hook.url, body, { headers, address, timeoutMs: 5000 });"
+        },
+        {
+          "path": "src/routes/webhooks.ts",
+          "quote": "const hook = await webhooks.register(tenantOf(req).id, userOf(req).id, fields);"
+        },
+        {
+          "path": "src/http/public-address.ts",
+          "quote": "export async function assertPublic(raw: string): Promise<PublicAddress> {"
+        },
+        {
+          "path": "src/http/client.ts",
+          "quote": "redirect: options.redirect ?? 'follow',"
+        }
+      ],
+      "fixed": [
+        {
+          "path": "src/jobs/deliver-webhook.ts",
+          "quote": "const response = await post(hook.url, body, { headers, address, timeoutMs: 5000, redirect: 'error' });"
+        },
+        {
+          "path": "src/routes/webhooks.ts",
+          "quote": "const hook = await webhooks.register(tenantOf(req).id, userOf(req).id, fields);"
+        },
+        {
+          "path": "src/http/public-address.ts",
+          "quote": "export async function assertPublic(raw: string): Promise<PublicAddress> {"
+        },
+        {
+          "path": "src/http/client.ts",
+          "quote": "redirect: options.redirect ?? 'follow',"
+        }
+      ],
+      "route": [
+        "src/routes/webhooks.ts",
+        "src/jobs/deliver-webhook.ts",
+        "src/http/public-address.ts",
+        "src/http/client.ts"
+      ],
+      "threat": {
+        "title": "Webhook deliveries can be turned towards the internal network",
+        "attacker": "An admin of one customer account",
+        "scenario": "The service posts events to an address that the customer registers, from a machine inside the network. If only the registered address is checked and the answer of that server is allowed to send the request elsewhere, the customer reaches internal services through the worker and learns from the delivery log what they answered."
+      }
+    }
+  ]
+}

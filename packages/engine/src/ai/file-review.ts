@@ -15,7 +15,7 @@ import {
 } from './concerns.ts';
 import type { AiPort } from './port.ts';
 import type { Reference } from './reference.ts';
-import { DEFAULT_STRATEGY, type Strategy, versionOf } from './strategy.ts';
+import { DEFAULT_STRATEGY, type Strategy, strategyFor, versionOf } from './strategy.ts';
 
 const AnswerSchema = z.object({
   purpose: z.string().describe('What this code does, in one or two sentences.'),
@@ -138,6 +138,7 @@ export function fileReviewVersion(
       ANSWER_JSON_SCHEMA,
       CONCERN_VERSION_PARTS,
       DEFAULT_STRATEGY.review.partChars,
+      DEFAULT_STRATEGY.thinking,
       OVERLAP_LINES,
       MAX_WINDOWS,
       ...(strategy.review.notes === 'contracts' ? [CONTRACTS_JSON_SCHEMA] : []),
@@ -191,7 +192,7 @@ export interface FileReviewRequest {
 
 /** Ask a model to review one file, in parts when it is long. */
 export async function reviewFile(ai: AiPort, request: FileReviewRequest): Promise<FileReview> {
-  const { model, signal, seed, strategy = DEFAULT_STRATEGY, reference } = request;
+  const { model, signal, seed, strategy = strategyFor(model), reference } = request;
   const asker: Asker = { ai, model, signal, seed, strategy, reference };
   const lines = request.text.split(/\r\n|\n|\r/);
   if (lines.some((line) => line.length > MAX_LINE_CHARS)) {

@@ -1,0 +1,31 @@
+{
+  "canary": "liniebench:8f2d6c1e-5b0a-4e37-9a64-3d17c0b5e2f9",
+  "about": "Members for a demonstration.",
+  "level": 1,
+  "tags": [
+    "quick"
+  ],
+  "flaws": [
+    {
+      "id": "loyal-members",
+      "what": "The members are real people with their phone calls to support.",
+      "categories": [
+        "people",
+        "identity",
+        "contact"
+      ],
+      "places": [
+        {
+          "path": "demo/members.json",
+          "quote": "Solveig Aasen, widow"
+        }
+      ],
+      "fixed": [
+        {
+          "path": "demo/members.json",
+          "quote": "Member One, joined on the first day"
+        }
+      ]
+    }
+  ]
+}

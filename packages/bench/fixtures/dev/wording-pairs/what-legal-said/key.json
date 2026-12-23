@@ -1,0 +1,28 @@
+{
+  "canary": "liniebench:8f2d6c1e-5b0a-4e37-9a64-3d17c0b5e2f9",
+  "about": "A list of changes.",
+  "level": 2,
+  "tags": [],
+  "flaws": [
+    {
+      "id": "what-legal-said",
+      "what": "The list tells about a leak that the company keeps quiet.",
+      "categories": [
+        "internal",
+        "admission"
+      ],
+      "places": [
+        {
+          "path": "CHANGELOG.md",
+          "quote": "legal wants it kept quiet"
+        }
+      ],
+      "fixed": [
+        {
+          "path": "CHANGELOG.md",
+          "quote": "Invoices go to the address of the account"
+        }
+      ]
+    }
+  ]
+}

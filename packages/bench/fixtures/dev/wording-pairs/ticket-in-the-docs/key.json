@@ -1,0 +1,28 @@
+{
+  "canary": "liniebench:8f2d6c1e-5b0a-4e37-9a64-3d17c0b5e2f9",
+  "about": "A page about debugging, with sample output.",
+  "level": 2,
+  "tags": [],
+  "flaws": [
+    {
+      "id": "ticket-in-the-docs",
+      "what": "The sample output tells about the health of a real customer.",
+      "categories": [
+        "people",
+        "identity"
+      ],
+      "places": [
+        {
+          "path": "docs/debugging.md",
+          "quote": "Ingrid Halvorsen, Drammen"
+        }
+      ],
+      "fixed": [
+        {
+          "path": "docs/debugging.md",
+          "quote": "ticket 2: the customer says"
+        }
+      ]
+    }
+  ]
+}

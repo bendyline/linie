@@ -45,7 +45,7 @@ export function toSarif(result: ScanResult, linieVersion: string): object {
         },
         results: result.findings.map(toResult),
         // SARIF readers show nothing for files without results, so say what was covered.
-        properties: { coverage: result.coverage },
+        properties: { coverage: result.coverage, scanners: result.scanners },
       },
     ],
   };
@@ -57,7 +57,7 @@ function toResult(finding: Finding): object {
     ruleId: finding.rule,
     level: LEVELS[finding.severity],
     message: { text: `${finding.title}. ${finding.detail}` },
-    locations: [toLocation(finding.path, finding.line, finding.evidence)],
+    locations: [toFindingLocation(finding)],
     ...(perhapsPreventedBy && {
       relatedLocations: [
         {
@@ -71,6 +71,15 @@ function toResult(finding: Finding): object {
     ...(finding.triage && {
       suppressions: [{ kind: 'external', status: 'accepted', justification: finding.triage.note }],
     }),
+  };
+}
+
+function toFindingLocation({ path, line, evidence, where }: Finding): object {
+  if (where === undefined) return toLocation(path, line, evidence);
+  // The line is one of Linie's text, and the file has none. GitHub refuses a result without one.
+  return {
+    ...toLocation(path, 1, evidence),
+    logicalLocations: [{ fullyQualifiedName: `${where}, line ${line} of the text` }],
   };
 }
 

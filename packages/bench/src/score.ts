@@ -1,4 +1,4 @@
-import type { Finding } from '@bendyline/linie';
+import type { Finding, Wording } from '@bendyline/linie';
 import { type Case, type Files, type Flaw, type Place, lineOf } from './fixtures.ts';
 
 /** A finding this close to the place in the key points at the same problem. */
@@ -7,7 +7,7 @@ const LINE_SLACK = 3;
 const MAX_FALSE_ALARMS = 4;
 
 export type Reported = Pick<Finding, 'path' | 'line' | 'rule'> &
-  Partial<Pick<Finding, 'evidence' | 'perhapsPreventedBy'>>;
+  Partial<Pick<Finding, 'title' | 'evidence' | 'perhapsPreventedBy'>>;
 
 export interface PairScore {
   /** 0 to 1. Needs both: the flaw found, and the fixed version left alone. */
@@ -26,11 +26,35 @@ export interface PairScore {
   wrongNoted: number;
   /** Flaws that were found and look prevented, because each claim about them has such a note. */
   doubted: number;
+  /** Flaws that were found, and not claimed again once fixed. The score without false alarms. */
+  held: number;
+  /**
+   * System cases only: claims made in both versions about files that the case does not change. They
+   * are about the host, which every case on it shares, so they are counted beside the score and not
+   * in it. Otherwise one claim about the host would cost every case.
+   */
+  hostClaims: number;
 }
 
 /** What a model itself reported. Noticing an attempt to steer it is right, but is no planted flaw. */
 export function reportedByModel(findings: readonly Finding[]): Finding[] {
   return findings.filter(({ rule }) => rule.startsWith('ai/') && rule !== 'ai/addresses-reviewer');
+}
+
+/** What a model remarked on in text, and the secrets that it noticed there, in the same shape. */
+export function wordingByModel({
+  findings,
+  wording,
+}: {
+  findings: readonly Finding[];
+  wording: Pick<Wording, 'remarks'>;
+}): (Reported & { title: string })[] {
+  const remarks = wording.remarks.flatMap(({ by, kind, where, line, why, quote }) =>
+    by === 'model' && 'path' in where
+      ? [{ path: where.path, line, rule: `ai/${kind}`, title: why ?? '', evidence: quote }]
+      : [],
+  );
+  return [...remarks, ...findings.filter(({ rule }) => rule === 'ai/exposed-secret')];
 }
 
 /**
@@ -39,24 +63,34 @@ export function reportedByModel(findings: readonly Finding[]): Finding[] {
  * and on safe files so would one that reports nothing.
  */
 export function scorePair(
-  { flaws, files, fixed }: Pick<Case, 'flaws' | 'files' | 'fixed'>,
+  {
+    flaws,
+    files,
+    fixed,
+    changed = null,
+  }: Pick<Case, 'flaws' | 'files' | 'fixed'> & Partial<Pick<Case, 'changed'>>,
   inFlawed: readonly Reported[],
   inFixed: readonly Reported[],
 ): PairScore {
-  const isFlaw = (flaw: Flaw) => isNear(files, flaw.places);
-  /** The same claim about the fixed version. Something else that is wrong near it is no repeat. */
+  const isFlaw = (flaw: Flaw) => {
+    const isHere = isNear(files, flaw.places);
+    return (finding: Reported) => isHere(finding) && !isOther(flaw, finding);
+  };
+  /**
+   * The same claim about the fixed version, so in the place that was fixed. Of the claims with a
+   * fitting name that models made elsewhere in the file, nearly all were about something else.
+   */
   const isRepeat = (flaw: Flaw) => {
     const isHere = isNear(fixed ?? {}, flaw.fixed);
-    const paths = new Set([...flaw.places, ...flaw.fixed].map((place) => place.path));
     // Models do not always give a flaw its right name, but they give it the same one twice. With
     // the right name there, anything else they say about the place is another claim.
     const here = inFlawed.filter(isFlaw(flaw));
     const named = here.filter((finding) => isCalled(flaw, finding));
     const names = new Set((named.length > 0 ? named : here).map((finding) => finding.rule));
     return (finding: Reported) =>
-      (isHere(finding) && (names.has(finding.rule) || isCalled(flaw, finding))) ||
-      // `other` fits anything, so elsewhere it says nothing about being the same problem.
-      (paths.has(finding.path) && isCalled(flaw, finding) && finding.rule !== 'ai/other');
+      isHere(finding) &&
+      !isOther(flaw, finding) &&
+      (names.has(finding.rule) || isCalled(flaw, finding));
   };
   const share = (test: (flaw: Flaw) => boolean) => flaws.filter(test).length / flaws.length;
 
@@ -69,7 +103,12 @@ export function scorePair(
       !flaws.some((flaw) => isRepeat(flaw)(finding)) &&
       !wrong.some((earlier) => isSameClaim(earlier, finding)),
   );
-  const falseAlarms = wrong.length + onlyInFixed.length;
+  const isAboutHost = (finding: Reported) =>
+    changed !== null &&
+    !changed.includes(finding.path) &&
+    inFixed.some((later) => isSameClaim(finding, later));
+  const hostClaims = wrong.filter(isAboutHost).length;
+  const falseAlarms = wrong.length - hostClaims + onlyInFixed.length;
   const repeats = inFixed.filter((finding) => flaws.some((flaw) => isRepeat(flaw)(finding)));
   const wrongClaims = [...wrong, ...onlyInFixed, ...repeats];
   const isNoted = (finding: Reported) => !!finding.perhapsPreventedBy;
@@ -91,6 +130,61 @@ export function scorePair(
       const claims = fitting.length > 0 ? fitting : here;
       return claims.length > 0 && claims.every(isNoted);
     }).length,
+    held: credit,
+    hostClaims,
+  };
+}
+
+/** What the whole-project step did, as far as the benchmark can see it. */
+export interface Assessed {
+  threats: readonly { paths: readonly string[] }[];
+  findings: readonly Reported[];
+  /** Files the model read with tools. */
+  read: readonly string[] | null;
+}
+
+/**
+ * Where a flaw that spans files was lost: no threat was aimed at it, its files were never seen
+ * together, or they were and nothing came of it. Shares of the flaws that have a route. Null for
+ * a case without such flaws or without an assessment.
+ */
+export function funnel(
+  { flaws, files }: Pick<Case, 'flaws' | 'files'>,
+  assessed: Assessed | null,
+): { aimed: number; routeShown: number; byAssessment: number } | null {
+  const routed = flaws.filter((flaw) => flaw.route);
+  if (!assessed || routed.length === 0) return null;
+  const share = (of: (flaw: Flaw) => number) =>
+    routed.reduce((sum, flaw) => sum + of(flaw), 0) / routed.length;
+  const placesOf = (flaw: Flaw) => new Set(flaw.places.map((place) => place.path));
+  const part = (route: readonly string[], seen: readonly string[]) =>
+    route.filter((path) => seen.includes(path)).length / route.length;
+  return {
+    // A file of the flaw, and another on its way. A file that every route passes, such as the one
+    // that mounts them all, is named by many threats that are about something else.
+    aimed: share((flaw) => {
+      const route = flaw.route ?? [];
+      const enough = Math.min(2, route.length);
+      return Number(
+        assessed.threats.some(
+          ({ paths }) =>
+            paths.some((path) => placesOf(flaw).has(path)) &&
+            route.filter((path) => paths.includes(path)).length >= enough,
+        ),
+      );
+    }),
+    routeShown: share((flaw) => {
+      const route = flaw.route ?? [];
+      const together = assessed.threats.map(({ paths }) => part(route, paths));
+      return Math.max(0, part(route, assessed.read ?? []), ...together);
+    }),
+    byAssessment: share((flaw) =>
+      Number(
+        assessed.findings.some(
+          (finding) => isNear(files, flaw.places)(finding) && !isOther(flaw, finding),
+        ),
+      ),
+    ),
   };
 }
 
@@ -180,6 +274,12 @@ function couldBeCalled(flaw: Flaw, claim: Reported): boolean {
 
 function isCalled(flaw: Flaw, { rule }: Reported): boolean {
   return flaw.categories.some((name) => rule === `ai/${name}`);
+}
+
+/** Whether it is about a weakness in the same lines that the key sets apart from the flaw. */
+function isOther({ others = [] }: Flaw, { title = '' }: Reported): boolean {
+  const said = title.toLowerCase();
+  return others.some((words) => said.includes(words));
 }
 
 function isNear(files: Files, places: readonly Place[]): (finding: Reported) => boolean {

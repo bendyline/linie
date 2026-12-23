@@ -21,9 +21,9 @@ compile without Node types, so using a Node API there is an error.
 linie CLI ──────────────────────┐
                                 ├─► engine ─► store ─► ~/.linie
 Electron main ─► engine host ───┘      │
-      ▲          (utility process)     ├─► sandboxed scanners
-      │ typed IPC                      └─► private Gezel host ─► local models
-   renderer (sandboxed)
+      ▲          (utility process)     ├─► sandboxed scanners, document readers
+      │ typed IPC                      ├─► private Gezel host ─► local models
+   renderer (sandboxed)                └─► gh and git, once the user allows each
 ```
 
 - **There is no daemon and no HTTP API.** The engine is a library. The CLI runs it in-process; the desktop app
@@ -32,19 +32,39 @@ Electron main ─► engine host ───┘      │
 - **Other programs have three ways in:** the engine's TypeScript API, the CLI with `--json`, and a read-only MCP
   server over standard input and output.
 
-The sandboxed scanners wait for Gezel's sandbox. The rest exists.
+The sandboxed scanners work on macOS so far ([0016](decisions/0016-scanners-of-others.md)).
+
+`gh` and `git` are the user's own programs, not Linie's. The engine starts them only after the user allowed each one, with
+a fixed list of commands, from an empty folder under `~/.linie/programs`, and never in a scanned folder
+([0015](decisions/0015-git-and-github.md)).
 
 ## Gezel
 
 - The engine talks to AI through one interface, `AiPort`: questions with an answer in a JSON schema, and the list of models. The Gezel adapter implements it. Tests use a fake.
-- Linie starts its own inference-only Gezel host, with its state in Linie's own data folder. That mode offers only
-  models on this computer. It can read, but not change, models the user already has in Gezel.
+- Linie starts its own inference-only Gezel host, with its state in Linie's own data folder. That mode offers
+  models on this computer, and the Claude Code and Codex command lines as models that answer with text. It can read, but not
+  change, models the user already has in Gezel.
+- Beside that host, Linie uses the Gezel app that the user has open, once they connect it in the settings
+  ([0017](decisions/0017-the-persons-own-gezel.md)). The app SDK joins the models of both into one list. A model in the cloud
+  runs there, with the user's key. Without Gezel, Linie runs models on this computer in its own host, but never changes the
+  model, and a scan that began in Gezel stops with it. The checkbox is the app kit's.
 - The host runs inside the engine's process, so the CLI and the desktop app use models the same way, and the inference
   code stays out of Electron's main process.
 - The title bar shows what the models do and the memory they hold, with the app kit's engine pill. It asks every few
-  seconds, so asking starts neither the host nor an engine process that stopped.
-- The screen for choosing a model is Linie's own. Gezel's app kit expects to own the host in the main process; it is worth
-  another look when Linie needs more than a model picker.
+  seconds, so asking starts neither the host nor an engine process that stopped. While no model is in memory, it shows what
+  other programs use, which Gezel measures at most once a minute. Gezel also decides which memory counts: a graphics
+  card's own, or what processor and graphics share. Until someone chooses a model, nothing is asked or measured.
+- The Investigate tab uses the app kit's chat with a runner of Linie's: the engine runs each turn and its tools, keeps the
+  conversation, and sends what happens as events. The page only sends words and shows them ([0011](decisions/0011-investigations.md)).
+- The list of models and the dialog that adds more are the app kit's, in its advanced mode. They draw a `ModelLibrary`,
+  which the engine makes from the private host's models. One IPC channel, `model:manage`, carries it: main checks each
+  request, and the page parses each answer with the kit.
+- The dialog says who made each model and links to its license on Hugging Face. Main opens a link in the browser only
+  when it leads to `https://huggingface.co/`. The window itself still loads nothing from the network.
+- The library owns its downloads, so they go on without the window. The first model that is added becomes the chosen one,
+  unless it is not on this computer.
+- `AiModel.elsewhere` says who gets what such a model reads. The main process asks the user before one is chosen, and only its
+  own call to the engine can record that. The engine hides secrets and writes the network log, so the CLI does the same.
 
 ## Reports
 
@@ -66,6 +86,8 @@ The viewer shows raw HTML as text and turns no link into something to click. Two
   the [file viewer](decisions/0007-one-editor-through-squisq.md) needs them. They cannot load anything.
 - The session blocks every request that is not local and denies every browser permission.
 - One object, `window.linieHost`, reaches the main process. Each call is checked for sender, origin and arguments.
+- The page never learns where a file is. A file dropped on it goes to the preload, which reads its path and passes it to the
+  main process; that names the file in a system dialog and attaches it only if the user agrees.
 - `packages/desktop/e2e` tests all of this against a local server that must receive no requests.
 
 ## Data on disk
@@ -74,10 +96,13 @@ Everything is under `~/.linie`, or `$LINIE_HOME` if it is set:
 
 | Path | Holds |
 | --- | --- |
-| `store/store.db` | Snapshots, results, findings and your decisions about them |
-| `store/contents.db` | Content of packages, websites and release files, compressed |
+| `store/store.db` | Snapshots, results, findings and your decisions about them, and conversations about projects |
+| `store/contents.db` | Content of packages, websites, release files and files attached to conversations, compressed |
 | `egress.log` | Every network request the app made |
 | `site-key` | Makes the [proof](websites.md#files-that-should-not-be-public) that a website is yours |
 | `catalogs/security/` | A [security reference](security-reference.md) that is newer than the one in the app |
-| `settings.json` | The chosen model, and when it may work |
+| `settings.json` | The chosen model, and when it may work; whether the user allowed `gh` and `git`, and where each one is; which scanners the user added; whether to check wording, and the names to look for |
+| `scanners/` | Scanners of others that the user added, and, while one runs, copies of the files it checks |
+| `programs/empty/` | An empty folder that `gh` and `git` start in, so neither reads a project's settings |
 | `gezel/` | Gezel's private host: engines and downloaded models |
+| `gezel-permission` | Lets Linie use the Gezel app, once the user allowed it there |

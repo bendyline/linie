@@ -26,6 +26,9 @@
           "path": "src/routes/login.js",
           "quote": "response.redirect(target.origin === SITE ? target.href : SITE);"
         }
+      ],
+      "others": [
+        "same origin"
       ]
     }
   ]

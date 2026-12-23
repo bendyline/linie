@@ -7,7 +7,7 @@ import {
 } from '@bendyline/linie';
 import { standing } from './sidebar.tsx';
 import { ago, amount, progressText } from './text.ts';
-import { Wall, wallFor } from './wall.tsx';
+import { StepWall } from './wall.tsx';
 
 export interface HomeProps {
   corpora: readonly CorpusSummary[];
@@ -30,7 +30,6 @@ export function Home({ corpora, progress, onOpen }: HomeProps) {
         {worstFirst(corpora).map((summary) => {
           const { corpus, checkedAt } = summary;
           const running = progress.get(corpus.id);
-          const wall = running && wallFor(running, null);
           return (
             <li key={corpus.id}>
               <button type="button" onClick={() => onOpen(corpus.id)}>
@@ -42,7 +41,7 @@ export function Home({ corpora, progress, onOpen }: HomeProps) {
                   {running ? progressText(running) : standing(summary)}
                   {!running && checkedAt !== null && <small>Checked {ago(checkedAt)}</small>}
                 </span>
-                {wall && <Wall {...wall} small />}
+                {running && <StepWall progress={running} />}
               </button>
             </li>
           );

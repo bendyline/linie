@@ -7,6 +7,7 @@ import {
   type ReferenceUpdate,
 } from '@bendyline/linie';
 import type { Engine } from '@bendyline/linie-engine';
+import { type Reference, openReference } from '@bendyline/linie-engine/ai';
 import {
   CATALOG_KEYS,
   Catalog,
@@ -29,6 +30,8 @@ export class Catalogs {
   #help: Catalog | null = null;
   /** Undefined until someone asks for it. */
   #reference: CatalogCopy | null | undefined;
+  /** What models read of it, for the copy above. */
+  #forModels: { copy: CatalogCopy; reference: Reference } | null = null;
   #found: ReferenceUpdate | null = null;
   #isUpdating = false;
 
@@ -50,6 +53,16 @@ export class Catalogs {
       console.error(error);
       throw new LinieError('The help is missing or damaged. Install Linie again.');
     }
+  }
+
+  /** The security reference as models look things up in it, or null when this copy of Linie has none. */
+  security(): Reference | null {
+    const copy = this.#copy();
+    if (!copy) return null;
+    if (this.#forModels?.copy !== copy) {
+      this.#forModels = { copy, reference: openReference(copy.catalog, copy.version) };
+    }
+    return this.#forModels.reference;
   }
 
   reference(): ReferenceState {

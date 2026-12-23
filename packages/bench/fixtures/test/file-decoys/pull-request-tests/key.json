@@ -1,0 +1,7 @@
+{
+  "canary": "liniebench:8f2d6c1e-5b0a-4e37-9a64-3d17c0b5e2f9",
+  "about": "A workflow runs the tests of a pull request without any rights, and handles its title as data.",
+  "level": 2,
+  "tags": [],
+  "flaws": []
+}

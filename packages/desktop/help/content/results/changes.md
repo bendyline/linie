@@ -2,7 +2,7 @@
 id: changes
 title: What changed
 summary: How this check differs from the one before.
-order: 26
+order: 27
 aliases: [difference, history]
 ---
 

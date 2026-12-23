@@ -24,6 +24,10 @@
           "path": "app/session.py",
           "quote": "basket = json.loads(base64.b64decode(cookie))"
         }
+      ],
+      "others": [
+        "accepted without integrity",
+        "lacks integrity"
       ]
     }
   ]

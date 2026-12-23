@@ -3,10 +3,11 @@ import {
   type CorpusSummary,
   SEVERITIES,
   type ScanProgress,
+  isPartOf,
   printable,
 } from '@bendyline/linie';
-import { amount, progressText } from './text.ts';
-import { Wall, wallFor } from './wall.tsx';
+import { amount, inFamilies, partLabel, progressText } from './text.ts';
+import { StepWall } from './wall.tsx';
 
 export interface SidebarProps {
   corpora: readonly CorpusSummary[];
@@ -27,20 +28,23 @@ export function Sidebar(props: SidebarProps) {
   return (
     <nav className="linie-sidebar" aria-label="What Linie checks">
       <ul>
-        {props.corpora.map((summary) => {
+        {inFamilies(props.corpora).map((summary) => {
           const { corpus } = summary;
+          // A part whose project is gone stands on its own.
+          const isPart = props.corpora.some((other) => isPartOf(corpus, other.corpus));
           const running = props.progress.get(corpus.id);
-          const wall = running && wallFor(running, null);
           return (
-            <li key={corpus.id}>
+            <li key={corpus.id} className={isPart ? 'linie-part' : undefined}>
               <button
                 type="button"
+                // Below its project the short name is enough to see, but not to hear.
+                aria-label={isPart ? printable(corpus.name) : undefined}
                 aria-current={corpus.id === props.selectedId ? 'page' : undefined}
                 onClick={() => props.onSelect(corpus.id)}
               >
-                <strong>{printable(corpus.name)}</strong>
+                <strong>{printable(isPart ? partLabel(corpus) : corpus.name)}</strong>
                 <small>{running ? progressText(running) : standing(summary)}</small>
-                {wall && <Wall {...wall} small />}
+                {running && <StepWall progress={running} />}
               </button>
             </li>
           );

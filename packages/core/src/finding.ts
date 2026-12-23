@@ -19,7 +19,10 @@ export const FileFindingSchema = z.strictObject({
   /** What it means and what to check. */
   detail: z.string(),
   cwe: z.string().nullable(),
+  /** In a document, the line in the text that Linie read from it. */
   line: z.number().int().min(1),
+  /** Only in a document: the place as a person would name it, such as `Slide 3`. Untrusted text. */
+  where: z.string().min(1).optional(),
   /** Quoted from the file, shortened, with secrets masked. Untrusted text. */
   evidence: z.string(),
 });
@@ -87,6 +90,10 @@ export type Capability = z.infer<typeof CapabilitySchema>;
 export const CoverageSchema = z.strictObject({
   files: z.number().int(),
   analyzed: z.number().int(),
+  /** Among those analyzed: Office and PDF files, of which only the text was. */
+  documents: z.number().int(),
+  /** Among the documents: those with parts that Linie could not read, such as pictures. */
+  partlyRead: z.number().int(),
   /** Not text, so the text checks do not apply. */
   binary: z.number().int(),
   tooLarge: z.number().int(),
@@ -96,6 +103,18 @@ export const CoverageSchema = z.strictObject({
   pending: z.number().int(),
 });
 export type Coverage = z.infer<typeof CoverageSchema>;
+
+/**
+ * Where a finding is, for people to read: `src/app.js:12`, or `plan.pptx:57 (Slide 3)`. Holds a path
+ * and names from a document, so it is untrusted text.
+ */
+export function locationOf({
+  path,
+  line,
+  where,
+}: Pick<Finding, 'path' | 'line' | 'where'>): string {
+  return `${path}:${line}${where === undefined ? '' : ` (${where})`}`;
+}
 
 /** Whether a model wrote the words of a finding. They are untrusted then, and unconfirmed. */
 export function isFromModel({ rule }: Pick<FileFinding, 'rule'>): boolean {

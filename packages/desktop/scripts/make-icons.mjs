@@ -55,27 +55,29 @@ function shapes(size) {
   ];
 }
 
-const radius = (size) => (size * 14) / 64;
-
 function svg(size) {
   const path = shapes(size).map(([x, y, w, h]) => `M${x} ${y}h${w}v${h}h-${w}z`);
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size} ${size}">
-  <rect width="${size}" height="${size}" rx="${radius(size)}" fill="${GROUND}"/>
+  <rect width="${size}" height="${size}" fill="${GROUND}"/>
   <path fill="${STONE}" d="${path.join('')}"/>
 </svg>
 `;
 }
 
-function png(size) {
+/** The icon as a block in the middle of an image. What is around the block stays transparent. */
+function png(size, block = size, corner = 0) {
+  const margin = (size - block) / 2;
   const pixels = Buffer.alloc(size * size * 4);
   const paint = (x, y, color, alpha) => {
     const value = Number.parseInt(color.slice(1), 16) * 256 + alpha;
-    pixels.writeUInt32BE(value, (y * size + x) * 4);
+    pixels.writeUInt32BE(value, ((y + margin) * size + x + margin) * 4);
   };
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) paint(x, y, GROUND, Math.round(255 * inside(x, y, size)));
+  for (let y = 0; y < block; y++) {
+    for (let x = 0; x < block; x++) {
+      paint(x, y, GROUND, Math.round(255 * inside(x, y, block, corner)));
+    }
   }
-  for (const [left, top, width, height] of shapes(size)) {
+  for (const [left, top, width, height] of shapes(block)) {
     for (let y = top; y < top + height; y++) {
       for (let x = left; x < left + width; x++) paint(x, y, STONE, 255);
     }
@@ -99,9 +101,8 @@ function png(size) {
 }
 
 /** How much of a pixel lies within the rounded corners, from 0 to 1. */
-function inside(x, y, size) {
+function inside(x, y, size, corner) {
   const steps = 8;
-  const corner = radius(size);
   const beyond = (value) => Math.max(corner - value, value - (size - corner), 0);
   let hits = 0;
   for (let n = 0; n < steps * steps; n++) {
@@ -123,7 +124,7 @@ function chunk(type, data) {
 
 /** A Windows icon: a list of sizes, and then a PNG for each. */
 function ico(sizes) {
-  const images = sizes.map(png);
+  const images = sizes.map((size) => png(size));
   const list = Buffer.alloc(6 + 16 * sizes.length);
   list.writeUInt16LE(1, 2);
   list.writeUInt16LE(sizes.length, 4);
@@ -141,6 +142,10 @@ function ico(sizes) {
 }
 
 const save = (name, data) => writeFileSync(resolve(import.meta.dirname, '../assets', name), data);
+// Linie is blocky, so on Windows and Linux its icon is a plain square.
 save('icon.svg', svg(64));
 save('icon.png', png(1024));
 save('icon.ico', ico([...Object.keys(MEASURES).map(Number), 256]));
+// On a Mac, every app has round corners and some space around it. Apple's block is 824 pixels
+// wide. This one is 832, because that is a multiple of 64, which keeps the edges sharp.
+save('icon-mac.png', png(1024, 832, 182));

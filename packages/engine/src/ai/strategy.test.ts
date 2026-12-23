@@ -3,7 +3,14 @@ import { assessmentVersion } from './assess.ts';
 import { chatRequest, readChatReply } from './chat.ts';
 import { fileReviewVersion, reviewFile } from './file-review.ts';
 import type { AiPort, AiRequest } from './port.ts';
-import { DEFAULT_STRATEGY, type StrategyChanges, StrategySchema, versionOf } from './strategy.ts';
+import { recheckVersion } from './recheck.ts';
+import {
+  DEFAULT_STRATEGY,
+  type StrategyChanges,
+  StrategySchema,
+  strategyFor,
+  versionOf,
+} from './strategy.ts';
 
 const strategy = (changes: StrategyChanges) => StrategySchema.parse(changes);
 const LINE = 'run(request.query.command);';
@@ -60,6 +67,54 @@ describe('a strategy', () => {
     expect(assessmentVersion(project)).not.toBe(assessmentVersion(DEFAULT_STRATEGY));
   });
 
+  it('can look into threats with tools, and only with Linie’s own', () => {
+    const tools = strategy({ project: { investigate: 'tools' } });
+    expect(tools.project).toMatchObject({ toolCalls: 32 });
+    expect(tools.project.tools).toContain('write_report');
+    expect(assessmentVersion(tools)).not.toBe(assessmentVersion(DEFAULT_STRATEGY));
+    expect(DEFAULT_STRATEGY.project.investigate).toBe('questions');
+    for (const project of [
+      { tools: ['read_file'] },
+      { tools: ['web_fetch'] },
+      { toolCalls: 500 },
+    ]) {
+      expect(StrategySchema.safeParse({ project }).success).toBe(false);
+    }
+  });
+
+  it('asks Qwen 3.8 27B about libraries, however it is run, and no other model', () => {
+    for (const model of [
+      'llama-cpp:qwen3.8-27b-q4',
+      'llama-cpp:qwen3.8-27b-q8',
+      'mlx:qwen3.8-27b-q4',
+      'mlx:qwen3.8-27b-q4:0',
+      'llama-cpp:qwen3.8-27b',
+    ]) {
+      expect(strategyFor(model), model).toEqual({ ...DEFAULT_STRATEGY, outside: 'api' });
+    }
+    for (const model of [
+      'llama-cpp:qwen4-35b-a3b-q4',
+      'llama-cpp:gemma4-e4b-q4',
+      'llama-cpp:qwen3.8-flash-next',
+      'llama-cpp:qwen3.8-27b2-q4',
+      'llama-cpp:qwen3.8-270b-q4',
+    ]) {
+      expect(strategyFor(model), model).toBe(DEFAULT_STRATEGY);
+    }
+    expect(fileReviewVersion(strategyFor('mlx:qwen3.8-27b-q4'))).not.toBe(fileReviewVersion());
+  });
+
+  it('tries a change on top of what suits a model, so that only that change differs', () => {
+    const qwen = 'llama-cpp:qwen3.8-27b-q4';
+    expect(strategyFor(qwen, { outside: 'shown' })).toEqual(DEFAULT_STRATEGY);
+    expect(strategyFor(qwen, { review: { secondLook: 'off' } })).toEqual({
+      ...DEFAULT_STRATEGY,
+      outside: 'api',
+      review: { ...DEFAULT_STRATEGY.review, secondLook: 'off' },
+    });
+    expect(strategyFor('llama-cpp:gemma4-e4b-q4', { outside: 'api' })).toEqual(strategyFor(qwen));
+  });
+
   it('keeps stored answers when a setting is added that nobody changed', () => {
     const before = versionOf(['question'], { size: 1 }, { size: 1 });
     expect(versionOf(['question'], { size: 1, extra: 'no' }, { size: 1, extra: 'no' })).toBe(
@@ -68,6 +123,13 @@ describe('a strategy', () => {
     expect(versionOf(['question'], { size: 1, extra: 'yes' }, { size: 1, extra: 'no' })).not.toBe(
       before,
     );
+  });
+
+  it('does not take answers from before models could think for new ones', () => {
+    // Settings count in a version only when they differ from the default, so these were the same once.
+    expect(fileReviewVersion()).not.toBe('f7215ef6acb7');
+    expect(assessmentVersion(DEFAULT_STRATEGY)).not.toBe('a635f05d9834');
+    expect(recheckVersion(DEFAULT_STRATEGY)).not.toBe('1ccf27bc5018');
   });
 
   it('can leave out the second look, and is then less sure', async () => {
@@ -180,14 +242,17 @@ describe('a strategy', () => {
 
   it('can give the second look more room', async () => {
     const ai = fake();
-    await reviewFile(ai, { ...FILE, strategy: strategy({ secondLookTokens: 3000 }) });
+    await reviewFile(ai, {
+      ...FILE,
+      strategy: strategy({ secondLookTokens: 3000, thinking: 'off' }),
+    });
     expect(ai.requests.map((request) => request.maxTokens)).toEqual([2000, 3000]);
   });
 
-  it('leaves room to think, when a model may', async () => {
+  it('lets a model think unless told otherwise, and leaves room for it', async () => {
     const [plain, thinking] = [fake(), fake()];
-    await reviewFile(plain, FILE);
-    await reviewFile(thinking, { ...FILE, strategy: strategy({ thinking: 'model-default' }) });
+    await reviewFile(plain, { ...FILE, strategy: strategy({ thinking: 'off' }) });
+    await reviewFile(thinking, FILE);
     const [before, after] = [plain.requests[0], thinking.requests[0]] as [AiRequest, AiRequest];
     expect(after.maxTokens).toBeGreaterThan(before.maxTokens);
     expect(chatRequest(before)).toMatchObject({ reasoning_effort: 'none' });

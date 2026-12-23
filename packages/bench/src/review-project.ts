@@ -1,10 +1,10 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import type { ScanResult } from '@bendyline/linie';
+import type { ScanResult, Wording } from '@bendyline/linie';
 import { Engine } from '@bendyline/linie-engine';
-import type { AiPort, Reference } from '@bendyline/linie-engine/ai';
-import type { Arm } from './arms.ts';
+import type { AiPort, Given, KeptTurns, Reference, Strategy } from '@bendyline/linie-engine/ai';
+import { type Arm, strategyOf } from './arms.ts';
 import type { Files } from './fixtures.ts';
 
 export interface ReviewOptions {
@@ -13,7 +13,13 @@ export interface ReviewOptions {
   seed: number;
   arm: Arm;
   assess: boolean;
+  /** Whether the model reads the files for the wording check too. */
+  readWording?: boolean | undefined;
   reference: Reference | null;
+  /** Where turns with tools are kept, to share them between arms and runs. */
+  turns?: KeptTurns | undefined;
+  /** What an oracle arm hands the assessment. */
+  given?: Given | undefined;
 }
 
 export interface Reviewed extends ScanResult {
@@ -21,29 +27,37 @@ export interface Reviewed extends ScanResult {
   setAside: { path: string; line: number; rule: string; title: string; why: string }[];
   /** Files without a usable answer, and why. */
   unread: string[];
+  wording: Wording;
 }
 
 /** Review files as the product does, in a data folder that nothing else has touched. */
 export async function reviewProject(files: Files, options: ReviewOptions): Promise<Reviewed> {
-  const { ai, model, seed, arm, assess, reference } = options;
-  const { strategy } = arm;
+  const { ai, model, seed, arm, assess, readWording = false, reference, turns, given } = options;
+  // The security review comes along, and says nothing about wording. So it gets no time to think.
+  const strategy: Strategy = readWording
+    ? { ...strategyOf(arm, model), thinking: 'off', recheck: 'off' }
+    : strategyOf(arm, model);
   const scratch = mkdtempSync(join(tmpdir(), 'liniebench-'));
   const folder = join(scratch, 'project');
   for (const [path, text] of Object.entries(files)) {
     mkdirSync(dirname(join(folder, path)), { recursive: true });
     writeFileSync(join(folder, path), text);
   }
-  const engine = new Engine({ home: join(scratch, 'home'), ai, seed, reference });
+  const engine = new Engine({ home: join(scratch, 'home'), ai, seed, reference, turns });
   try {
+    engine.settings = { ...engine.settings, reviewWording: readWording };
     engine.addFolder(folder);
-    await engine.scan('project', { profile: 'comprehensive', model, strategy });
-    if (assess) await engine.assess('project', { model, strategy });
-    const reviews = Object.keys(files).map((path) => ({
-      path,
-      review: engine.file('project', path)?.review ?? null,
-    }));
+    await engine.scan('project', { profile: 'project', model, strategy });
+    if (assess) await engine.assess('project', { model, strategy, given });
+    const reviews = await Promise.all(
+      Object.keys(files).map(async (path) => ({
+        path,
+        review: (await engine.file('project', path))?.review ?? null,
+      })),
+    );
     return {
       ...engine.result('project'),
+      wording: engine.wording('project'),
       setAside: reviews.flatMap(({ path, review }) =>
         review?.status === 'reviewed' ? review.setAside.map((item) => ({ path, ...item })) : [],
       ),

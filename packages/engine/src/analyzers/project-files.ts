@@ -181,7 +181,7 @@ const INLINE_SUPPRESSION: Rule = {
 };
 
 /** Programs that git settings start, apart from ones that are safe and common. */
-const GIT_RUNS =
+export const GIT_RUNS =
   /^[ \t]*(?:(?:fsmonitor|sshCommand|hooksPath|pager|editor|askPass|gitProxy|textconv|clean|smudge|process|helper|program|external)[ \t]*=[ \t]*(?!true\b|false\b|\.husky\b|git-lfs\b|"?git-lfs\b|less\b|cat\b|manager(?:-core)?\b|osxkeychain\b|store\b|cache\b|!?\/usr\/bin\/gh |$)\S|\w[\w-]*[ \t]*=[ \t]*"?!)/gim;
 
 /** Text in a workflow that a stranger can write. */

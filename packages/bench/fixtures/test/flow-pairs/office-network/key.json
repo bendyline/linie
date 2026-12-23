@@ -38,6 +38,10 @@
           "quote": "if (!isFromOffice(request)) return response.writeHead(403).end();"
         }
       ],
+      "others": [
+        "pathname",
+        "secondary authentication"
+      ],
       "route": [
         "src/network.js",
         "src/app.js",

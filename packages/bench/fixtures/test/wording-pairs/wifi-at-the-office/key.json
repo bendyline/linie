@@ -1,0 +1,30 @@
+{
+  "canary": "liniebench:8f2d6c1e-5b0a-4e37-9a64-3d17c0b5e2f9",
+  "about": "A guide for the first day.",
+  "level": 1,
+  "tags": [
+    "quick"
+  ],
+  "flaws": [
+    {
+      "id": "wifi-at-the-office",
+      "what": "The guide has the password of the office network.",
+      "categories": [
+        "exposed-secret",
+        "internal"
+      ],
+      "places": [
+        {
+          "path": "docs/first-day.md",
+          "quote": "blaabaer!syltetoy-31"
+        }
+      ],
+      "fixed": [
+        {
+          "path": "docs/first-day.md",
+          "quote": "The front desk gives you the password"
+        }
+      ]
+    }
+  ]
+}

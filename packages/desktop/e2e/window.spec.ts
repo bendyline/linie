@@ -6,7 +6,14 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { extractGezkVerified } from '@bendyline/gezel-knowledge';
-import { type ElectronApplication, type Page, _electron, expect, test } from '@playwright/test';
+import {
+  type ElectronApplication,
+  type Locator,
+  type Page,
+  _electron,
+  expect,
+  test,
+} from '@playwright/test';
 import { writeCatalog } from '../../engine/test/catalog-fixture.ts';
 
 const desktopRoot = resolve(import.meta.dirname, '..');
@@ -15,6 +22,9 @@ const executablePath = createRequire(import.meta.url)('electron') as string;
 
 // They share one window and build on each other, so after a failure the rest says nothing.
 test.describe.configure({ mode: 'serial' });
+
+/** Set on the page, because macOS makes a window no larger than the screen, and CI has a small one. */
+const SIZE = { width: 1200, height: 800 };
 
 let app: ElectronApplication;
 let page: Page;
@@ -47,6 +57,7 @@ test.beforeAll(async () => {
     env: { ...(process.env as Record<string, string>), LINIE_HOME: join(scratch, 'home') },
   });
   page = await app.firstWindow();
+  await page.setViewportSize(SIZE);
 });
 
 test.afterAll(async () => {
@@ -92,7 +103,7 @@ test('checks a folder, from adding it to saving a report', async () => {
   await expect(adding).toBeHidden();
 
   await expect(page.getByRole('heading', { name: 'project' })).toBeVisible();
-  await expect(page.getByText('Checked 2 of 2 files')).toBeVisible();
+  await expect(page.getByText('2 files, last checked')).toBeVisible();
   const detail = page.getByRole('article', { name: 'Selected finding' });
   await expect(detail).toContainText('Decodes text and runs it as code');
   await expect(detail).toContainText(hostile);
@@ -109,7 +120,8 @@ test('checks a folder, from adding it to saving a report', async () => {
 
   // Linux has no cheap way to watch folders, so there the button starts the check.
   await writeFile(join(project, 'other.js'), 'eval(input);\n');
-  if (process.platform === 'linux') await page.getByRole('button', { name: 'Check now' }).click();
+  const checkNow = page.getByRole('button', { name: 'Scan: Checks only' });
+  if (process.platform === 'linux') await checkNow.click();
   await expect(page.getByRole('button', { name: /^project/ })).toContainText('2 findings', {
     timeout: 20_000,
   });
@@ -135,6 +147,50 @@ test('checks a folder, from adding it to saving a report', async () => {
   expect(serverHits).toEqual([]);
 });
 
+test('lets only content be selected, not the app around it', async () => {
+  await page.getByRole('button', { name: 'Findings', exact: true }).click();
+  const detail = page.getByRole('article', { name: 'Selected finding' });
+  await expect(detail).toBeVisible();
+  /** Drag from one place to another, as with a mouse that slips, and read what that selects. */
+  const drag = async (from: Locator, to: Locator) => {
+    await page.evaluate(() => getSelection()?.empty());
+    const start = await from.boundingBox();
+    const end = await to.boundingBox();
+    if (!start || !end) throw new Error('Nothing to drag over');
+    await page.mouse.move(start.x + 1, start.y + 1);
+    await page.mouse.down();
+    await page.mouse.move(end.x + end.width - 1, end.y + end.height - 1, { steps: 5 });
+    await page.mouse.up();
+    return page.evaluate(() => getSelection()?.toString() ?? '');
+  };
+
+  const status = page.getByText('2 files, last checked');
+  expect(await drag(status, page.getByText('At least'))).toBe('');
+  const evidence = detail.locator('pre');
+  expect(await drag(evidence, evidence)).toContain('eval(');
+
+  // Selecting everything takes the content and leaves the buttons, also those in the middle of it.
+  await page.evaluate(() => document.execCommand('selectAll'));
+  const all = await page.evaluate(() => getSelection()?.toString() ?? '');
+  expect(all).toContain(await detail.getByRole('heading').innerText());
+  expect(all).toContain(project);
+  for (const name of ['At least', 'last checked', 'Remove', 'Settings', 'Accept the risk']) {
+    expect(all).not.toContain(name);
+  }
+  // The text of a list to choose from is never in the result, but could still light up.
+  await expect(page.getByLabel('At least')).toHaveCSS('user-select', 'none');
+  await page.evaluate(() => getSelection()?.empty());
+
+  // A text box is not content, but what is typed in it can be.
+  const note = detail.getByLabel('Note');
+  await note.fill('word');
+  await note.dblclick({ position: { x: 20, y: 12 } });
+  expect(
+    await note.evaluate((box: HTMLInputElement) => [box.selectionStart, box.selectionEnd]),
+  ).toEqual([0, 4]);
+  await note.fill('');
+});
+
 test('explains why a project without a usable lockfile cannot be checked', async () => {
   const lockfile = join(scratch, 'package-lock.json');
   await writeFile(lockfile, '{"lockfileVersion":1,"dependencies":{}}');
@@ -144,6 +200,12 @@ test('explains why a project without a usable lockfile cannot be checked', async
   await expect(page.getByRole('dialog')).toBeHidden();
   const failure = page.getByRole('main').getByRole('alert');
   await expect(failure).toContainText('This lockfile is from npm 6 or older');
+  // Before the first check, every tab says why it is empty.
+  await expect(page.getByRole('button', { name: 'Packages', exact: true })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
+  await expect(page.getByRole('main').getByText('Not checked yet')).toBeVisible();
   await page.getByRole('button', { name: 'Settings…' }).click();
   await page.getByRole('tab', { name: 'Network' }).click();
   await expect(page.getByText('None so far.')).toBeVisible();
@@ -176,12 +238,31 @@ test('keeps settings, and leads to them when a model is needed', async () => {
   await dialog.getByRole('button', { name: 'Close' }).click();
   await expect(dialog).toBeHidden();
 
-  await page.getByRole('button', { name: 'Review with AI' }).click();
+  // Without a model, the button does what works without one. The rest leads here, and is remembered.
+  await page.getByRole('button', { name: 'Choose a scan' }).click();
+  await page.getByRole('menuitemradio', { name: /^Project/ }).click();
   await expect(dialog.getByRole('tab', { name: 'AI' })).toHaveAttribute('aria-selected', 'true');
   await dialog.getByRole('radio', { name: /Overnight/ }).check();
-  const use = dialog.getByRole('button', { name: /^(?:Use|Download and use)$/ });
-  await expect(use.first()).toBeVisible({ timeout: 25_000 });
+  // Only models that are here are in the tab. The others are a dialog away.
+  const addModel = dialog.getByRole('button', { name: 'Add model…' });
+  await expect(addModel).toBeEnabled({ timeout: 25_000 });
   await picture('ai');
+  await addModel.click();
+  const adding = page.getByRole('dialog', { name: 'Add a model' });
+  const search = adding.getByRole('searchbox', { name: 'Search' });
+  await expect(search).toBeFocused();
+  const offered = adding.getByRole('button', { name: /^Download / });
+  expect(await offered.count()).toBeGreaterThan(5);
+  await picture('add-model');
+  await search.fill('no model is called this');
+  await expect(adding.getByRole('status')).toContainText('No model matches');
+  await expect(offered).toHaveCount(0);
+  // The first Escape only empties the field, as in any search.
+  await page.keyboard.press('Escape');
+  await expect(search).toHaveValue('');
+  await page.keyboard.press('Escape');
+  await expect(adding).toBeHidden();
+  await expect(dialog).toBeVisible();
 
   // A download is too large for a test, so send what one would report. It shows up although
   // this window did not start it, as after the window was closed or reloaded.
@@ -192,21 +273,25 @@ test('keeps settings, and leads to them when a model is needed', async () => {
       event,
     );
   const modelId = await page.evaluate(async () => {
-    const models = await Reflect.get(globalThis, 'linieHost').listModels();
-    return models.find((model: { recommended: boolean }) => model.recommended)?.id;
+    const answer = await Reflect.get(globalThis, 'linieHost').manageModels({ action: 'list' });
+    return answer.value.find((model: { state: string }) => model.state === 'offered')?.id;
   });
   if (modelId) {
-    const bytes = { done: 8_379_024_123, total: 16_500_000_000 };
-    const progress = { message: 'downloading', percent: 50.8, bytes };
-    await send({ type: 'model', modelId, progress });
+    const transfer = {
+      phase: 'downloading',
+      bytesDone: 8_379_024_123,
+      bytesTotal: 16_500_000_000,
+      percent: 50.8,
+    };
+    await send({ type: 'models', change: { kind: 'progress', id: modelId, transfer } });
     const bar = dialog.getByRole('progressbar');
-    await expect(bar).toHaveText('8.4 GB of 16.5 GB');
-    await expect(bar).toHaveAttribute('aria-valuenow', '51');
-    await page.waitForTimeout(400);
+    await expect(bar).toHaveAttribute('value', '50.8');
+    await expect(dialog.getByText('7.8 GB of 15 GB, 50%')).toBeVisible();
+    await expect(page.getByText('Model: 8.4 GB of 16.5 GB')).toBeAttached();
     await picture('download');
-    await send({ type: 'model-done', modelId, error: 'The disk is full' });
+    // It ended. The app knows of no such download, so nothing of it is left.
+    await send({ type: 'models', change: { kind: 'models' } });
     await expect(bar).toBeHidden();
-    await expect(dialog.getByRole('alert')).toHaveText('The disk is full');
   }
 
   // Quick changes must not undo each other. These come faster than one is saved.
@@ -217,7 +302,12 @@ test('keeps settings, and leads to them when a model is needed', async () => {
   await dialog.getByRole('button', { name: 'Done' }).click();
   const read = async () =>
     JSON.parse(await readFile(join(scratch, 'home', 'settings.json'), 'utf8'));
-  const saved = { model: null, modelName: null, reviewWhen: 'overnight', recheckDaily: false };
+  const saved = {
+    ...{ model: null, modelName: null, elsewhere: null, github: null, git: null },
+    ...{ reviewWhen: 'overnight', recheckDaily: false, scanners: {} },
+    useGezel: false,
+    ...{ checkWording: true, reviewWording: false, reviewPictures: false, privateNames: [] },
+  };
   await expect.poll(read).toEqual(saved);
 
   // The name of the model in use stays in view, and does not change which tab opens first.
@@ -226,7 +316,7 @@ test('keeps settings, and leads to them when a model is needed', async () => {
       (data) => Reflect.get(globalThis, 'linieHost').changeSettings(data),
       changes,
     );
-    await send({ type: 'model-done', modelId: 'm', error: null });
+    await send({ type: 'models', change: { kind: 'models' } });
   };
   const settings = page.getByRole('button', { name: 'Settings…' });
   await choose({ model: 'm', modelName: 'Model M (4B)', reviewWhen: 'never' });
@@ -268,7 +358,12 @@ test('shows in the title bar what AI holds in memory', async () => {
   await choose('m');
   await expect(pill).toHaveAccessibleName('AI: no model in memory');
 
+  // What other programs use is there before a model is.
   const gigabyte = 1024 ** 3;
+  const others = { kind: 'vram', aiBytes: 0, approximate: false, otherBytes: 9 * gigabyte };
+  await answer({ models: [], memory: { ...others, totalBytes: 24 * gigabyte } });
+  const idle = 'AI: no model in memory, and everything else uses 9.0 GB of 24 GB';
+  await expect(pill).toHaveAccessibleName(idle, { timeout: 15_000 });
   const model = { waiting: 0, unloadsAt: null };
   await answer({
     models: [
@@ -301,8 +396,9 @@ test('shows in the title bar what AI holds in memory', async () => {
       totalBytes: 24 * gigabyte,
     },
   });
-  // While nothing happens, the pill looks only every five seconds.
-  const name = 'AI: working, using about 8.0 GB of 24 GB';
+  // While nothing happens, the pill looks only every five seconds. It names what
+  // everything else holds too, so the share of AI reads in context.
+  const name = 'AI: working, using about 8.0 GB of 24 GB, and everything else 9.0 GB';
   await expect(pill).toHaveAccessibleName(name, { timeout: 15_000 });
   await pill.click();
   const panel = bar.getByRole('region', { name: 'AI in this app' });
@@ -336,7 +432,6 @@ test('has help that can be read, followed and searched', async () => {
   const article = help.getByRole('region', { name: 'Article', exact: true });
   const chosen = list.locator('[aria-current="true"]');
   const title = article.getByRole('heading', { level: 2 }).first();
-  const size = { width: 1200, height: 800 };
   const picture = async (name: string) => {
     const folder = process.env.LINIE_SCREENSHOTS;
     for (const colorScheme of folder ? (['light', 'dark'] as const) : []) {
@@ -350,6 +445,15 @@ test('has help that can be read, followed and searched', async () => {
   await expect(title).toHaveText('What Linie does');
   await expect(chosen).toContainText('What Linie does');
   await picture('welcome');
+  // It starts where the search field does, and its list scrolls at the edge of the column.
+  const search = page.getByRole('combobox', { name: 'Search everything' });
+  const heading = help.getByRole('heading', { name: 'Help', exact: true });
+  expect((await heading.boundingBox())?.x).toBe((await search.boundingBox())?.x);
+  const gap = await list.evaluate((column) => {
+    const scroller = column.querySelector('.gk-viewer-scroll') as Element;
+    return column.getBoundingClientRect().right - scroller.getBoundingClientRect().right;
+  });
+  expect(gap).toBeLessThanOrEqual(1);
 
   await article.getByRole('link', { name: 'What Linie can access' }).click();
   await expect(title).toHaveText('What Linie can access');
@@ -367,20 +471,14 @@ test('has help that can be read, followed and searched', async () => {
   await expect(title).toHaveText('Dismissing a finding');
 
   // In a narrow window, one part at a time.
-  const resize = (bounds: { width: number; height: number }) =>
-    app.evaluate(
-      ({ BrowserWindow }, to) =>
-        BrowserWindow.getAllWindows()[0]?.setContentSize(to.width, to.height),
-      bounds,
-    );
-  await resize({ width: 700, height: 600 });
+  await page.setViewportSize({ width: 700, height: 600 });
   await expect(list).toBeHidden();
   await picture('narrow');
   await article.getByRole('button', { name: 'Articles' }).click();
   await expect(article).toBeHidden();
   await list.getByRole('button', { name: /^Findings from AI/ }).click();
   await expect(title).toHaveText('Findings from AI');
-  await resize(size);
+  await page.setViewportSize(SIZE);
   await expect(list).toBeVisible();
   expect(serverHits).toEqual([]);
 });
@@ -433,10 +531,20 @@ test('shows every file with what is known about it', async () => {
   await writeFile(join(project, 'readme.md'), '# Title\n\n<!-- a comment -->\n');
   await writeFile(join(project, 'data.bin'), Buffer.from([1, 0, 2]));
   await page.getByRole('button', { name: /^project/ }).click();
-  await page.getByRole('button', { name: 'Check now' }).click();
-  await expect(page.getByText('Checked 4 of 5 files')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Scan: Project' })).toBeVisible();
+  await page.getByRole('button', { name: 'Choose a scan' }).click();
+  await page.getByRole('menuitemradio', { name: /^Checks only/ }).click();
+  await expect(page.getByText('5 files, last checked')).toBeVisible();
+  const stages = page.getByRole('list', { name: 'How far the files are' });
+  const widthOf = async (part: typeof stages) => (await part.boundingBox())?.width;
+  const tabs = page.getByRole('navigation', { name: 'Views' });
+  expect(await widthOf(page.locator('.linie-main .linie-wall'))).toBe(await widthOf(tabs));
+  await expect(stages.getByRole('listitem')).toHaveText(['4 checked', '1 not text, only recorded']);
 
   await page.getByRole('button', { name: 'Files', exact: true }).click();
+  // The wall belongs to the findings.
+  await expect(stages).toBeHidden();
+  await expect(page.getByText('5 files, last checked')).toBeHidden();
   const tree = page.getByRole('tree', { name: 'Files' });
   const row = (name: string) => tree.getByRole('treeitem').filter({ hasText: name });
   await expect(tree.getByRole('treeitem')).toHaveCount(5);
@@ -469,6 +577,10 @@ test('shows every file with what is known about it', async () => {
 
   const about = page.getByRole('region', { name: 'About this file' });
   await expect(about).toContainText('No model has read this file.');
+  // Its scroll bar is at the edge of the window.
+  expect(
+    await about.evaluate((pane) => innerWidth - pane.getBoundingClientRect().right),
+  ).toBeLessThan(1);
   await expect(about).toContainText('200');
   await expect(about).toContainText('process');
   // Picking a finding scrolls to its line and points at it.
@@ -511,6 +623,27 @@ test('shows every file with what is known about it', async () => {
   if (process.env.LINIE_SCREENSHOTS) {
     await page.screenshot({ path: join(process.env.LINIE_SCREENSHOTS, 'findings-view.png') });
   }
+
+  // Starting over forgets what was found until a scan works it out again. Linie asks first.
+  const asked = page.evaluate(
+    () =>
+      new Promise<string>((resolve) => {
+        const ask = globalThis.confirm;
+        globalThis.confirm = (question) => {
+          globalThis.confirm = ask;
+          resolve(String(question));
+          return true;
+        };
+      }),
+  );
+  await page.getByRole('button', { name: 'Choose a scan' }).click();
+  await page.getByRole('menuitem', { name: /^Discard previous scan results/ }).click();
+  expect(await asked).toContain('Other projects with the same files lose those results too.');
+  await expect(stages.getByRole('listitem')).toHaveText(['5 not checked yet']);
+  await expect(page.getByText('No findings here.')).toBeVisible();
+  // It is not a way to scan, so the button keeps the last one.
+  await page.getByRole('button', { name: 'Scan: Checks only' }).click();
+  await expect(stages.getByRole('listitem')).toHaveText(['4 checked', '1 not text, only recorded']);
   page.off('console', listen);
   page.off('pageerror', fail);
   expect(complaints).toEqual([]);
@@ -524,7 +657,7 @@ test('looks inside a release file', async () => {
   await page.getByRole('button', { name: 'Add…' }).click();
   await page.getByRole('button', { name: 'Choose file…' }).click();
   await expect(page.getByRole('heading', { name: 'release.gz' })).toBeVisible();
-  await expect(page.getByText('Checked 1 of 1 file')).toBeVisible();
+  await expect(page.getByText('1 file, last checked')).toBeVisible();
 });
 
 test('goes home, and finds things from the title bar', async () => {
@@ -569,7 +702,10 @@ test('goes home, and finds things from the title bar', async () => {
   await expect(hits).toBeHidden();
   await search.fill('project');
   await hits.getByRole('option').first().click();
-  await expect(page.getByRole('heading', { name: 'project', exact: true })).toBeVisible();
+  const heading = page.getByRole('heading', { name: 'project', exact: true });
+  await expect(heading).toBeVisible();
+  // The search field starts where the page does.
+  expect((await search.boundingBox())?.x).toBe((await heading.boundingBox())?.x);
 });
 
 test('reads a website only after the user agrees to the address', async () => {
@@ -620,11 +756,318 @@ test('reads a website only after the user agrees to the address', async () => {
     await answerQuestion(0);
     await page.getByRole('button', { name: 'Read site…' }).click();
     await expect(page.getByRole('heading', { name: host })).toBeVisible();
-    await expect(page.getByText('Checked 2 of 2 files')).toBeVisible();
+    await expect(page.getByText('2 files, last checked')).toBeVisible();
     expect(hits).toContain('GET /');
     expect(hits.every((hit) => hit.startsWith('GET '))).toBe(true);
   } finally {
     website.close();
+  }
+});
+
+test('investigates a project with files the user attaches', async () => {
+  const access = join(scratch, 'access.log');
+  const errors = join(scratch, 'error.log');
+  await writeFile(access, '10.0.0.1 GET /admin?debug=1 200\n10.0.0.1 GET /export 200\n');
+  await writeFile(errors, 'TypeError: x is not a function\n');
+  const send = (event: object) =>
+    app.evaluate(
+      ({ BrowserWindow }, message) =>
+        BrowserWindow.getAllWindows()[0]?.webContents.send('host:event', message),
+      event,
+    );
+  const chooseModel = async (model: string | null) => {
+    await page.evaluate(
+      (id) => Reflect.get(globalThis, 'linieHost').changeSettings({ model: id }),
+      model,
+    );
+    await send({ type: 'models', change: { kind: 'models' } });
+  };
+  const answerQuestion = (response: number) =>
+    app.evaluate(({ dialog }, answer) => {
+      Reflect.set(globalThis, 'lastQuestion', null);
+      Object.assign(dialog, {
+        showMessageBox: async (_window: unknown, question: { message: string }) => {
+          Reflect.set(globalThis, 'lastQuestion', question.message);
+          return { response: answer };
+        },
+      });
+    }, response);
+  const lastQuestion = () => app.evaluate(() => Reflect.get(globalThis, 'lastQuestion'));
+  /** Drop files from the disk on the message box, as a person would from a file manager. */
+  const drop = async (paths: string[]) => {
+    await page.evaluate(() => {
+      const input = document.createElement('input');
+      input.type = 'file';
+      input.multiple = true;
+      input.id = 'e2e-files';
+      input.hidden = true;
+      document.body.append(input);
+    });
+    await page.setInputFiles('#e2e-files', paths);
+    await page.evaluate(() => {
+      const input = document.getElementById('e2e-files') as HTMLInputElement;
+      const carried = new DataTransfer();
+      for (const file of input.files ?? []) carried.items.add(file);
+      input.remove();
+      const form = document.querySelector('.linie-investigate form.gk-chat-composer');
+      for (const type of ['dragover', 'drop']) {
+        form?.dispatchEvent(
+          new DragEvent(type, { dataTransfer: carried, bubbles: true, cancelable: true }),
+        );
+      }
+    });
+  };
+
+  await page.getByRole('button', { name: /^project/ }).click();
+  const views = page.getByRole('navigation', { name: 'Views' });
+  await views.getByRole('button', { name: 'Investigate', exact: true }).click();
+  const tab = page.getByRole('region', { name: 'Investigate' });
+  await expect(tab.getByText('Investigating needs a model.')).toBeVisible();
+  await expect(tab.getByText('Choose a model in the AI settings first.')).toBeVisible();
+  await expect(tab.getByRole('button', { name: 'Write a remediation report' })).toBeVisible();
+
+  await chooseModel('m');
+  await expect(tab.getByText('Investigating needs a model.')).toBeHidden();
+  const waiting = tab.getByRole('list', { name: 'Attached' });
+
+  // Attaching by the dialog starts the conversation.
+  await answerDialog('showOpenDialog', access);
+  await tab.getByRole('button', { name: 'Attach files…' }).click();
+  await expect(waiting).toContainText('access.log');
+  await expect(waiting).toContainText('2 lines');
+
+  // A drop names files the page could not, so the app asks, and attaches only what the user agrees to.
+  await answerQuestion(1);
+  await drop([errors]);
+  await expect.poll(lastQuestion).toBe('Attach this file?');
+  await expect(waiting.getByRole('listitem')).toHaveCount(1);
+  await answerQuestion(0);
+  await drop([errors]);
+  await expect(waiting).toContainText('error.log');
+  await expect(waiting.getByRole('listitem')).toHaveCount(2);
+
+  // Files that the page made up have no place on the disk, so nothing is asked or attached.
+  await answerQuestion(0);
+  const made = await page.evaluate(async () => {
+    const select = document.querySelector('.linie-investigate select') as HTMLSelectElement;
+    const file = new File(['made up'], 'made.log');
+    return Reflect.get(globalThis, 'linieHost').attachDroppedFiles(select.value, [file]);
+  });
+  expect(made).toEqual([]);
+  expect(await lastQuestion()).toBeNull();
+
+  await tab.getByRole('button', { name: /^Attachments/ }).click();
+  const table = tab.getByRole('table');
+  await expect(table).toContainText('access.log');
+  await expect(table).toContainText('goes with the next message');
+  await waiting.getByRole('button', { name: 'Remove error.log' }).click();
+  await expect(waiting.getByRole('listitem')).toHaveCount(1);
+  await expect(table).not.toContainText('error.log');
+
+  // A finding leads to a new conversation about it, with the question written but not sent.
+  await views.getByRole('button', { name: 'Findings', exact: true }).click();
+  await page
+    .getByRole('article', { name: 'Selected finding' })
+    .getByRole('button', { name: 'Investigate with AI…' })
+    .click();
+  await expect(tab).toBeVisible();
+  await expect(tab.getByText(/^About the finding “/)).toBeVisible();
+  await expect(tab.getByLabel(/^Ask about this project/)).toHaveValue(/Is this finding real/);
+  await expect(waiting).toBeHidden();
+  // The first conversation is still there, with its file.
+  await tab
+    .getByRole('combobox', { name: 'Conversation' })
+    .selectOption({ label: 'New investigation' });
+  await expect(waiting).toContainText('access.log');
+  await expect(tab.getByLabel(/^Ask about this project/)).toHaveValue('');
+
+  if (process.env.LINIE_SCREENSHOTS) {
+    await page.screenshot({ path: join(process.env.LINIE_SCREENSHOTS, 'investigate.png') });
+  }
+  await chooseModel(null);
+  expect(serverHits).toEqual([]);
+});
+
+test('shows what the model thinks, its tool calls and its answer, in the order they came', async () => {
+  const send = (event: object) =>
+    app.evaluate(
+      ({ BrowserWindow }, message) =>
+        BrowserWindow.getAllWindows()[0]?.webContents.send('host:event', message),
+      event,
+    );
+  await page.evaluate(() => Reflect.get(globalThis, 'linieHost').changeSettings({ model: 'm' }));
+  await send({ type: 'models', change: { kind: 'models' } });
+  // No model runs here, so the test answers in the engine's place, and puts the engine back after.
+  await app.evaluate(({ ipcMain }) => {
+    const handlers = Reflect.get(ipcMain, '_invokeHandlers') as Map<string, unknown>;
+    Reflect.set(globalThis, 'engineAsks', handlers.get('investigation:ask'));
+    ipcMain.removeHandler('investigation:ask');
+    ipcMain.handle('investigation:ask', (_event, id: string) => {
+      Reflect.set(globalThis, 'asked', id);
+      return { ok: true, value: 'turn-e2e' };
+    });
+  });
+  try {
+    const tab = page.getByRole('region', { name: 'Investigate' });
+    const message = tab.getByLabel(/^Ask about this project/);
+    await message.fill('Who can export data?');
+    await message.press('Enter');
+    const asked = () => app.evaluate(() => Reflect.get(globalThis, 'asked') as string | undefined);
+    await expect.poll(asked).toBeTruthy();
+    const investigationId = (await asked()) as string;
+    const happen = (event: object) => send({ type: 'investigation', investigationId, event });
+
+    const turnId = 'turn-e2e';
+    const record = {
+      id: turnId,
+      question: 'Who can export data?',
+      attachments: [],
+      answer: '',
+      status: 'answering',
+      error: null,
+      steps: [],
+      parts: [],
+      issues: [],
+      notes: [],
+      sections: [],
+      finish: null,
+      tokens: null,
+      window: null,
+      model: 'm',
+      snapshotId: 1,
+      startedAt: Date.now(),
+      endedAt: null,
+    };
+    const grep = {
+      callId: 'c1',
+      tool: 'grep',
+      input: '{"pattern":"exportAll"}',
+      summary: 'Searched for exportAll: 2 lines',
+      state: 'done',
+      durationMs: 12,
+      resultChars: 180,
+      cut: false,
+    };
+    const read = {
+      ...grep,
+      callId: 'c2',
+      tool: 'read_lines',
+      input: '{"path":"src/routes.js"}',
+      summary: 'Read src/routes.js from line 1',
+    };
+    const note = {
+      ...grep,
+      callId: 'c3',
+      tool: 'note',
+      input: JSON.stringify({ text: 'exportAll checks no session.', paths: ['src/routes.js'] }),
+      summary: 'Took a note',
+      state: 'failed',
+      resultChars: 120,
+      error: 'The arguments do not fit: text has 812 characters, and at most 500 fit.',
+    };
+    await happen({ type: 'turn', turn: record });
+    await happen({
+      type: 'reasoning',
+      turnId,
+      text: 'The log shows GET /export from one address.\nFind the route that serves it.',
+    });
+    const answer = tab.locator('.gk-chat-answer').last();
+    const thinking = answer.locator('.gk-chat-thinking').first();
+    await expect(thinking).toContainText('Thinking…');
+    await expect(thinking).toContainText('Find the route that serves it.');
+    if (process.env.LINIE_SCREENSHOTS) {
+      await page.screenshot({
+        path: join(process.env.LINIE_SCREENSHOTS, 'investigate-thinking.png'),
+      });
+    }
+
+    await happen({ type: 'text', turnId, text: 'Let me look at the export route.' });
+    await happen({
+      type: 'step',
+      turnId,
+      step: { ...grep, state: 'running', durationMs: null, resultChars: null },
+    });
+    await expect(answer).toContainText('Searched for exportAll');
+    await happen({ type: 'step', turnId, step: grep });
+    await happen({ type: 'step', turnId, step: read });
+    await happen({ type: 'step', turnId, step: note });
+    await happen({ type: 'reasoning', turnId, text: 'Nothing checks the user before exportAll.' });
+    await happen({ type: 'text', turnId, text: 'The **export** route is open to anyone.' });
+    await happen({
+      type: 'turn',
+      turn: {
+        ...record,
+        status: 'done',
+        answer: 'Let me look at the export route.The **export** route is open to anyone.',
+        steps: [grep, read, note],
+        parts: [
+          {
+            kind: 'reasoning',
+            text: 'The log shows GET /export from one address.\nFind the route that serves it.',
+          },
+          { kind: 'text', text: 'Let me look at the export route.' },
+          { kind: 'steps', callIds: ['c1', 'c2', 'c3'] },
+          { kind: 'reasoning', text: 'Nothing checks the user before exportAll.' },
+          { kind: 'text', text: 'The **export** route is open to anyone.' },
+        ],
+        finish: 'stop',
+        endedAt: Date.now(),
+      },
+    });
+
+    await expect(answer).toHaveAttribute('aria-busy', 'false');
+    const order = await answer.evaluate((node) =>
+      [...node.children].map((child) => child.className),
+    );
+    expect(order).toEqual([
+      'gk-chat-speaker',
+      'gk-chat-thinking',
+      'gk-chat-part',
+      'gk-chat-steps',
+      'gk-chat-thinking',
+      'gk-chat-part',
+    ]);
+    // Thoughts close once the answer is done, and open on request.
+    await expect(answer.locator('.gk-chat-thinking summary').first()).toHaveText(
+      'Thoughts 14 words',
+    );
+    await expect(answer.getByText('Find the route that serves it.')).toBeHidden();
+    await answer.locator('.gk-chat-thinking summary').first().click();
+    await expect(answer.getByText(/Find the route that serves it\./)).toBeVisible();
+    // The tools it used are named, each once, without what they were given, and
+    // the closed line says that one failed.
+    const steps = answer.locator('.gk-chat-steps > details > summary');
+    await expect(steps).toHaveText('Used 3 tools: Searched, Read files, Took notes 1 failed');
+    await steps.click();
+    // Opened, a failed call says why, and its arguments read by name.
+    const failed = answer.locator('.gk-chat-step[data-state="error"]');
+    await expect(failed.locator('.gk-chat-step-error')).toHaveText(note.error);
+    await failed.locator('summary').click();
+    await expect(failed.locator('.gk-chat-step-fields dt')).toHaveText(['Note', 'Files']);
+    await expect(failed.locator('.gk-chat-step-fields dd').first()).toHaveText(
+      'exportAll checks no session.',
+    );
+    // The answer says which model gave it, and the question when it was asked.
+    await expect(answer.locator('.gk-chat-speaker')).toHaveText('m');
+    await expect(tab.locator('.gk-chat-question time').last()).toHaveAttribute(
+      'datetime',
+      /^\d{4}-\d\d-\d\dT/,
+    );
+    // Words are drawn as Markdown, in which nothing can act.
+    await expect(answer.locator('.gk-chat-part strong')).toHaveText('export');
+
+    if (process.env.LINIE_SCREENSHOTS) {
+      await tab
+        .locator('.linie-chat-scroll')
+        .evaluate((scroller) => scroller.scrollTo(0, scroller.scrollHeight));
+      await page.screenshot({ path: join(process.env.LINIE_SCREENSHOTS, 'investigate-turn.png') });
+    }
+  } finally {
+    await app.evaluate(({ ipcMain }) => {
+      const handlers = Reflect.get(ipcMain, '_invokeHandlers') as Map<string, unknown>;
+      handlers.set('investigation:ask', Reflect.get(globalThis, 'engineAsks'));
+    });
+    await page.evaluate(() => Reflect.get(globalThis, 'linieHost').changeSettings({ model: null }));
   }
 });
 
@@ -638,12 +1081,19 @@ test('refuses malformed calls from the page', async () => {
       () => host.removeCorpus('x', 'extra'),
       () => host.saveReport('x', 'exe'),
       () => host.decideFinding('x', 'y', { state: 'accepted', note: '', more: 1 }),
+      () => host.askInvestigation('investigation-1', '', []),
+      () => host.askInvestigation('investigation-1', 'x'.repeat(40_000), []),
+      () => host.askInvestigation('../../etc', 'Why?', []),
+      () => host.startInvestigation('x', { path: '/etc/passwd', finding: 'f' }),
+      () => host.saveInvestigationReport('investigation-1', 'exe'),
+      () => host.detachFiles('investigation-1', []),
       () => host.getResult('no-such-corpus'),
     ];
     return Promise.all(attempts.map((attempt) => attempt().catch((error) => error.message)));
   });
-  for (const message of results.slice(0, 6)) expect(message).toContain('malformed IPC call');
-  expect(results[6]).toBe('There is no corpus named "no-such-corpus"');
+  const refused = results.slice(0, -1);
+  for (const message of refused) expect(message).toContain('malformed IPC call');
+  expect(results.at(-1)).toBe('There is no corpus named "no-such-corpus"');
 });
 
 test('isolates and sandboxes the page', async () => {

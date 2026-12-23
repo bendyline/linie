@@ -13,3 +13,5 @@ Below a finding are two buttons, and a note for whoever wonders about it later:
 
 Both hide the finding. It stays on record: check **Dismissed** above the list to see it, and choose **Show again** to bring it
 back.
+
+Text in the **Wording** tab has buttons of its own. See [Wording](wording.md).

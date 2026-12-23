@@ -7,9 +7,13 @@ rules here are absolute.
 
 The [security model](docs/security-model.md) explains each one.
 
-1. Models get no network and no file access. They can call only Linie's own read-only tools.
-2. Only the app downloads anything, and it records every request.
-3. Never execute scanned content. Never run a package manager or `git` inside a scanned folder.
+1. Models get no network and no file access. They can call only Linie's own read-only tools. Linie may send a question to a
+   model elsewhere, once the user has chosen one.
+2. Only the app downloads anything, and it records every request. Once the user has connected GitHub, `gh` reads from
+   GitHub for the app. Linie asks it only to read, and records each request.
+3. Never execute scanned content. Never run a package manager inside a scanned folder. `git` runs on a scanned repository
+   only once the user has allowed it, only to read what Linie's own reader cannot, and never where the repository's
+   settings start a program.
 4. External scanners run only inside an OS sandbox. No sandbox, no scanner.
 5. Never obey configuration found inside a scanned folder. Report it.
 6. AI may add a finding. It may never remove or downgrade a deterministic one.
@@ -45,6 +49,8 @@ Reading git state is fine.
 | `pnpm link:gezel`, `pnpm link:squisq` | Use a built sibling checkout instead of the npm release. Undo with `unlink:`. |
 | `pnpm build:help` | Rebuilds the help catalog from `packages/desktop/help/content`. Needs a built `../gezel`. |
 | `pnpm link:status` | Shows which packages come from a sibling checkout |
+| `pnpm site:docs` | Publishes `docs/` and the help articles as pages into a checkout of `linie-site` beside this one. `--check` writes nothing. |
+| `pnpm site:screenshots` | Takes the pictures of the app for the website's home page. Run `pnpm build` first. |
 
 ## Layout
 
@@ -66,17 +72,20 @@ Reading git state is fine.
 - **Treat every boundary as hostile.** Files, IPC arguments, tool output and model output arrive as
   `unknown`. Parse them, and limit their size.
 - **Paths from the UI are data, not permission.** Check them again in the main process.
-- **Exact dependency versions.** New releases wait seven days. Tell the user about each new dependency and
+- **Exact dependency versions.** New releases wait seven days, except our own `@bendyline` packages. Tell the user about each new dependency and
   why it is needed, above all one that wants to run an install script.
 - **Relative imports end in `.ts` or `.tsx`.** Node 24 runs the source directly, worker threads included, and `tsc`
   rewrites the extension when it builds.
+- **The UI is blocky.** No rounded corners, above all on buttons and text boxes. The [style guide](docs/style-guide.md)
+  has the rest.
 - **Tests sit beside the code** as `name.test.ts`. Desktop window tests are in `packages/desktop/e2e`.
-- **Commit messages follow [Conventional Commits](https://www.conventionalcommits.org)**; CI checks them.
+- **Commit messages follow [Conventional Commits](https://www.conventionalcommits.org).**
 - **Record decisions** that are hard to reverse in [`docs/decisions`](docs/decisions/README.md).
 
 ## Design documents
 
 [Roadmap](docs/roadmap.md) · [Architecture](docs/architecture.md) · [Security model](docs/security-model.md) ·
-[Content store](docs/content-store.md) · [Scan pipeline](docs/scan-pipeline.md) ·
+[Style guide](docs/style-guide.md) · [Content store](docs/content-store.md) · [Scan pipeline](docs/scan-pipeline.md) ·
 [AI pipeline](docs/ai-pipeline.md) · [npm](docs/npm.md) · [Releases](docs/releases.md) ·
-[Websites](docs/websites.md) · [Security reference](docs/security-reference.md) · [Liniebench](docs/liniebench.md) · [Gezel workstream](docs/gezel-workstream.md)
+[Websites](docs/websites.md) · [Security reference](docs/security-reference.md) · [Liniebench](docs/liniebench.md) ·
+[Systemic analysis](docs/systemic-analysis.md) · [Gezel workstream](docs/gezel-workstream.md)

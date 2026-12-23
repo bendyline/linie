@@ -5,15 +5,19 @@ import {
   type CorpusSummary,
   type LinieHost,
   type ScanProgress,
+  belongsTo,
+  isComparison,
+  isPartOf,
   modelLabel,
 } from '@bendyline/linie';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AddDialog } from './add-dialog.tsx';
+import { busyAfter } from './busy.ts';
 import { CatalogPage } from './catalog-page.tsx';
 import { CorpusView } from './corpus-view.tsx';
 import { ErrorMessage } from './error-message.tsx';
 import { Home } from './home.tsx';
-import { progressLabel } from './progress-bar.tsx';
+import { transferLabel } from './progress-bar.tsx';
 import { ReferencePage } from './reference-page.tsx';
 import type { Target } from './search.tsx';
 import { SettingsDialog, type SettingsTab } from './settings-dialog.tsx';
@@ -42,6 +46,8 @@ export function LinieApp({ host, appInfo }: LinieAppProps) {
     security: null,
   });
   const visits = useRef(0);
+  /** The step that each scan is at. What the one before it found is there to see by then. */
+  const steps = useRef(new Map<string, string>());
   const [isAdding, setIsAdding] = useState(false);
   /** The tab that the settings opened with, or null while they are closed. */
   const [settingsTab, setSettingsTab] = useState<SettingsTab | null>(null);
@@ -57,8 +63,19 @@ export function LinieApp({ host, appInfo }: LinieAppProps) {
       setError((problem as Error).message);
     }
   }, []);
+  /** Counts questions to the host and events, so that an answer is known to be older than an event. */
+  const ticks = useRef(0);
+  /** When the window last heard of each corpus. */
+  const heard = useRef(new Map<string, number>());
   const reload = useCallback(
-    () => attempt(async () => setCorpora(await host.listCorpora())),
+    () =>
+      attempt(async () => {
+        const asked = ++ticks.current;
+        const loaded = await host.listCorpora();
+        setCorpora(loaded);
+        // The window may have missed the start of work that runs, such as when it reloaded.
+        setProgress((current) => busyAfter(current, loaded, asked, heard.current));
+      }),
     [attempt, host],
   );
 
@@ -66,19 +83,27 @@ export function LinieApp({ host, appInfo }: LinieAppProps) {
     void reload();
     return host.onEvent((event) => {
       if (!('corpusId' in event)) return;
-      setProgress((current) => {
-        const next = new Map(current);
-        if (event.type === 'progress') next.set(event.corpusId, event.progress);
-        else next.delete(event.corpusId);
-        return next;
-      });
+      heard.current.set(event.corpusId, ++ticks.current);
       setFailures((current) => {
         const next = new Map(current);
         next.delete(event.corpusId);
         if (event.type === 'changed' && event.error) next.set(event.corpusId, event.error);
         return next;
       });
-      if (event.type === 'changed') void reload();
+      if (event.type === 'progress') {
+        setProgress((current) => new Map(current).set(event.corpusId, event.progress));
+        const { stage, part } = event.progress;
+        const step = `${part} ${stage}`;
+        const before = steps.current.get(event.corpusId);
+        steps.current.set(event.corpusId, step);
+        // A model can take days, so do not wait for the end.
+        if (before !== undefined && before !== step) void reload();
+      } else {
+        // The end of a scan, or a change during one, such as a decision about a finding. Loading
+        // again says which.
+        steps.current.delete(event.corpusId);
+        void reload();
+      }
     });
   }, [host, reload]);
 
@@ -92,6 +117,18 @@ export function LinieApp({ host, appInfo }: LinieAppProps) {
   // One that was removed leads back to the home page.
   const place = typeof page === 'string' ? null : page;
   const selected = place && corpora?.find(({ corpus }) => corpus.id === place.target.corpusId);
+  const part = selected && corpora?.find(({ corpus }) => belongsTo(corpus, selected.corpus));
+  const comparisons =
+    (selected &&
+      corpora?.filter(
+        ({ corpus }) => isComparison(corpus.source) && isPartOf(corpus, selected.corpus),
+      )) ||
+    [];
+  /** A part the window has not heard of yet would lead to the home page. */
+  const openAdded = async (corpusId: string) => {
+    await reload();
+    open({ corpusId });
+  };
   const openCorpus = (corpusId: string) => {
     if (corpusId !== selected?.corpus.id) open({ corpusId });
   };
@@ -100,9 +137,9 @@ export function LinieApp({ host, appInfo }: LinieAppProps) {
     setPage(catalog);
   };
   const { download, problem, settings } = control;
-  const wentWrong = problem !== null && !settingsTab;
+  const wentWrong = (problem !== null || control.hasFailedDownload) && !settingsTab;
   const model = download
-    ? progressLabel(download.progress)
+    ? transferLabel(download)
     : settings?.modelName || modelLabel(settings?.model ?? '');
   const settingsNote =
     wentWrong && !download ? 'Something went wrong' : model ? `Model: ${model}` : null;
@@ -112,7 +149,9 @@ export function LinieApp({ host, appInfo }: LinieAppProps) {
       <TitleBar
         host={host}
         isHome={!selected && typeof page !== 'string'}
-        hasModel={settings?.model != null}
+        hasModel={settings?.model != null && settings.elsewhere === null}
+        elsewhere={settings?.elsewhere ?? null}
+        onElsewhere={() => setSettingsTab('AI')}
         onHome={() => setPage(null)}
         onOpen={open}
       />
@@ -124,7 +163,10 @@ export function LinieApp({ host, appInfo }: LinieAppProps) {
         openCatalog={typeof page === 'string' ? page : null}
         hasReference={reference.state?.copy != null || reference.state?.canUpdate === true}
         onCatalog={setPage}
-        onSettings={() => setSettingsTab(download || wentWrong ? 'AI' : 'General')}
+        onSettings={() => {
+          setSettingsTab(download || wentWrong ? 'AI' : 'General');
+          control.look();
+        }}
         settingsNote={settingsNote}
         onAdd={() => setIsAdding(true)}
       />
@@ -155,10 +197,21 @@ export function LinieApp({ host, appInfo }: LinieAppProps) {
               summary={selected}
               target={place.target}
               progress={progress.get(selected.corpus.id) ?? null}
+              partProgress={(part && progress.get(part.corpus.id)) ?? null}
+              comparisons={comparisons}
+              isGitHubConnected={settings?.github != null}
               failure={failures.get(selected.corpus.id) ?? null}
               attempt={attempt}
               hasModel={control.settings?.model !== null}
+              model={
+                settings?.model
+                  ? { id: settings.model, name: settings.modelName || modelLabel(settings.model) }
+                  : null
+              }
               onChooseModel={() => setSettingsTab('AI')}
+              onOpen={open}
+              onAdded={openAdded}
+              onSettingsChanged={control.reload}
               onRemoved={reload}
             />
           </OpenReference.Provider>
@@ -185,6 +238,10 @@ export function LinieApp({ host, appInfo }: LinieAppProps) {
           appInfo={appInfo}
           control={control}
           firstTab={settingsTab}
+          onHelp={(articleId) => {
+            setSettingsTab(null);
+            openArticle('help')(articleId);
+          }}
           onClose={() => setSettingsTab(null)}
         />
       )}

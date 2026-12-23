@@ -12,7 +12,7 @@ const GUARD = 'if host not in HOSTS: abort(400)  # <b>not markup</b>';
 
 const MODEL = {
   ...{ id: 'test:model', name: 'Test', installed: true, downloadBytes: null },
-  ...{ fit: null, recommended: true },
+  ...{ fit: null, recommended: true, toolTurns: true },
 };
 
 /** Claims something about one file, and then points at the line in the other that prevents it. */
@@ -51,7 +51,7 @@ test('shows the line that may prevent a finding next to it', async () => {
   await writeFile(join(project, 'shop/web.py'), `${GUARD}\n`);
   const engine = new Engine({ home, ai });
   engine.addFolder(project);
-  await engine.scan('project', { profile: 'comprehensive', model: 'test:model' });
+  await engine.scan('project', { profile: 'project', model: 'test:model' });
   await engine.close();
 
   const app = await _electron.launch({
@@ -62,6 +62,10 @@ test('shows the line that may prevent a finding next to it', async () => {
   try {
     const page = await app.firstWindow();
     await page.getByRole('button', { name: /^project 1 finding/ }).click();
+    await expect(page.getByText('A model read 2 of 2 files worth reading')).toBeVisible();
+    await expect(page.getByRole('listitem').filter({ hasText: 'read by AI' })).toHaveText(
+      '2 read by AI',
+    );
     const row = page.getByRole('button', { name: /Fetches any address/ });
     await expect(row).toContainText('shop/worker.py:1, perhaps prevented');
     const detail = page.getByRole('article', { name: 'Selected finding' });

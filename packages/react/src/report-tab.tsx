@@ -38,7 +38,7 @@ export function ReportTab({ host, result, attempt }: ReportTabProps) {
           </button>
         ))}
       </p>
-      {saved && <output>Saved to {saved}</output>}
+      {saved && <output className="linie-saved">Saved to {saved}</output>}
       {report !== null && <Markdown text={report} />}
     </section>
   );

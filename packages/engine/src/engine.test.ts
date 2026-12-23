@@ -24,9 +24,34 @@ it('keeps the choices in a settings file from before a setting existed', () => {
   expect(engine.settings).toEqual({
     model: 'm',
     modelName: null,
+    elsewhere: null,
+    useGezel: false,
     reviewWhen: 'overnight',
     recheckDaily: true,
+    checkWording: true,
+    reviewWording: false,
+    reviewPictures: false,
+    privateNames: [],
+    github: null,
+    git: null,
+    scanners: {},
   });
+});
+
+it('remembers for each project which scan the user chose, also after a restart', async () => {
+  mkdirSync(join(root, 'other'));
+  const { id } = engine.addFolder(join(root, 'app'), { ignore: ['dist'] });
+  engine.addFolder(join(root, 'other'));
+  engine.rememberScan('app', 'core');
+  engine.rememberScan('app', 'full');
+  await engine.close();
+
+  engine = new Engine({ home: join(root, 'home') });
+  expect(engine.corpus(id).settings).toEqual({ ignore: ['dist'], scan: 'full' });
+  expect(engine.corpus('other').settings.scan).toBeUndefined();
+  // What runs by itself or from the command line is not a choice.
+  await engine.scan('other');
+  expect(engine.corpus('other').settings.scan).toBeUndefined();
 });
 
 describe('addFolder', () => {

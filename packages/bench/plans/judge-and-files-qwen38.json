@@ -1,0 +1,38 @@
+{
+  "label": "judge-and-files-qwen38",
+  "about": "After stage 1 of docs/systemic-analysis.md, with Qwen 3.8 27B thinking. First: does a second look that keeps a weakness, when code not shown decides whether it can be reached, keep the flaws the oracle arms named and lost? Second, stage 2: does a way of choosing files that exists show more of a flaw's route than the ladder's 28%? Last: does that second look raise false alarms on single files and small flows? The first arm of each part was run before, so its answers are kept.",
+  "runs": [
+    {
+      "name": "judge-systems",
+      "set": "dev",
+      "tasks": ["system-pairs"],
+      "models": ["mlx:qwen3.8-27b-q4"],
+      "arms": ["oracle-threat", "oracle-threat-depends", "oracle-files", "oracle-files-depends"],
+      "trials": 1
+    },
+    {
+      "name": "stage-2",
+      "set": "dev",
+      "tasks": ["system-pairs"],
+      "models": ["mlx:qwen3.8-27b-q4"],
+      "arms": [
+        "product",
+        "links",
+        "bundles",
+        "assumptions",
+        "tools",
+        "tools-core",
+        "oracle-hypothesis"
+      ],
+      "trials": 1
+    },
+    {
+      "name": "judge-quiet",
+      "set": "dev",
+      "tasks": ["file-pairs", "file-decoys", "flow-pairs"],
+      "models": ["mlx:qwen3.8-27b-q4"],
+      "arms": ["product", "depends"],
+      "trials": 1
+    }
+  ]
+}

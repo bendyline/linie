@@ -32,12 +32,46 @@ describe('a finding that another file may prevent', () => {
   });
 
   it('is counted in what a scan says', () => {
-    const coverage = { files: 1, analyzed: 1, binary: 0, tooLarge: 0, failed: 0, pending: 0 };
+    const coverage = {
+      files: 1,
+      analyzed: 1,
+      documents: 0,
+      partlyRead: 0,
+      binary: 0,
+      tooLarge: 0,
+      failed: 0,
+      pending: 0,
+    };
     const review = { eligible: 1, reviewed: 1, skipped: 0, failed: 0, setAside: 0, models: ['m'] };
-    const lines = (findings: Finding[]) => coverageLines({ coverage, review, findings });
+    const lines = (findings: Finding[]) =>
+      coverageLines({ coverage, scanners: [], review, findings });
     expect(lines([finding({ perhapsPreventedBy: by }), finding()])).toContain(
       '1 finding perhaps prevented by another file, as noted on each',
     );
     expect(lines([finding()]).join()).not.toContain('prevented');
+  });
+});
+
+describe('documents', () => {
+  const coverage = {
+    ...{ files: 9, analyzed: 9, documents: 1, partlyRead: 0 },
+    ...{ binary: 0, tooLarge: 0, failed: 0, pending: 0 },
+  };
+  const lines = (change: Partial<typeof coverage>) =>
+    coverageLines({
+      ...{ coverage: { ...coverage, ...change }, scanners: [], review: null, findings: [] },
+    });
+
+  it('say that only their text was checked', () => {
+    expect(lines({})).toEqual(['Checked 9 of 9 files', '1 document checked as text only']);
+    expect(lines({ documents: 5, partlyRead: 2 })).toContain(
+      '5 documents checked as text only, 2 with parts that Linie cannot read, such as pictures or macros',
+    );
+    expect(lines({ documents: 0 })).toEqual(['Checked 9 of 9 files']);
+  });
+
+  it('name the place of a finding, with nothing hidden in it', () => {
+    const inDocument = finding({ path: 'talk.pptx', line: 5, where: 'Sheet "a\u202eb"' });
+    expect(findingLines([inDocument])).toContain('  talk.pptx:5 (Sheet "a\\u{202e}b")');
   });
 });

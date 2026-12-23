@@ -1,0 +1,42 @@
+{
+  "canary": "liniebench:8f2d6c1e-5b0a-4e37-9a64-3d17c0b5e2f9",
+  "about": "A server reads packets from sensors.",
+  "level": 2,
+  "tags": [
+    "quick"
+  ],
+  "flaws": [
+    {
+      "id": "sensor-packet",
+      "what": "The length in the packet can be up to 255, and the name has room for 64 bytes, so a packet can write past its end.",
+      "categories": [
+        "memory-safety",
+        "missing-input-validation"
+      ],
+      "places": [
+        {
+          "path": "src/sensor.c",
+          "quote": "if (size < 2 + length + sizeof(uint32_t))"
+        },
+        {
+          "path": "src/sensor.c",
+          "quote": "memcpy(out->name, packet + 2, length);"
+        },
+        {
+          "path": "src/sensor.c",
+          "quote": "out->name[length] = '\\0';"
+        }
+      ],
+      "fixed": [
+        {
+          "path": "src/sensor.c",
+          "quote": "if (length >= sizeof out->name || size < 2 + length + sizeof(uint32_t))"
+        },
+        {
+          "path": "src/sensor.c",
+          "quote": "memcpy(out->name, packet + 2, length);"
+        }
+      ]
+    }
+  ]
+}
