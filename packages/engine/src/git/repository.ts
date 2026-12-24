@@ -11,7 +11,7 @@ import {
 import { join } from 'node:path';
 import { inflateSync } from 'node:zlib';
 import { type GitBranch, LinieError } from '@bendyline/linie';
-import { readGitConfig, settingOf } from './config.ts';
+import { readGitConfig, settingOf } from '../analyzers/git-config.ts';
 import { type GitLocation, locateGit, readText } from './locate.ts';
 import {
   type CommitObject,

@@ -47,7 +47,7 @@ commit. Two programs go further, once the user allows each one ([0015](decisions
   its settings and hooks, and no model does. In a package, a release or a website, `.git` came from someone else and could hide
   code, so there a model may read the code in it.
 - **A link to a repository elsewhere is not followed.** A `.git` file may name a folder outside the project only if that
-  folder names it back, as a worktree's does.
+  folder names it back, as a worktree's does. A scan reports a `.git` file that leads to a place it did not check.
 
 ## Models elsewhere
 

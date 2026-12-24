@@ -149,6 +149,7 @@ describe('snapshotFolder', () => {
       '.git/config.worktree': '2',
       '.git/worktrees/app/HEAD': '3',
       '.git/worktrees/app/config.worktree': '4',
+      '.git/worktrees/app/commondir': '../..',
       '.git/worktrees/app/index': '5',
       // This name has a folder of its own for each part.
       [`${lib}/HEAD`]: '6',
@@ -176,6 +177,7 @@ describe('snapshotFolder', () => {
       `${lib}/config`,
       `${lib}/hooks/post-checkout`,
       `${lib}/modules/deep/config`,
+      '.git/worktrees/app/commondir',
       '.git/worktrees/app/config.worktree',
     ]);
     expect(snapshot.omissions).toEqual([{ path: '.git', reason: 'git-internals' }]);
@@ -215,7 +217,10 @@ describe('snapshotFolder', () => {
     // A junction is the one kind of link Windows lets every user create.
     symlinkSync(join(scratch, 'outside'), join(folder, 'link'), 'junction');
     const { snapshot } = await store.snapshotFolder(addCorpus());
-    expect([...store.listFiles(snapshot.root)]).toMatchObject([{ path: 'link', kind: 'link' }]);
+    const files = [...store.listFiles(snapshot.root)];
+    expect(files).toMatchObject([{ path: 'link', kind: 'link' }]);
+    expect(store.getLinkTarget(files[0]?.hash ?? '')).toContain('/outside');
+    expect(store.getLinkTarget('gone')).toBeNull();
   });
 
   it('fails when the folder is gone, and keeps the last snapshot', async () => {

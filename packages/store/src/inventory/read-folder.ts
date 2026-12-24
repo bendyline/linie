@@ -46,9 +46,17 @@ const TIMESTAMP_SLACK_MS = 2000;
 
 /**
  * Parts of a repository's folder that can make git run commands, there or in the worktrees and
- * submodules it keeps. The rest is git's own storage.
+ * submodules it keeps. `commondir` names the folder that git takes the rest from. What else is there
+ * is git's own storage.
  */
-const GIT_KEPT = new Set(['config', 'config.worktree', 'hooks', 'modules', 'worktrees']);
+const GIT_KEPT = new Set([
+  'commondir',
+  'config',
+  'config.worktree',
+  'hooks',
+  'modules',
+  'worktrees',
+]);
 
 /** Read one folder: hash its files, unless the cache proves they did not change. */
 export function readFolder(request: FolderRequest): FolderReading {

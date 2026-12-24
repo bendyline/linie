@@ -480,6 +480,12 @@ export class ContentStore {
     return diffTrees(this.#readTree, fromRoot, toRoot);
   }
 
+  /** What a link names, as it is written there. */
+  getLinkTarget(hash: string): string | null {
+    const row = this.#db.prepare('SELECT target FROM links WHERE hash = ?').get(hash);
+    return row ? (row.target as string) : null;
+  }
+
   /** The stored result, or undefined when this exact analysis has not run. */
   getResult(key: ResultKey): unknown {
     // Asked once for every file, so preparing it each time would double the work.

@@ -28,8 +28,10 @@ import { type FileReview, FileReviewSchema } from './ai/file-review.ts';
 import { isForReview, isReviewable } from './ai/priority.ts';
 import type { FileAnalysis } from './analyzers/analyze-content.ts';
 import { fileKind, placeOf } from './analyzers/file-kind.ts';
+import type { FoundInPlace } from './analyzers/git-places.ts';
 import { BUILT_IN_VERSION } from './analyzers/version.ts';
 import { latestAssessment } from './assessment.ts';
+import { placesIn } from './git/places.ts';
 import { notesOf } from './notes.ts';
 import { readRecord } from './npm/record.ts';
 import { packageOf, stageOfPackage } from './npm/stage.ts';
@@ -182,6 +184,7 @@ export function collectFindings(
   findings.push(...notFoundIn(findings, investigated));
   const packages = holdsPackages(source) ? packagesIn(store, snapshot.root) : null;
   findings.push(...notedFindings(store, source, snapshot.root, triage));
+  findings.push(...(placeFindingsOfGit(store, snapshot.root, triage) ?? []));
   for (const item of packages ?? []) findings.push(...packageFindings(store, item, triage));
   const shown = findings.filter((finding) => concerns(source, finding)).map(placeIn(source));
   const used = review.reviewed + review.skipped + review.failed > 0;
@@ -253,7 +256,13 @@ export function compareFindings(
     for (const finding of old)
       if (!nowKeys.has(withoutPath(finding))) changes.resolved.push(finding);
   }
-  const noted = [from, to].map(({ root }) => notedFindings(store, source, root, triage));
+  const places = [from, to].map(({ root }) => placeFindingsOfGit(store, root, triage));
+  // What git finds elsewhere is only new if Linie looked there before.
+  const canCompare = places.every((found) => found !== null);
+  const noted = [from, to].map(({ root }, at) => [
+    ...notedFindings(store, source, root, triage),
+    ...((canCompare && places[at]) || []),
+  ]);
   const [had = new Set(), has = new Set()] = noted.map(
     (list) => new Set(list.map((item) => item.fingerprint)),
   );
@@ -469,6 +478,21 @@ function notedFindings(
   return [...Map.groupBy(found, (item) => item.path)].flatMap(([path, items]) => {
     const findings = items.map((item) => item.finding);
     return placeFindings({ path, hash: root }, kind, { status: 'reviewed', findings }, triage);
+  });
+}
+
+/** What git reads and runs from places that one file alone does not show. Null when never checked. */
+function placeFindingsOfGit(
+  store: ContentStore,
+  root: string,
+  triage: ReadonlyMap<string, Triage>,
+): Finding[] | null {
+  const found = placesIn(store, root);
+  if (!found) return null;
+  return [...Map.groupBy(found, (item) => item.path)].flatMap(([path, items]) => {
+    const file = { path, hash: (items[0] as FoundInPlace).file };
+    const findings = items.map((item) => item.finding);
+    return placeFindings(file, BUILT_IN, { status: 'analyzed', findings }, triage);
   });
 }
 

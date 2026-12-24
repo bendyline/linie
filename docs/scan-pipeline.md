@@ -50,6 +50,21 @@ Of a `.git` folder, a scan reads only the settings and the hooks, because git ru
 worktrees and submodules, in `.git/worktrees` and `.git/modules`. The rest, with git's sample hooks, counts as left out.
 [No model](security-model.md#git-and-github) reads any of it.
 
+Git also reads settings and hooks from other places, which no single file shows. So after the checks of single files, one
+check looks at the snapshot as a whole (`git-places.ts`). It follows:
+
+- files that settings include, with `include` or `includeIf`,
+- a `.git` file or link that names another folder, and a `commondir` file that names a shared one,
+- repositories in ordinary folders, such as a bare one. Unlike `.git`, these can come with a clone.
+
+A program that git would start from there is a finding. So is a place that the scan left out or that is outside the folder,
+because nobody checked it. Ordinary worktrees and submodules are quiet, and so are repositories with harmless settings, which
+many projects have as test data. A comparison holds only the files that changed, so there this check sees a repository only
+when its `HEAD` changed too.
+
+Settings are read by git's own rules (`git-config.ts`), because an odd spelling would otherwise hide one. The same reader
+decides whether [`git` may run](security-model.md#git-and-github) in a repository.
+
 The rules live in `packages/engine/src/analyzers`. When one changes, `version.test.ts` asks for a new version number, so
 old results are never mistaken for new ones. Try a change on several real projects before keeping it: a rule that is
 usually wrong teaches people to ignore the rest.

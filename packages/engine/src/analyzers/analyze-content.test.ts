@@ -260,6 +260,8 @@ describe('files that run code by themselves', () => {
     ['.mcp.json', '{"mcpServers":{"a":{"command":"npx"}}}', 'autorun/mcp-server'],
     ['.git/config', '[core]\n\tfsmonitor = ./run.sh\n', 'autorun/git-config'],
     ['.git/config', '[alias]\n\tst = !./run.sh\n', 'autorun/git-config'],
+    // Git does not mind a zero byte, which makes a file look as if it were no text.
+    ['.git/config', '# \0\n[core] fsmonitor = ./run.sh\n', 'autorun/git-config'],
     ['.git/hooks/pre-commit', '#!/bin/sh\n./run.sh\n', 'autorun/git-hook'],
     // Worktrees and submodules have their own.
     ['.git/config.worktree', '[core]\n\tfsmonitor = ./run.sh\n', 'autorun/git-config'],

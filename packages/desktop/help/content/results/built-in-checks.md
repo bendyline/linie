@@ -124,7 +124,10 @@ Files that make something run when you install, open or work in a project:
 - Hooks for AI coding tools, in `.claude` and `.gemini` settings, and programs that AI tools start, in `.mcp.json`.
 - A command that a dev container runs on your computer before it starts.
 - Settings in `.git/config` that run a program, and git hooks, also those of submodules and worktrees. Cloning never creates
-  either of them. The checks read nothing else in `.git`, and no AI model sees any of it.
+  either of them. The checks read nothing else in `.git` but which folder it shares, and no AI model sees any of it.
+- The same settings and hooks in other places that git reads: files that the settings include, a folder that a `.git` file
+  names, and a git repository in an ordinary folder. That last one can come with a clone.
+- Git settings that lead to a place Linie did not check, because it is left out or outside the project. Look there yourself.
 - Lines in a Python `.pth` file that run every time Python starts.
 
 ## Where packages come from

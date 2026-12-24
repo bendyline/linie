@@ -84,6 +84,7 @@ import {
   stageOfTree,
 } from './findings.ts';
 import { commitBehind, firstHolding, hasLine } from './git/origin.ts';
+import { GIT_PLACES } from './git/places.ts';
 import { isGitName } from './git/source.ts';
 import {
   type PickedFile,
@@ -148,6 +149,7 @@ const CORE_FILES = 40;
  */
 const SCAN_ANALYZERS = [
   BUILT_IN,
+  GIT_PLACES,
   WORDING,
   COMMIT_WORDING,
   WORDING_REVIEW,

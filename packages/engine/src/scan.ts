@@ -21,6 +21,7 @@ import { contentRequest } from './content.ts';
 import type { Documents } from './documents.ts';
 import { builtInKey } from './findings.ts';
 import { rangeMessages, snapshotGitRange } from './git/compare.ts';
+import { checkPlaces } from './git/places.ts';
 import { snapshotGitWork } from './git/work.ts';
 import { snapshotPullRequest } from './github/pull-request.ts';
 import { type Downloader, inLanes } from './net/downloader.ts';
@@ -88,12 +89,12 @@ export async function runScan(
     store.updateScan(scan.id, { snapshotId: snapshot.id });
     const { kind } = corpus.source;
     const compared = kind === 'release' || isComparison(corpus.source);
-    const before = compared && snapshot.parentId;
+    // What it is compared with. Otherwise every finding would look new.
+    const before = compared && snapshot.parentId ? store.getSnapshot(snapshot.parentId) : null;
     const roots = [
       snapshot.root,
       ...comparisons.map((comparison) => comparison.before.tree),
-      // What it is compared with. Otherwise every finding would look new.
-      ...(before ? [store.getSnapshot(before)?.root ?? snapshot.root] : []),
+      ...(before ? [before.root] : []),
     ];
     const tally = new Tally(store, corpus.source, snapshot);
     const onProgress = (progress: ScanProgress) =>
@@ -101,6 +102,7 @@ export async function runScan(
     const { documents } = options;
     const job = { signal: options.signal, onProgress, tally };
     await runBuiltInChecks(store, corpus, roots, scan, { ...job, documents });
+    await checkPlaces(store, corpus, before ? [before, snapshot] : [snapshot], options.signal);
     if (options.wording) {
       await runWordingCheck(store, corpus, roots, options.wording, job);
       const messages = await readMessages(corpus, options.programs);

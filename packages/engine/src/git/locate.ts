@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { LinieError } from '@bendyline/linie';
-import { readGitConfig, settingOf } from './config.ts';
+import { readGitConfig, settingOf } from '../analyzers/git-config.ts';
 
 /** Where git keeps what it knows about a folder. */
 export interface GitLocation {

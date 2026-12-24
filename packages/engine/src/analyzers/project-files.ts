@@ -1,4 +1,5 @@
 import type { FileKind } from './file-kind.ts';
+import { gitSettings, runsProgram } from './git-config.ts';
 import type { Rule, SourceText } from './source-text.ts';
 
 const NPM_REGISTRY = 'https://registry.npmjs.org/';
@@ -180,10 +181,6 @@ const INLINE_SUPPRESSION: Rule = {
   cwe: null,
 };
 
-/** Programs that git settings start, apart from ones that are safe and common. */
-export const GIT_RUNS =
-  /^[ \t]*(?:(?:fsmonitor|sshCommand|hooksPath|pager|editor|askPass|gitProxy|textconv|clean|smudge|process|helper|program|external)[ \t]*=[ \t]*(?!true\b|false\b|\.husky\b|git-lfs\b|"?git-lfs\b|less\b|cat\b|manager(?:-core)?\b|osxkeychain\b|store\b|cache\b|!?\/usr\/bin\/gh |$)\S|\w[\w-]*[ \t]*=[ \t]*"?!)/gim;
-
 /** Text in a workflow that a stranger can write. */
 const STRANGER_TEXT =
   /\$\{\{[^}]{0,200}\bgithub\s*\.\s*(?:event\s*\.\s*(?:issue|pull_request|comment|review|review_comment|discussion|head_commit|workflow_run)\b[^}]{0,80}?\.\s*(?:title|body|message|ref|label|head_branch|name|email)|head_ref)\b[^}]{0,200}\}\}/g;
@@ -207,16 +204,10 @@ export function checkProjectFile(source: SourceText, kind: FileKind): void {
       }
       break;
     case 'git-config':
-      source.reportMatches(GIT_CONFIG, GIT_RUNS);
+      checkGitConfig(source);
       break;
     case 'git-hook':
-      // Git ships samples with every new repository. Only exact names run.
-      if (
-        text.startsWith('#!') &&
-        !/^# (?:An example hook|Called by|This is a sample)/m.test(text)
-      ) {
-        source.report(GIT_HOOK, 0);
-      }
+      checkGitHook(source);
       break;
     case 'workflow':
       if (/\bpull_request_target\b/.test(text)) {
@@ -265,6 +256,21 @@ export function checkProjectFile(source: SourceText, kind: FileKind): void {
     INLINE_SUPPRESSION,
     /(?:#|\/\/|\/\*|<!--)[^\n]{0,80}\b(?:nosemgrep|gitleaks:allow|trufflehog:ignore|nosec|NOSONAR|checkov:skip|trivy:ignore|zizmor: ?ignore|lgtm\s*\[)/g,
   );
+}
+
+/** Report the settings that make git start a program. */
+export function checkGitConfig(source: SourceText, rule = GIT_CONFIG): void {
+  for (const setting of gitSettings(source.text)) {
+    if (runsProgram(setting) && !source.report(rule, setting.offset)) return;
+  }
+}
+
+export function checkGitHook(source: SourceText, rule = GIT_HOOK): void {
+  const { text } = source;
+  // Git ships samples with every new repository. Only exact names run.
+  if (text.startsWith('#!') && !/^# (?:An example hook|Called by|This is a sample)/m.test(text)) {
+    source.report(rule, 0);
+  }
 }
 
 const INSTALL_SCRIPTS = ['preinstall', 'install', 'postinstall'];
