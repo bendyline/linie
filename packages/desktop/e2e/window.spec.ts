@@ -103,7 +103,9 @@ test('checks a folder, from adding it to saving a report', async () => {
   await expect(adding).toBeHidden();
 
   await expect(page.getByRole('heading', { name: 'project' })).toBeVisible();
-  await expect(page.getByText('2 files, last checked')).toBeVisible();
+  await expect(page.getByRole('list', { name: 'How far the files are' })).toHaveText('2 checked');
+  // The wall says it all, so nothing below it repeats that.
+  await expect(page.getByRole('main').locator('.linie-status')).toBeHidden();
   const detail = page.getByRole('article', { name: 'Selected finding' });
   await expect(detail).toContainText('Decodes text and runs it as code');
   await expect(detail).toContainText(hostile);
@@ -164,8 +166,8 @@ test('lets only content be selected, not the app around it', async () => {
     return page.evaluate(() => getSelection()?.toString() ?? '');
   };
 
-  const status = page.getByText('2 files, last checked');
-  expect(await drag(status, page.getByText('At least'))).toBe('');
+  const files = page.getByRole('list', { name: 'How far the files are' });
+  expect(await drag(files, page.getByText('At least'))).toBe('');
   const evidence = detail.locator('pre');
   expect(await drag(evidence, evidence)).toContain('eval(');
 
@@ -174,7 +176,7 @@ test('lets only content be selected, not the app around it', async () => {
   const all = await page.evaluate(() => getSelection()?.toString() ?? '');
   expect(all).toContain(await detail.getByRole('heading').innerText());
   expect(all).toContain(project);
-  for (const name of ['At least', 'last checked', 'Remove', 'Settings', 'Accept the risk']) {
+  for (const name of ['At least', '2 checked', 'Remove', 'Settings', 'Accept the risk']) {
     expect(all).not.toContain(name);
   }
   // The text of a list to choose from is never in the result, but could still light up.
@@ -534,17 +536,15 @@ test('shows every file with what is known about it', async () => {
   await expect(page.getByRole('button', { name: 'Scan: Project' })).toBeVisible();
   await page.getByRole('button', { name: 'Choose a scan' }).click();
   await page.getByRole('menuitemradio', { name: /^Checks only/ }).click();
-  await expect(page.getByText('5 files, last checked')).toBeVisible();
   const stages = page.getByRole('list', { name: 'How far the files are' });
+  await expect(stages.getByRole('listitem')).toHaveText(['4 checked', '1 not text']);
   const widthOf = async (part: typeof stages) => (await part.boundingBox())?.width;
   const tabs = page.getByRole('navigation', { name: 'Views' });
   expect(await widthOf(page.locator('.linie-main .linie-wall'))).toBe(await widthOf(tabs));
-  await expect(stages.getByRole('listitem')).toHaveText(['4 checked', '1 not text, only recorded']);
 
   await page.getByRole('button', { name: 'Files', exact: true }).click();
   // The wall belongs to the findings.
   await expect(stages).toBeHidden();
-  await expect(page.getByText('5 files, last checked')).toBeHidden();
   const tree = page.getByRole('tree', { name: 'Files' });
   const row = (name: string) => tree.getByRole('treeitem').filter({ hasText: name });
   await expect(tree.getByRole('treeitem')).toHaveCount(5);
@@ -643,7 +643,7 @@ test('shows every file with what is known about it', async () => {
   await expect(page.getByText('No findings here.')).toBeVisible();
   // It is not a way to scan, so the button keeps the last one.
   await page.getByRole('button', { name: 'Scan: Checks only' }).click();
-  await expect(stages.getByRole('listitem')).toHaveText(['4 checked', '1 not text, only recorded']);
+  await expect(stages.getByRole('listitem')).toHaveText(['4 checked', '1 not text']);
   page.off('console', listen);
   page.off('pageerror', fail);
   expect(complaints).toEqual([]);
@@ -657,7 +657,7 @@ test('looks inside a release file', async () => {
   await page.getByRole('button', { name: 'Add…' }).click();
   await page.getByRole('button', { name: 'Choose file…' }).click();
   await expect(page.getByRole('heading', { name: 'release.gz' })).toBeVisible();
-  await expect(page.getByText('1 file, last checked')).toBeVisible();
+  await expect(page.getByRole('list', { name: 'How far the files are' })).toHaveText('1 checked');
 });
 
 test('goes home, and finds things from the title bar', async () => {
@@ -756,7 +756,7 @@ test('reads a website only after the user agrees to the address', async () => {
     await answerQuestion(0);
     await page.getByRole('button', { name: 'Read site…' }).click();
     await expect(page.getByRole('heading', { name: host })).toBeVisible();
-    await expect(page.getByText('2 files, last checked')).toBeVisible();
+    await expect(page.getByRole('list', { name: 'How far the files are' })).toHaveText('2 checked');
     expect(hits).toContain('GET /');
     expect(hits.every((hit) => hit.startsWith('GET '))).toBe(true);
   } finally {

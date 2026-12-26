@@ -184,6 +184,17 @@ function keepSchedule(): void {
 }
 setInterval(keepSchedule, 60_000);
 
+let chosenModel = engine.settings.model;
+/** Another model has yet to read every file, so what Linie says about each project changes too. */
+function followModel(): void {
+  const { model } = engine.settings;
+  if (model !== chosenModel) {
+    chosenModel = model;
+    allChanged();
+  }
+  keepSchedule();
+}
+
 /** One at a time: they would only compete for the same model. */
 async function reviewNext(): Promise<void> {
   const next = () =>
@@ -244,7 +255,7 @@ async function saveSettings(changes: SettingsChanges): Promise<void> {
     );
   // The engine checks the result before it saves it.
   engine.settings = changeSettings(engine.settings, changes);
-  keepSchedule();
+  followModel();
 }
 
 /**
@@ -254,7 +265,7 @@ async function saveSettings(changes: SettingsChanges): Promise<void> {
 engine.library?.onChange((change) => {
   emit({ type: 'models', change });
   // A first model may have become the chosen one, which lets reviews start.
-  if (change.kind === 'models') keepSchedule();
+  if (change.kind === 'models') followModel();
 });
 
 /** Models come and go with the user's own Gezel, so windows list them again. */
@@ -486,7 +497,7 @@ const methods: EngineMethods = {
   useModelElsewhere: async (id) => {
     // Adding a command line asked a question already. In Gezel, a key may work no more.
     await engine.setUpModel({ model: id, mayLeave: true, check: isThroughGezel(id) });
-    keepSchedule();
+    followModel();
   },
   manageModels,
   reviewModelFiles: (paths) => models().reviewFiles(paths),

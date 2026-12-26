@@ -91,6 +91,11 @@ export function coverageLines({
     ...(review
       ? [
           `A model read ${review.reviewed.toLocaleString('en-US')} of ${count(review.eligible, 'file')} worth reading (${review.models.join(', ')})`,
+          ...(review.outdated > 0
+            ? [
+                `${count(review.outdated, 'file')} read before by another model or with other questions, to be read again`,
+              ]
+            : []),
           ...(review.failed > 0 ? [`${count(review.failed, 'file')} got no usable answer`] : []),
           ...(review.setAside > 0
             ? [`${count(review.setAside, 'concern')} set aside because the code did not show them`]

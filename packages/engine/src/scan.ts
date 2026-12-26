@@ -19,7 +19,7 @@ import type { AnalyzeRequest } from './analyzers/worker.ts';
 import { snapshotRelease } from './archive/release.ts';
 import { contentRequest } from './content.ts';
 import type { Documents } from './documents.ts';
-import { builtInKey } from './findings.ts';
+import { type ReviewQuestion, builtInKey } from './findings.ts';
 import { rangeMessages, snapshotGitRange } from './git/compare.ts';
 import { checkPlaces } from './git/places.ts';
 import { snapshotGitWork } from './git/work.ts';
@@ -61,6 +61,8 @@ export interface ScanOptions {
   reviewWording?: boolean | undefined;
   /** Redraws pictures for a model to look at. Absent while the user does not want that. */
   pictures?: Pictures | undefined;
+  /** What a model is asked about files now, also when none reads any in this scan. */
+  question: ReviewQuestion | null;
   signal?: AbortSignal | undefined;
   onProgress?: ((progress: ScanProgress) => void) | undefined;
 }
@@ -96,7 +98,7 @@ export async function runScan(
       ...comparisons.map((comparison) => comparison.before.tree),
       ...(before ? [before.root] : []),
     ];
-    const tally = new Tally(store, corpus.source, snapshot);
+    const tally = new Tally(store, corpus.source, snapshot, options.question);
     const onProgress = (progress: ScanProgress) =>
       options.onProgress?.({ ...progress, files: tally.counts, packages: tally.packages });
     const { documents } = options;

@@ -6,11 +6,14 @@ import {
   isPartOf,
   printable,
 } from '@bendyline/linie';
+import { Ghosts } from './ghosts.tsx';
 import { amount, inFamilies, partLabel, progressText } from './text.ts';
 import { StepWall } from './wall.tsx';
 
 export interface SidebarProps {
   corpora: readonly CorpusSummary[];
+  /** The list is on its way, so bars stand in for it. */
+  isLoading: boolean;
   progress: ReadonlyMap<string, ScanProgress>;
   selectedId: string | null;
   onSelect(corpusId: string): void;
@@ -27,6 +30,7 @@ export interface SidebarProps {
 export function Sidebar(props: SidebarProps) {
   return (
     <nav className="linie-sidebar" aria-label="What Linie checks">
+      {props.isLoading && <Ghosts />}
       <ul>
         {inFamilies(props.corpora).map((summary) => {
           const { corpus } = summary;

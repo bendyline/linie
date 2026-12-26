@@ -171,7 +171,13 @@ export interface UnreadList {
 export interface ReviewCoverage {
   /** Files a model could usefully read. */
   eligible: number;
+  /** Read by the model that is chosen now, asked as Linie asks it now. */
   reviewed: number;
+  /**
+   * Read only by another model, or when Linie asked something else. A scan reads them again. Until
+   * then, what was found in them stays.
+   */
+  outdated: number;
   /** Too long, or minified. */
   skipped: number;
   /** The model gave no usable answer. Tried again later. */

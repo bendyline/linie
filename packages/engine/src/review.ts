@@ -33,6 +33,8 @@ const MAX_FAILURES_IN_A_ROW = 3;
 
 interface Job extends Candidate {
   hash: string;
+  /** How many files have this content. */
+  files: number;
   key: ResultKey;
   /** The model already tried and gave no usable answer, so others go first. */
   failedBefore: boolean;
@@ -51,9 +53,9 @@ export async function reviewFiles(
     tally: Tally;
   },
 ): Promise<void> {
-  const { jobs, total } = planReviews(store, corpus, snapshot, review);
+  // Counts files that the model read, so that it agrees with what the result says.
+  let { jobs, done, total } = planReviews(store, corpus, snapshot, review);
   const deadline = review.minutes ? Date.now() + review.minutes * 60_000 : Number.POSITIVE_INFINITY;
-  let done = total - jobs.length;
   const report = () => {
     store.updateScan(scan.id, { done, total });
     options.onProgress?.({ stage: 'reviewing', done, total });
@@ -63,7 +65,8 @@ export async function reviewFiles(
   const save = (job: Job, value: FileReview) => {
     store.putResults([{ key: job.key, value }]);
     options.tally.reviewed(job.key, value);
-    done += 1;
+    if (value.status === 'reviewed') done += job.files;
+    else if (value.status === 'skipped') total -= job.files;
     report();
   };
   const reviewOne = async (job: Job, signal: AbortSignal): Promise<void> => {
@@ -145,7 +148,10 @@ export async function askInLanes<Item>(
   stop.signal.throwIfAborted();
 }
 
-/** The files still to review, best first, and all files worth reviewing in the same order. */
+/**
+ * The files still to review, best first, and all files worth reviewing in the same order. `total`
+ * counts the files that the model can read, copies too, and `done` those that it has read.
+ */
 export function planReviews(
   store: ContentStore,
   { source }: Corpus,
@@ -156,13 +162,18 @@ export function planReviews(
     strategy = strategyFor(model),
     reference,
   }: Pick<ReviewOptions, 'model' | 'maxFiles' | 'strategy' | 'reference'>,
-): { jobs: Job[]; total: number; order: string[] } {
+): { jobs: Job[]; done: number; total: number; order: string[] } {
   const changed = changedPaths(store, snapshot);
   const version = fileReviewVersion(strategy, reference);
-  const all = new Map<string, Job & { finished: boolean; priority: number }>();
+  const all = new Map<string, Job & { answer?: FileReview['status']; priority: number }>();
   for (const file of store.listFiles(snapshot.root)) {
     const kind = fileKind(file.path);
-    if (file.kind !== 'file' || all.has(file.hash) || !isForReview(source, file.path)) continue;
+    if (file.kind !== 'file' || !isForReview(source, file.path)) continue;
+    const same = all.get(file.hash);
+    if (same) {
+      same.files += 1;
+      continue;
+    }
     const analysis = store.getResult(builtInKey(file)) as FileAnalysis | undefined;
     if (analysis?.status !== 'analyzed') continue;
 
@@ -185,8 +196,9 @@ export function planReviews(
     all.set(file.hash, {
       ...candidate,
       hash: file.hash,
+      files: 1,
       key,
-      finished: earlier !== undefined && earlier.status !== 'failed',
+      ...(earlier && { answer: earlier.status }),
       failedBefore: earlier?.status === 'failed',
       priority: reviewPriority(candidate),
     });
@@ -194,11 +206,13 @@ export function planReviews(
   const wanted = [...all.values()]
     .sort((a, b) => b.priority - a.priority || (a.path < b.path ? -1 : 1))
     .slice(0, maxFiles);
+  const count = (jobs: readonly Job[]) => jobs.reduce((sum, { files }) => sum + files, 0);
   return {
     jobs: wanted
-      .filter((job) => !job.finished)
+      .filter(({ answer }) => !answer || answer === 'failed')
       .sort((a, b) => Number(a.failedBefore) - Number(b.failedBefore)),
-    total: wanted.length,
+    done: count(wanted.filter(({ answer }) => answer === 'reviewed')),
+    total: count(wanted.filter(({ answer }) => answer !== 'skipped')),
     order: wanted.map((job) => job.path),
   };
 }

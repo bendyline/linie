@@ -9,29 +9,34 @@ import type {
   Snapshot,
 } from '@bendyline/linie';
 import type { ContentStore, SnapshotFile } from '@bendyline/linie-store';
-import type { FileReview } from './ai/file-review.ts';
 import { isForReview } from './ai/priority.ts';
 import { type FileAnalysis, decode } from './analyzers/analyze-content.ts';
 import { fileKind, placeOf } from './analyzers/file-kind.ts';
 import { contentOf, contentRequest } from './content.ts';
 import type { Documents } from './documents.ts';
-import { builtInKey, newestReview, placeIn } from './findings.ts';
+import { type ReviewQuestion, builtInKey, newestReview, placeIn, reviewsOf } from './findings.ts';
 
 /** More than anyone reads, and enough to slow the app down. */
 const MAX_SHOWN_CHARS = 2_000_000;
 
-/** Every file in a snapshot, how its checks went, and whether a model read it. */
+/** Every file in a snapshot, how its checks went, and whether a model answered `question` for it. */
 export function listFiles(
   store: ContentStore,
   source: CorpusSource,
   snapshot: Snapshot,
+  question: ReviewQuestion | null,
 ): FileSummary[] {
   // Files with the same content share one review.
-  const reviews = new Map<string, FileReview['status'] | undefined>();
+  const reviews = new Map<string, FileReviewStatus>();
+  const lookUp = (hash: string): FileReviewStatus => {
+    const { newest, current } = reviewsOf(store, hash, question);
+    return current?.status ?? (newest?.status === 'reviewed' ? 'outdated' : 'unread');
+  };
   const reviewOf = (file: SnapshotFile, status: FileStatus): FileReviewStatus => {
     if (!CAN_BE_REVIEWED.has(status) || !isForReview(source, file.path)) return null;
-    if (!reviews.has(file.hash)) reviews.set(file.hash, newestReview(store, file.hash)?.status);
-    return reviews.get(file.hash) ?? 'unread';
+    const known = reviews.get(file.hash) ?? lookUp(file.hash);
+    reviews.set(file.hash, known);
+    return known;
   };
   return [...store.listFiles(snapshot.root)].map((file) => {
     const status = statusOf(file, analysisOf(store, file));

@@ -63,6 +63,7 @@ import {
 } from '@bendyline/linie-store';
 
 import type { Given } from './ai/assess.ts';
+import { fileReviewVersion } from './ai/file-review.ts';
 import { createGezelPort } from './ai/gezel.ts';
 import type { AiPort, AiRequest, PrepareOptions, TurnRequest } from './ai/port.ts';
 import type { Reference } from './ai/reference.ts';
@@ -78,6 +79,7 @@ import { describeFile, listFiles } from './files.ts';
 import {
   BUILT_IN,
   FILE_REVIEW,
+  type ReviewQuestion,
   collectFindings,
   compareFindings,
   packagesIn,
@@ -305,6 +307,8 @@ export class Engine {
     string,
     { version: string; result: Omit<ScanResult, 'dependencies' | 'git'> }
   >();
+  /** What the last scan of a corpus asked, when it was told which model to use, or how to ask it. */
+  readonly #asked = new Map<string, ReviewQuestion>();
   readonly #user: Pick<Identity, 'userName' | 'computerName'>;
   /** The same for the wording check, before what the user said is OK. */
   readonly #wordings = new Map<
@@ -762,12 +766,17 @@ export class Engine {
     if (corpus.source.kind === 'folder') resolveFolder(corpus.source.path);
     const { profile = 'light', signal, onProgress } = options;
     const review = profile === 'light' ? undefined : await this.#reviewOptions(profile, options);
+    if (review && (options.model || options.strategy)) {
+      const { model, strategy, reference } = review;
+      this.#asked.set(corpus.id, { model, version: fileReviewVersion(strategy, reference) });
+    } else if (review) this.#asked.delete(corpus.id);
     return runScan(this.store, corpus, {
       home: this.home,
       profile,
       signal,
       onProgress,
       review,
+      question: this.#question(corpus),
       downloader: this.downloader,
       programs: this.programs,
       scanners: { scanners: this.#addedScanners(), sandbox: this.#sandbox },
@@ -928,6 +937,19 @@ export class Engine {
     if (!model || !isThroughGezel(model)) return model !== null;
     if (!useGezel || (await this.gezelState()).status !== 'connected') return false;
     return (await this.ai.listModels()).some(({ id }) => id === model);
+  }
+
+  /**
+   * What a model is asked about the files of a corpus now. An answer to anything else is out of date,
+   * and its file is read again. Null when no model is chosen.
+   */
+  #question(corpus: Corpus): ReviewQuestion | null {
+    const asked = this.#asked.get(corpus.id);
+    const { model } = this.settings;
+    if (asked || !model) return asked ?? null;
+    const strategy = strategyFor(model);
+    const reference = strategy.reference === 'none' ? null : this.#reference();
+    return { model, version: fileReviewVersion(strategy, reference) };
   }
 
   /** Files the chosen model has not read yet. Ones it could not answer for do not count. */
@@ -1279,7 +1301,7 @@ export class Engine {
   /** Every file in the latest snapshot and how its checks went. */
   files(nameOrId: string): FileSummary[] {
     const corpus = this.corpus(nameOrId);
-    return listFiles(this.store, corpus.source, this.#snapshot(corpus));
+    return listFiles(this.store, corpus.source, this.#snapshot(corpus), this.#question(corpus));
   }
 
   /** Projects, open findings and files that contain every word of the text. */
@@ -1323,8 +1345,9 @@ export class Engine {
     const health = (last && this.#result(corpus).packages) ?? [];
     const checked = new Map(health.map((item) => [packageId(item), item]));
     const stages = noStages();
+    const question = this.#question(corpus ?? project);
     for (const item of packages) {
-      stages[checked.get(packageId(item))?.stage ?? this.#stageOf(item)] += 1;
+      stages[checked.get(packageId(item))?.stage ?? this.#stageOf(item, question)] += 1;
     }
     const wanted = new Set(packages.map(packageId));
     return {
@@ -1337,11 +1360,11 @@ export class Engine {
   }
 
   /** How far Linie got with a package when it looked at it for another project. */
-  #stageOf(item: LockedPackage): FileStage {
+  #stageOf(item: LockedPackage, question: ReviewQuestion | null): FileStage {
     if (item.elsewhere) return 'failed';
     const tree =
       item.integrity && this.store.knownTree(artifactId(packageId(item), item.integrity));
-    return tree ? stageOfTree(this.store, tree) : 'pending';
+    return tree ? stageOfTree(this.store, tree, question) : 'pending';
   }
 
   /** The same without its dependencies, which take longer to look up. */
@@ -1349,7 +1372,9 @@ export class Engine {
     const snapshot = this.#snapshot(corpus, snapshotId);
     const scanners = this.#addedScanners();
     const added = scanners.map(({ id }) => id).join();
-    const version = `${snapshot.id} ${this.store.findingsVersion(corpus.id)} ${added}`;
+    const question = this.#question(corpus);
+    const asked = question && `${question.version} ${question.model}`;
+    const version = `${snapshot.id} ${this.store.findingsVersion(corpus.id)} ${added} ${asked}`;
     const cached = this.#results.get(corpus.id);
     if (cached?.version === version) return { ...cached.result, corpus, snapshot };
 
@@ -1357,7 +1382,7 @@ export class Engine {
     const result = {
       corpus,
       snapshot,
-      ...collectFindings(this.store, corpus.source, snapshot, scanners),
+      ...collectFindings(this.store, corpus.source, snapshot, scanners, question),
       changes: parent && compareFindings(this.store, corpus.source, parent, snapshot, scanners),
     };
     this.#results.set(corpus.id, { version, result });

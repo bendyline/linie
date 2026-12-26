@@ -146,6 +146,10 @@ files count in full: they are what runs. The weights in
 `packages/engine/src/ai/priority.ts` are a first guess. Distance from an entry point, followed through imports, would be a
 good next signal.
 
+An answer counts only for the model that gave it and for what Linie asked. After you choose another model, or an update of
+Linie asks in another way, a scan reads the files again. Until then they count as not read, so the wall and the progress of
+the scan show the same number. What was found in them before stays in the list, and the report says how many files wait.
+
 ## Running in the background
 
 - The desktop app checks a folder when its files change, and npm packages and websites once a day, unless you turn

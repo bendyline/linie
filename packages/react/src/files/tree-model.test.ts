@@ -100,6 +100,7 @@ describe('the file tree', () => {
         file('new/c.ts', 'pending', 'unread'),
         file('new/d.ts', 'analyzed', 'reviewed'),
         file('art/logo.png', 'binary'),
+        file('old/d.js', 'analyzed', 'outdated'),
         file('ops/deploy.sh', 'analyzed', 'reviewed'),
         file('ops/notes/servers.txt'),
         file('ops/logs/last.txt'),
@@ -121,6 +122,10 @@ describe('the file tree', () => {
       'checked: Checked. AI skipped it, as it is too long or minified',
     );
     expect(light('lib/c.js')).toBe('checked: Checked, not read by AI yet');
+    expect(light('old/d.js')).toBe(
+      'checked: Checked. Another AI model read it, or Linie asked other questions then, so AI is to read it again',
+    );
+    expect(light('old')).toBe('checked: All checked. AI read 0 of 1 file');
     expect(light('lib')).toBe('checked: All checked. AI read 1 of 3 files');
     // A single file that was not checked leaves the whole folder hollow.
     expect(light('new/c.ts')).toBe('none: Not checked yet');

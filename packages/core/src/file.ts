@@ -9,10 +9,11 @@ export type FileStatus = 'analyzed' | 'binary' | 'too-large' | 'failed' | 'pendi
 
 /**
  * Whether a model read a file. Null when no model will: Linie has no model read files of its kind,
- * or the built-in checks could not read it either. `unread` is still to come. A model `skipped` one
- * that is too long or minified, and one that `failed` is tried again.
+ * or the built-in checks could not read it either. `unread` is still to come. So is `outdated`, which
+ * another model read, or this one when Linie asked something else. A model `skipped` one that is too
+ * long or minified, and one that `failed` is tried again.
  */
-export type FileReviewStatus = 'reviewed' | 'unread' | 'skipped' | 'failed' | null;
+export type FileReviewStatus = 'reviewed' | 'unread' | 'outdated' | 'skipped' | 'failed' | null;
 
 /** One file in a snapshot, for lists. */
 export interface FileSummary {

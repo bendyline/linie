@@ -104,12 +104,16 @@ export function builtInKey(file: Pick<SnapshotFile, 'path' | 'hash'>) {
   };
 }
 
-/** Combine the stored results for every file in a snapshot. `scanners` are those the user added. */
+/**
+ * Combine the stored results for every file in a snapshot. `scanners` are those the user added. Only
+ * answers to `question` count as read. What others found stays until the file is read again.
+ */
 export function collectFindings(
   store: ContentStore,
   source: CorpusSource,
   snapshot: Snapshot,
   scanners: readonly Scanner[],
+  question: ReviewQuestion | null,
 ): Pick<
   ScanResult,
   'findings' | 'coverage' | 'scanners' | 'review' | 'packages' | 'assessment' | 'askedForHidden'
@@ -129,6 +133,7 @@ export function collectFindings(
   const review: ReviewCoverage = {
     eligible: 0,
     reviewed: 0,
+    outdated: 0,
     skipped: 0,
     failed: 0,
     setAside: 0,
@@ -147,7 +152,7 @@ export function collectFindings(
       const id = packageOf(file.path);
       const files = inPackages.get(id) ?? noStages();
       inPackages.set(id, files);
-      countFile(store, file, analysis, files);
+      countFile(store, file, analysis, files, question);
     }
     if (!analysis) coverage.pending += 1;
     else if (analysis.status === 'too-large') coverage.tooLarge += 1;
@@ -168,10 +173,10 @@ export function collectFindings(
 
     if (analysis?.status !== 'analyzed' || !isForReview(source, file.path)) continue;
     review.eligible += 1;
-    const answer = newestReview(store, file.hash);
-    if (!answer) continue;
-    review[answer.status] += 1;
-    if (answer.status !== 'reviewed') continue;
+    const { newest: answer, current } = reviewsOf(store, file.hash, question);
+    if (current) review[current.status] += 1;
+    else if (answer?.status === 'reviewed') review.outdated += 1;
+    if (answer?.status !== 'reviewed') continue;
     review.setAside += answer.setAside.length;
     if (!review.models.includes(answer.model)) review.models.push(answer.model);
     findings.push(...placeFindings(file, FILE_REVIEW, answer, triage));
@@ -187,7 +192,7 @@ export function collectFindings(
   findings.push(...(placeFindingsOfGit(store, snapshot.root, triage) ?? []));
   for (const item of packages ?? []) findings.push(...packageFindings(store, item, triage));
   const shown = findings.filter((finding) => concerns(source, finding)).map(placeIn(source));
-  const used = review.reviewed + review.skipped + review.failed > 0;
+  const used = review.reviewed + review.outdated + review.skipped + review.failed > 0;
   return {
     findings: shown.sort(worstFirst),
     coverage,
@@ -206,21 +211,27 @@ function countFile(
   file: SnapshotFile,
   analysis: FileAnalysis | undefined,
   files: StageCounts,
+  question: ReviewQuestion | null,
 ): void {
   if (analysis?.status === 'analyzed' && isReviewable(fileKind(file.path))) {
-    files[newestReview(store, file.hash)?.status === 'reviewed' ? 'reviewed' : 'unread'] += 1;
+    const { current } = reviewsOf(store, file.hash, question);
+    files[current?.status === 'reviewed' ? 'reviewed' : 'unread'] += 1;
     return;
   }
   files[analysis?.status ?? 'pending'] += 1;
 }
 
 /** How far Linie is with a package it once downloaded, whatever project that was for. */
-export function stageOfTree(store: ContentStore, tree: string): FileStage {
+export function stageOfTree(
+  store: ContentStore,
+  tree: string,
+  question: ReviewQuestion | null,
+): FileStage {
   const files = noStages();
   for (const file of store.listFiles(tree)) {
     if (file.kind !== 'file') continue;
     const analysis = store.getResult(builtInKey(file)) as FileAnalysis | undefined;
-    countFile(store, file, analysis, files);
+    countFile(store, file, analysis, files, question);
   }
   return stageOfPackage(files);
 }
@@ -291,6 +302,32 @@ export function compareFindings(
 /** The last review of some content by any model. One in an outdated shape counts as none. */
 export function newestReview(store: ContentStore, hash: string): FileReview | undefined {
   return FileReviewSchema.safeParse(store.getNewestResult(hash, FILE_REVIEW)).data;
+}
+
+/** Which model is asked about files now, and the version of what Linie asks it. */
+export interface ReviewQuestion {
+  model: string;
+  version: string;
+}
+
+/**
+ * The last review of some content by any model, and the one that answers the question as it is now.
+ * Without a question, nobody chose a model, so the last one counts.
+ */
+export function reviewsOf(
+  store: ContentStore,
+  hash: string,
+  question: ReviewQuestion | null,
+): { newest: FileReview | undefined; current: FileReview | undefined } {
+  const results = store.listResults(hash, FILE_REVIEW);
+  const newest = FileReviewSchema.safeParse(results[0]?.value).data;
+  if (!question) return { newest, current: newest };
+  // The settings are the kind of file and the model. Copies of a file can be of different kinds.
+  const answer = results.find(
+    ({ version, settings }) =>
+      version === question.version && settings.slice(settings.indexOf(' ') + 1) === question.model,
+  );
+  return { newest, current: FileReviewSchema.safeParse(answer?.value).data };
 }
 
 /** Everything found in one file, by whichever version of the checks looked at it last. */

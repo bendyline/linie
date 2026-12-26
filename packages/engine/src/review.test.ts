@@ -105,6 +105,7 @@ describe('a scan with a model', () => {
     expect(review).toEqual({
       eligible: 1,
       reviewed: 1,
+      outdated: 0,
       skipped: 0,
       failed: 0,
       setAside: 0,
@@ -214,6 +215,72 @@ describe('a scan with a model', () => {
     await scan();
     expect(ai.prompts).not.toHaveLength(0);
     expect(aboutLibraries()).toEqual([]);
+  });
+
+  it('counts as read only what the chosen model answered, asked as it is now', async () => {
+    write({ 'api.js': '// BAD', 'b.js': 'b()', 'copy.js': 'b()', 'min.js': 'x'.repeat(100_000) });
+    engine.settings = { ...engine.settings, model: MODEL.id };
+    const seen: string[] = [];
+    const onProgress = ({ stage, done, total, files }: ScanProgress) => {
+      if (stage === 'reviewing') seen.push(`${done} of ${total}, ${files?.reviewed} read`);
+    };
+    await engine.scan('app', { profile: 'project', onProgress });
+    // The copy counts too, and a file that no model can read does not, so the numbers agree.
+    expect(seen[0]).toBe('0 of 4, 0 read');
+    expect(seen.at(-1)).toBe('3 of 3, 3 read');
+    const read = { eligible: 4, reviewed: 3, outdated: 0, skipped: 1 };
+    expect(engine.result('app').review).toMatchObject(read);
+
+    // Another model has read nothing yet. What the first one found stays until then.
+    engine.settings = { ...engine.settings, model: QWEN };
+    const { review, findings } = engine.result('app');
+    expect(review).toMatchObject({ eligible: 4, reviewed: 0, outdated: 3, skipped: 0 });
+    expect(findings.map(({ rule }) => rule)).toContain('ai/missing-authorization');
+    expect(stageCounts(engine.result('app'))).toMatchObject({ reviewed: 0, unread: 4 });
+    const reviews = () => engine.files('app').map((file) => `${file.path} ${file.review}`);
+    expect(reviews()).toEqual([
+      'api.js outdated',
+      'b.js outdated',
+      'copy.js outdated',
+      'min.js unread',
+    ]);
+
+    // Halfway, the scan and the result say the same.
+    seen.length = 0;
+    const stop = new AbortController();
+    const stopAfterOne = (progress: ScanProgress) => {
+      onProgress(progress);
+      if (progress.stage === 'reviewing' && progress.done > 0) stop.abort();
+    };
+    const half = { profile: 'project', signal: stop.signal, onProgress: stopAfterOne } as const;
+    await expect(engine.scan('app', half)).rejects.toThrow('abort');
+    const { reviewed = 0, outdated = 0 } = engine.result('app').review ?? {};
+    expect(seen[0]).toBe('0 of 4, 0 read');
+    expect(seen.at(-1)).toMatch(new RegExp(`^${reviewed} of \\d, ${reviewed} read$`));
+    expect(reviewed).toBeGreaterThan(0);
+    expect(reviewed + outdated).toBe(3);
+
+    // Back to the first model, whose answers are still there.
+    engine.settings = { ...engine.settings, model: MODEL.id };
+    expect(engine.result('app').review).toMatchObject(read);
+  });
+
+  it('counts answers to an earlier question as out of date', async () => {
+    write({ 'api.js': '// BAD' });
+    engine.settings = { ...engine.settings, model: MODEL.id };
+    await engine.scan('app');
+    const { hash = '' } = (await engine.file('app', 'api.js')) ?? {};
+    const key = { subject: hash, analyzer: 'ai-file-review', version: 'before' };
+    const value = {
+      ...{ status: 'reviewed', model: MODEL.id, purpose: 'Old.', untrustedInput: 'none' },
+      ...{ findings: [], setAside: [] },
+    };
+    engine.store.putResults([{ key: { ...key, settings: `javascript ${MODEL.id}` }, value }]);
+    await engine.scan('app');
+    expect(engine.result('app').review).toMatchObject({ reviewed: 0, outdated: 1 });
+    expect(engine.filesToReview('app')).toBe(1);
+    await engine.scan('app', { profile: 'project' });
+    expect(engine.result('app').review).toMatchObject({ reviewed: 1, outdated: 0 });
   });
 
   it('uses no model unless asked', async () => {

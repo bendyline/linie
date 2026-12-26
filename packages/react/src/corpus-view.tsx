@@ -20,6 +20,7 @@ import { ErrorMessage } from './error-message.tsx';
 import { FilesTab } from './files/files-tab.tsx';
 import { FindingCommit } from './finding-commit.ts';
 import { FindingsTab } from './findings-tab.tsx';
+import { Ghosts } from './ghosts.tsx';
 import { GitTab } from './git-tab.tsx';
 import { InvestigateFrom } from './investigate/investigate-from.ts';
 import { type InvestigateRequest, InvestigateTab } from './investigate/investigate-tab.tsx';
@@ -28,8 +29,8 @@ import { PackagesTab } from './packages-tab.tsx';
 import { ReportTab } from './report-tab.tsx';
 import { ScanButton, firstChoice, scanChoices } from './scan-button.tsx';
 import type { Target } from './search.tsx';
-import { ago, amount, progressText } from './text.ts';
-import { Ground, Wall } from './wall.tsx';
+import { amount, progressText } from './text.ts';
+import { Ground, Wall, WallOutline } from './wall.tsx';
 import { WordingTab } from './wording-tab.tsx';
 
 type Tab =
@@ -93,7 +94,9 @@ export function CorpusView({
   const withModel = (work: () => Promise<unknown>) => (hasModel ? attempt(work) : onChooseModel());
   const { corpus } = summary;
   const isNpm = holdsPackages(corpus.source);
+  /** Null until it is there, and as long as there was no check. */
   const [result, setResult] = useState<ScanResult | null>(null);
+  const [isUnreadable, setIsUnreadable] = useState(false);
   const tabs: Tab[] = [
     ...(isNpm ? ['Packages' as const] : []),
     'Findings',
@@ -152,22 +155,33 @@ export function CorpusView({
   const latest = useRef<Pick<ScanProgress, 'files' | 'packages'>>({});
   if (forFiles) latest.current.files = forFiles.files;
   if (forPackages) latest.current.packages = forPackages.packages;
+  const counts = latest.current.files ?? (result && stageCounts(result));
   const packages = latest.current.packages ?? result?.dependencies?.stages ?? null;
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: `summary` is new after every scan and decision, `changes` after other changes
   useEffect(() => {
     let current = true;
+    setIsUnreadable(false);
     void attempt(async () => {
-      const loaded = await host.getResult(corpus.id);
-      if (!current) return;
-      latest.current = {};
-      setResult(loaded);
+      try {
+        const loaded = await host.getResult(corpus.id);
+        if (!current) return;
+        latest.current = {};
+        setResult(loaded);
+      } catch (problem) {
+        if (current) setIsUnreadable(true);
+        throw problem;
+      }
     });
     return () => {
       current = false;
     };
   }, [host, corpus.id, summary, changes, attempt]);
 
+  // The result takes a moment to load, but the list of everything knows whether there was a check.
+  const isUnchecked = summary.files === null;
+  const isLoading = !result && !isUnchecked && !isUnreadable;
+  const status = result ? warnings(result) : isUnchecked && doing.length === 0 && 'Not checked yet';
   const choices = scanChoices(corpus, result ? result.dependencies : undefined);
   const scan = (profile: ScanProfile) => {
     const start = () => host.startScan(corpus.id, profile);
@@ -257,20 +271,25 @@ export function CorpusView({
         </nav>
 
         {/* Until the first check is done, this is all there is to see on any tab. */}
-        {(tab === 'Findings' || summary.files === null) && (
+        {(tab === 'Findings' || isUnchecked) && (
           <>
             <Wall
               progress={forFiles}
               packagesProgress={forPackages}
-              counts={latest.current.files ?? (result && stageCounts(result))}
+              counts={counts}
               packages={packages}
             />
-            {(result || doing.length === 0) && (
-              <output className="linie-status">
-                {result ? standing(result) : 'Not checked yet'}
-              </output>
-            )}
+            {status && <output className="linie-status">{status}</output>}
           </>
+        )}
+        {isLoading && (
+          <div className="linie-loading">
+            {tab === 'Findings' && !counts && !forFiles && (
+              <WallOutline files={summary.files ?? 0} />
+            )}
+            <output className="linie-wall-labels">Loading…</output>
+            <Ghosts />
+          </div>
         )}
         {result?.packages && tab === 'Packages' && <PackagesTab packages={result.packages} />}
         {result && tab === 'Findings' && (
@@ -290,7 +309,7 @@ export function CorpusView({
         {result?.dependencies && tab === 'Dependencies' && (
           <>
             {/* Before the first check, the whole wall above stands on them already. */}
-            {summary.files !== null && <Ground progress={forPackages} packages={packages} />}
+            {!isUnchecked && <Ground progress={forPackages} packages={packages} />}
             <DependenciesTab
               dependencies={result.dependencies}
               isBusy={doing.length > 0}
@@ -347,21 +366,18 @@ export function CorpusView({
   );
 }
 
-/** What there is, and when Linie last looked at it. The labels of the wall have the rest. */
-function standing({
+/** What needs attention, but shows in neither the wall nor the list of findings. Often nothing. */
+export function warnings({
   coverage,
   scanners,
   dependencies,
-  packages,
-  review,
-  snapshot,
-}: ScanResult): string {
-  const files = amount(coverage.files, 'file');
+}: Pick<ScanResult, 'coverage' | 'scanners' | 'dependencies'>): string {
   const serious = (dependencies?.packages ?? []).filter(
     ({ verdict }) => verdict === 'danger' || verdict === 'attention',
   ).length;
   return [
-    `${packages ? `${files} in ${amount(packages.length, 'package')}` : files}, last checked ${ago(snapshot.checkedAt)}`,
+    // Without files there is no wall either.
+    ...(coverage.files === 0 ? ['There are no files to check'] : []),
     ...scanners.flatMap(({ name, files, checked, skipped, problem }) => {
       const open = files - checked - skipped;
       return [
@@ -371,11 +387,6 @@ function standing({
         ...(skipped > 0 ? [`${name} could not read ${amount(skipped, 'file')} to the end`] : []),
       ];
     }),
-    ...(review
-      ? [
-          `A model read ${review.reviewed.toLocaleString()} of ${amount(review.eligible, 'file')} worth reading`,
-        ]
-      : []),
     // The list of findings below has only the project's own.
     ...(serious > 0
       ? [

@@ -11,7 +11,7 @@ import type { FileReview } from './ai/file-review.ts';
 import { isForReview } from './ai/priority.ts';
 import type { FileAnalysis } from './analyzers/analyze-content.ts';
 import { type FileKind, fileKind } from './analyzers/file-kind.ts';
-import { builtInKey, newestReview } from './findings.ts';
+import { type ReviewQuestion, builtInKey, reviewsOf } from './findings.ts';
 import { packageOf, stageOfPackage } from './npm/stage.ts';
 
 /** Files with the same content, which get their results together. */
@@ -40,7 +40,12 @@ export class Tally {
   readonly #groups = new Map<string, Group[]>();
   readonly #packages: StageCounts | null;
 
-  constructor(store: ContentStore, source: CorpusSource, snapshot: Snapshot) {
+  constructor(
+    store: ContentStore,
+    source: CorpusSource,
+    snapshot: Snapshot,
+    question: ReviewQuestion | null,
+  ) {
     const packages = new Map<string, Package>();
     for (const file of store.listFiles(snapshot.root)) {
       if (file.kind !== 'file') continue;
@@ -55,7 +60,8 @@ export class Tally {
           isForReview: isWanted,
           files: 0,
           checks: analysis?.status ?? 'pending',
-          isReviewed: isWanted && newestReview(store, file.hash)?.status === 'reviewed',
+          isReviewed:
+            isWanted && reviewsOf(store, file.hash, question).current?.status === 'reviewed',
           packages: new Map(),
         };
         this.#groups.set(file.hash, [...groups, group]);
