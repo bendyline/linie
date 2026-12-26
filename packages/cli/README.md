@@ -15,6 +15,10 @@ linie scan ../some-project
 linie findings some-project
 linie report some-project --format html --output report.html
 
+# Hand the findings to an AI agent that may change the project, and read what it answered
+linie report some-project --type tasks --output work.md
+linie answers some-project work.md
+
 # Check every npm package that a project installs, or a single one
 linie npm ../some-project
 linie npm lodash@4.17.21

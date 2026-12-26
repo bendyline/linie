@@ -20,6 +20,10 @@ value, and change the look there.
   beside it opens a list of the ways, each with what it means, what it costs and what it sends. Choosing one does it at once,
   and the button keeps the choice. The chosen one has a thicker piece of line, as a tab has. Something that is not a way,
   such as starting over, comes last, below a band. It asks first, and the button does not keep it.
+- **A button without a usual way only opens its list.** Save as is one. Each format has an icon, its name and what it is good for.
+- **A document has a frame**, with a bar on top: on the left which one it is, on the right what to do with it. The bar stays in view
+  while the document scrolls.
+- **Icons are drawn like the wordmark:** straight lines, sharp corners and one color. A word always stands next to one.
 - **Parts from elsewhere follow the same rule.** Set the tokens of Gezel's app kit and squisq. Where a part has no token for
   its corners, as with the search box in the file viewer, override it.
 - **Few things are round:** what the system draws, such as radio buttons and scroll bars, a status light, a spinner, and the

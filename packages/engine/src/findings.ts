@@ -245,7 +245,9 @@ export function compareFindings(
   scanners: readonly Scanner[],
 ): FindingChanges {
   const triage = store.listTriage(to.corpusId);
-  const changes: FindingChanges = { sinceSnapshot: from.id, added: [], resolved: [] };
+  const changes: FindingChanges = {
+    ...{ sinceSnapshot: from.id, added: [], resolved: [], unsettled: [] },
+  };
   for (const change of store.diff(from.root, to.root)) {
     const before = {
       path: change.type === 'renamed' ? change.previousPath : change.path,
@@ -264,8 +266,13 @@ export function compareFindings(
     for (const finding of now) {
       if (!oldKeys.has(withoutPath(finding))) changes.added.push(finding.fingerprint);
     }
-    for (const finding of old)
-      if (!nowKeys.has(withoutPath(finding))) changes.resolved.push(finding);
+    for (const finding of old) {
+      if (nowKeys.has(withoutPath(finding))) continue;
+      const isSettled =
+        change.type === 'removed' ||
+        hasLooked(store, finding.analyzer, change, to, scanners, 'any version');
+      changes[isSettled ? 'resolved' : 'unsettled'].push(finding);
+    }
   }
   const places = [from, to].map(({ root }) => placeFindingsOfGit(store, root, triage));
   // What git finds elsewhere is only new if Linie looked there before.
@@ -292,11 +299,57 @@ export function compareFindings(
       changes.resolved.push(...packageFindings(store, item, triage));
     }
   }
-  changes.resolved = changes.resolved
-    .filter((finding) => concerns(source, finding))
-    .map(placeIn(source))
-    .sort(worstFirst);
+  for (const list of ['resolved', 'unsettled'] as const) {
+    changes[list] = changes[list]
+      .filter((finding) => concerns(source, finding))
+      .map(placeIn(source))
+      .sort(worstFirst);
+  }
   return changes;
+}
+
+/** These work out what they find each time, from what Linie keeps about a corpus as a whole. */
+const ALWAYS_LOOKING = new Set(['npm', 'release', 'website']);
+
+/**
+ * Whether what once found something has also looked at a file as it is now. If not, that it finds
+ * nothing there says nothing. The findings of a corpus come from `this version` of the checks only,
+ * so after an update they are all missing until the next scan. A comparison takes `any version`.
+ */
+export function hasLooked(
+  store: ContentStore,
+  analyzer: string,
+  file: { path: string; hash: string },
+  snapshot: Snapshot,
+  scanners: readonly Scanner[],
+  by: 'this version' | 'any version',
+): boolean {
+  const isAny = by === 'any version';
+  const isChecked = () => {
+    const key = builtInKey(file);
+    const checks = store.getResult(key) ?? (isAny ? store.getLatestResult(key) : undefined);
+    return (checks as FileAnalysis | undefined)?.status === 'analyzed';
+  };
+  switch (analyzer) {
+    case BUILT_IN:
+      return isChecked();
+    case FILE_REVIEW:
+      // What a model said counts only for a file that the checks could read.
+      return (isAny || isChecked()) && newestReview(store, file.hash)?.status === 'reviewed';
+    case ASSESSMENT:
+      return latestAssessment(store, snapshot)?.root === snapshot.root;
+    case INVESTIGATION:
+      // A person asked, and nobody asks again.
+      return false;
+    case WORDING_REVIEW:
+      return newestWordingReview(store, file.hash)?.status === 'read';
+    default: {
+      const scanner = scanners.find(({ id }) => id === analyzer);
+      if (!scanner) return ALWAYS_LOOKING.has(analyzer);
+      const result = isAny ? anyScannerResult : scannerResult;
+      return result(store, scanner, file)?.status === 'analyzed';
+    }
+  }
 }
 
 /** The last review of some content by any model. One in an outdated shape counts as none. */

@@ -25,12 +25,21 @@ export interface FilesTabProps {
   /** The open file. The page keeps it, so that it is still open when you come back. */
   path: string | null;
   onOpen(path: string): void;
+  onForget(fingerprint: string): void;
   onDecide(fingerprint: string, decision: Decision | null): void;
   attempt(work: () => Promise<unknown>): Promise<void>;
 }
 
 /** Every file that was checked, and everything known about the one you pick. */
-export function FilesTab({ host, result, path, onOpen, onDecide, attempt }: FilesTabProps) {
+export function FilesTab({
+  host,
+  result,
+  path,
+  onOpen,
+  onForget,
+  onDecide,
+  attempt,
+}: FilesTabProps) {
   const [files, setFiles] = useState<FileSummary[] | null>(null);
   const [filter, setFilter] = useState<FileFilter>('all');
   const [search, setSearch] = useState('');
@@ -114,6 +123,7 @@ export function FilesTab({ host, result, path, onOpen, onDecide, attempt }: File
           path={path}
           selected={selected}
           onSelect={(finding) => setSelectedId(finding.fingerprint)}
+          onForget={onForget}
           onDecide={onDecide}
         />
       )}

@@ -38,6 +38,16 @@ export function ChangesTab({ host, result, attempt }: ChangesTabProps) {
       <FindingList findings={added} none="None in the code that changed." />
       <h2>Findings that are gone</h2>
       <FindingList findings={changes.resolved} none="None." />
+      {changes.unsettled.length > 0 && (
+        <>
+          <h2>Findings to look at again</h2>
+          <p className="linie-quiet">
+            The code changed, and what found these has not looked since. So they may be fixed or
+            not. For most of them, a model has to read the file again in a scan.
+          </p>
+          <FindingList findings={changes.unsettled} none="" />
+        </>
+      )}
       <h2>{amount(files.length, 'changed file')}</h2>
       <ul className="linie-files">
         {files.slice(0, MAX_FILES).map((change) => (

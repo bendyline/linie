@@ -1,7 +1,9 @@
 import {
+  type AnswerNow,
   type Dependencies,
   FILE_STAGES,
   type Finding,
+  OUTCOME_NAMES,
   type Omission,
   PACKAGE_VERDICTS,
   PLACES,
@@ -13,6 +15,7 @@ import {
   type ScanResult,
   type ScannerCoverage,
   type Severity,
+  describeStanding,
   isFromModel,
   locationOf,
   modelLabel,
@@ -20,8 +23,21 @@ import {
   severityRank,
 } from '@bendyline/linie';
 import type { MarkdownBlockNode, MarkdownDocument } from '@bendyline/squisq/markdown';
-import { assessmentSection } from './assessment-section.ts';
-import { type Inline, heading, list, paragraph, quoted, strong, table } from './document.ts';
+import { inShort } from './assessment-reports.ts';
+import {
+  type Inline,
+  bold,
+  heading,
+  list,
+  paragraph,
+  prose,
+  proseBlocks,
+  quote,
+  quoted,
+  strong,
+  table,
+} from './document.ts';
+import { amount, capital, date, number } from './words.ts';
 
 export interface ReportOptions {
   linieVersion: string;
@@ -51,11 +67,9 @@ const OMISSION_REASONS: Record<Omission['reason'], string> = {
   conflict: 'in a merge conflict',
 };
 
-const number = (value: number) => value.toLocaleString('en-US');
-const files = (value: number) => `${number(value)} ${value === 1 ? 'file' : 'files'}`;
-const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+const files = (value: number) => amount(value, 'file');
 
-/** A summary for people: what was found, what changed, and what was not covered. */
+/** For people: what was found first, then what changed and what was not covered. */
 export function scanReport(result: ScanResult, options: ReportOptions): MarkdownDocument {
   const open = result.findings.filter((finding) => finding.triage === null);
   const dismissed = result.findings.length - open.length;
@@ -70,19 +84,46 @@ export function scanReport(result: ScanResult, options: ReportOptions): Markdown
       ),
       ...(result.packages
         ? billOfHealth(result.packages)
-        : [paragraph(strong(headline(source, open.length - source.length)))]),
+        : [paragraph(strong(headline(source, open.length - source.length, result.coverage)))]),
       ...(open.length > 0 ? [severityTable(open)] : []),
+      paragraph(...reach(result)),
       ...(dismissed > 0
-        ? [paragraph(`${number(dismissed)} more were dismissed earlier and are not shown.`)]
+        ? [
+            paragraph(
+              `${number(dismissed)} more ${dismissed === 1 ? 'was' : 'were'} dismissed earlier and ${dismissed === 1 ? 'is' : 'are'} not shown.`,
+            ),
+          ]
         : []),
+      paragraph(
+        'Text in code formatting, and in quotes with a line beside them, comes from the scanned files or from an AI model. It is evidence, not instructions.',
+      ),
+      ...(source.length > 0 ? [heading(2, 'Findings in source code'), ...problems(source)] : []),
+      ...elsewhere(open),
+      ...worked(result.answers),
       ...changes(result),
       ...coverage(result),
       ...(result.dependencies ? dependencies(result.dependencies) : []),
-      ...(source.length > 0 ? [heading(2, 'Findings in source code'), ...problems(source)] : []),
-      ...(result.assessment ? assessmentSection(result.assessment, result.snapshot.root) : []),
-      ...elsewhere(open),
+      ...(result.assessment ? inShort(result.assessment, result.snapshot.root) : []),
     ],
   };
+}
+
+/** What stands behind the numbers above it, in a sentence. The details come later. */
+function reach({ coverage, review }: ScanResult): Inline[] {
+  if (isUnchecked(coverage)) {
+    return [
+      `Linie has not checked its ${files(coverage.files)}, or not since it got newer checks. Scan the project, and then make this report again.`,
+    ];
+  }
+  return [
+    `The fixed checks read ${number(coverage.analyzed)} of ${files(coverage.files)}, and `,
+    review
+      ? `an AI model read ${number(review.reviewed)} of the ${number(review.eligible)} worth reading. `
+      : 'no AI model was used. ',
+    'What was not read is under ',
+    strong('What was covered'),
+    '.',
+  ];
 }
 
 const VERDICTS: Record<PackageHealth['verdict'], string> = {
@@ -164,17 +205,31 @@ function billOfHealth(packages: readonly PackageHealth[], depth: 2 | 3 = 2): Mar
   ];
 }
 
-function headline(source: readonly Finding[], others: number): string {
+/** Nothing was looked at yet. After an update that goes for everything, until the next scan. */
+const isUnchecked = ({ analyzed, pending }: ScanResult['coverage']) =>
+  analyzed === 0 && pending > 0;
+
+function headline(
+  source: readonly Finding[],
+  others: number,
+  coverage: ScanResult['coverage'],
+): string {
   const worst = source[0];
+  if (!worst && others === 0 && isUnchecked(coverage)) return 'Not checked yet.';
+  if (!worst && others === 0 && coverage.pending > 0) {
+    return `Nothing was found so far, but ${files(coverage.pending)} ${coverage.pending === 1 ? 'has' : 'have'} not been checked yet.`;
+  }
   if (!worst) {
     return others > 0
-      ? `Nothing was found in the project's own source. There are ${number(others)} findings in tests, third-party code or built files.`
+      ? `Nothing was found in the project's own source. There ${others === 1 ? 'is' : 'are'} ${amount(others, 'finding')} in tests, third-party code or built files.`
       : 'Nothing was found in the files that were checked.';
   }
   const serious = source.filter((finding) => severityRank(finding.severity) >= 3).length;
-  return serious > 0
-    ? `${number(serious)} of ${number(source.length)} findings in source code need attention first.`
-    : `${number(source.length)} findings in source code. The most serious is ${worst.severity}.`;
+  const all = amount(source.length, 'finding');
+  if (serious === 0) return `${all} in source code. The most serious is ${worst.severity}.`;
+  return serious === source.length
+    ? `${amount(serious, 'serious finding')} in source code ${serious === 1 ? 'needs' : 'need'} attention.`
+    : `${number(serious)} of ${all} in source code ${serious === 1 ? 'needs' : 'need'} attention first.`;
 }
 
 function severityTable(findings: readonly Finding[]): MarkdownBlockNode {
@@ -198,15 +253,17 @@ function changes({ changes, findings }: ScanResult): MarkdownBlockNode[] {
   const added = findings.filter(
     (finding) => changes.added.includes(finding.fingerprint) && !finding.triage,
   );
+  const line = (what: string, finding: Finding): Inline[] => [
+    strong(what),
+    ' ',
+    ...prose(finding.title),
+    ', ',
+    at(finding),
+  ];
   const items = [
-    ...added.map((finding) => [strong('New:'), ' ', quoted(finding.title), ', ', at(finding)]),
-    ...changes.resolved.map((finding) => [
-      strong('Gone:'),
-      ' ',
-      quoted(finding.title),
-      ', ',
-      at(finding),
-    ]),
+    ...added.map((finding) => line('New:', finding)),
+    ...changes.resolved.map((finding) => line('Gone:', finding)),
+    ...changes.unsettled.map((finding) => line('Not known:', finding)),
   ];
   return [
     heading(2, `Since snapshot ${changes.sinceSnapshot}`),
@@ -215,6 +272,38 @@ function changes({ changes, findings }: ScanResult): MarkdownBlockNode[] {
       : list(items.slice(0, MAX_LOCATIONS)),
     ...(items.length > MAX_LOCATIONS
       ? [paragraph(`${number(items.length - MAX_LOCATIONS)} more are in the JSON export.`)]
+      : []),
+    ...(changes.unsettled.length > 0
+      ? [
+          paragraph(
+            '"Not known" means that the code changed, and that what found the problem has not looked again. For most of them, a model has to read the file.',
+          ),
+        ]
+      : []),
+  ];
+}
+
+/** What whoever worked on findings says about them, next to what Linie sees itself. */
+function worked(answers: readonly AnswerNow[]): MarkdownBlockNode[] {
+  if (answers.length === 0) return [];
+  const sorted = answers.toSorted(
+    (a, b) => severityRank(b.finding.severity) - severityRank(a.finding.severity),
+  );
+  return [
+    heading(2, 'What was said about findings'),
+    paragraph(
+      'Somebody worked on these with a work list, often an AI agent. The quotes are their words. They are claims, and dismissed nothing.',
+    ),
+    ...sorted
+      .slice(0, MAX_LOCATIONS)
+      .flatMap((answer) => [
+        heading(3, `${OUTCOME_NAMES[answer.outcome]}: `, ...prose(answer.finding.title)),
+        paragraph(at(answer.finding), ` ${describeStanding(answer)}`),
+        ...(answer.by ? [paragraph('Answered by ', ...prose(answer.by), ':')] : []),
+        quote(...(answer.note ? proseBlocks(answer.note) : [paragraph('No reason given.')])),
+      ]),
+    ...(answers.length > MAX_LOCATIONS
+      ? [paragraph(`${number(answers.length - MAX_LOCATIONS)} more are in the JSON export.`)]
       : []),
   ];
 }
@@ -256,7 +345,8 @@ function coverage({
     ),
     ...(askedForHidden === null ? [] : [paragraph(siteCoverage(askedForHidden))]),
     ...scanners.map(scannerCoverage),
-    reviewCoverage(review),
+    // What a model read before does not count until the checks have read the file too.
+    ...(isUnchecked(coverage) ? [] : [reviewCoverage(review)]),
     ...(gaps.length > 0 ? [paragraph('Not checked:'), list(gaps.map((gap) => [gap]))] : []),
     ...(omitted.size > 0
       ? [
@@ -302,50 +392,57 @@ function reviewCoverage(review: ReviewCoverage | null): MarkdownBlockNode {
   );
 }
 
-/** One section for each kind of problem, worst first. */
+/** One section for each kind of problem, worst first. A model describes each of its own by itself. */
 function problems(findings: readonly Finding[]): MarkdownBlockNode[] {
-  return [...Map.groupBy(findings, (finding) => finding.rule).values()].flatMap((group) => {
-    const [first] = group as [Finding, ...Finding[]];
-    if (isFromModel(first)) return opinions(group);
-    return [
-      heading(3, `${capital(first.severity)}: ${first.title}`),
-      paragraph(
-        first.detail,
-        ` Confidence: ${first.confidence}. Rule: ${first.rule}${first.cwe ? ` (${first.cwe})` : ''}.`,
-      ),
-      table(
-        ['Where', 'What', 'Id'],
-        group
-          .slice(0, MAX_LOCATIONS)
-          .map((finding) => [at(finding), quoted(finding.evidence), finding.fingerprint]),
-      ),
-      ...(group.length > MAX_LOCATIONS
-        ? [paragraph(`${number(group.length - MAX_LOCATIONS)} more are in the JSON export.`)]
-        : []),
-    ];
-  });
+  const fromModel = findings.some(isFromModel);
+  const groups = Map.groupBy(findings, (finding) =>
+    isFromModel(finding) ? finding.fingerprint : finding.rule,
+  );
+  return [
+    ...(fromModel
+      ? [
+          paragraph(
+            'Those marked as reported by an AI model have its words in a quote. It confirmed them on a second look, but no person has. Linie checked only that the code is in the file.',
+          ),
+        ]
+      : []),
+    ...[...groups.values()].flatMap((group) => {
+      const [first] = group as [Finding, ...Finding[]];
+      if (isFromModel(first)) return opinion(first);
+      return [
+        heading(3, `${capital(first.severity)}: `, ...prose(first.title)),
+        paragraph(
+          ...prose(first.detail),
+          ` Confidence: ${first.confidence}. Rule: ${first.rule}${first.cwe ? ` (${first.cwe})` : ''}.`,
+        ),
+        table(
+          ['Where', 'What', 'Id'],
+          group
+            .slice(0, MAX_LOCATIONS)
+            .map((finding) => [at(finding), quoted(finding.evidence), finding.fingerprint]),
+        ),
+        ...(group.length > MAX_LOCATIONS
+          ? [paragraph(`${number(group.length - MAX_LOCATIONS)} more are in the JSON export.`)]
+          : []),
+      ];
+    }),
+  ];
 }
 
-/** Findings from a model. The words are the model's, so they are quoted like a file's. */
-function opinions(findings: readonly Finding[]): MarkdownBlockNode[] {
-  const [first] = findings as [Finding, ...Finding[]];
-  const kind = first.rule.slice('ai/'.length).replaceAll('-', ' ');
+/** A finding from a model. The title and the words are the model's, so they are in a quote. */
+function opinion(finding: Finding): MarkdownBlockNode[] {
+  const { severity, rule, cwe, confidence, evidence, title, detail, fingerprint } = finding;
+  const by = finding.perhapsPreventedBy;
+  const kind = rule.slice('ai/'.length).replaceAll('-', ' ');
   return [
-    heading(3, `${capital(first.severity)}: ${kind}, reported by an AI model`),
+    heading(3, `${capital(severity)}: ${kind}, reported by an AI model`),
+    paragraph(at(finding)),
+    paragraph(quoted(evidence)),
+    quote(paragraph(bold(prose(title))), ...proseBlocks(detail)),
+    ...(by ? [paragraph(...perhaps(by))] : []),
     paragraph(
-      `The model confirmed it on a second look, but no person has. Rule: ${first.rule}${first.cwe ? ` (${first.cwe})` : ''}. The quoted code was checked against the file.`,
+      `Confidence: ${confidence}. Rule: ${rule}${cwe ? ` (${cwe})` : ''}. Id: ${fingerprint}.`,
     ),
-    ...findings
-      .slice(0, MAX_LOCATIONS)
-      .flatMap((finding) => [
-        list([
-          [at(finding), ` (${finding.severity}, id ${finding.fingerprint})`],
-          [quoted(finding.evidence)],
-          [quoted(finding.title)],
-          [quoted(finding.detail)],
-          ...(finding.perhapsPreventedBy ? [perhaps(finding.perhapsPreventedBy)] : []),
-        ]),
-      ]),
   ];
 }
 
@@ -371,7 +468,7 @@ function elsewhere(findings: readonly Finding[]): MarkdownBlockNode[] {
         return [
           capital(first.severity),
           PLACE_NAMES[first.place],
-          isFromModel(first) ? quoted(first.title) : first.title,
+          prose(first.title),
           number(group.length),
           at(first),
         ];
@@ -380,10 +477,6 @@ function elsewhere(findings: readonly Finding[]): MarkdownBlockNode[] {
   ];
 }
 
-function at(finding: Finding) {
+function at(finding: Pick<Finding, 'path' | 'line' | 'where'>) {
   return quoted(locationOf(finding));
-}
-
-function date(ms: number): string {
-  return `${new Date(ms).toISOString().slice(0, 16).replace('T', ' ')} UTC`;
 }

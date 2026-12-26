@@ -6,6 +6,7 @@ export {
   type ScanUpdate,
   type SnapshotOptions,
   type SnapshotOutcome,
+  type WorkListRecord,
 } from './content-store.ts';
 export { resolveLinieHome } from './home.ts';
 export { readContent } from './inventory/read-folder.ts';

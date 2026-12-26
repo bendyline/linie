@@ -1,9 +1,12 @@
 import { writeFile } from 'node:fs/promises';
 import {
   type Corpus,
+  type FilledInList,
   type HostEvent,
   type InvestigationEvent,
   LinieError,
+  type ReportFormat,
+  type ReportType,
   type ScanProfile,
   type ScanProgress,
   type SettingsChanges,
@@ -20,7 +23,7 @@ import {
   readAddress,
 } from '@bendyline/linie-engine';
 import type { Reference } from '@bendyline/linie-engine/ai';
-import { exportInvestigationReport, exportReport } from '@bendyline/linie-engine/report';
+import { exportInvestigationReport, writeReport } from '@bendyline/linie-engine/report';
 import { Catalogs } from './catalogs.ts';
 import type { EngineMessage, EngineMethods, EngineRequest } from './protocol.ts';
 
@@ -226,8 +229,11 @@ function watchCorpora(): void {
   }
 }
 
-const report = (corpusId: string, format: Parameters<typeof exportReport>[1]) =>
-  exportReport(engine.result(corpusId), format, { linieVersion, now: Date.now() });
+const report = (corpusId: string, type: ReportType, format: ReportFormat, isPreview = false) =>
+  writeReport(engine, corpusId, { type, format, linieVersion, isPreview });
+
+/** The work list that was read last for each corpus. The page names it, and never sends answers. */
+const filledIn = new Map<string, FilledInList>();
 
 /** The schedule can skip a corpus that is busy. A person who asked for something must hear about it. */
 function assertIdle(corpusId: string): void {
@@ -489,8 +495,25 @@ const methods: EngineMethods = {
     engine.disallowWording(corpusId, allowanceId);
     emit({ type: 'changed', corpusId, error: null });
   },
-  getReport: async (corpusId) => (await report(corpusId, 'md')) as string,
-  saveReport: async (corpusId, format, path) => writeFile(path, await report(corpusId, format)),
+  getReport: async (corpusId, type) => (await report(corpusId, type, 'md', true)) as string,
+  saveReport: async (corpusId, type, format, path) =>
+    writeFile(path, await report(corpusId, type, format)),
+  readWorkList: async (corpusId, path) => {
+    const read = engine.readWorkList(corpusId, path);
+    filledIn.set(corpusId, read);
+    return read;
+  },
+  keepAnswers: (corpusId, list, dismiss) => {
+    const read = filledIn.get(corpusId);
+    if (read?.list !== list) throw new LinieError('Read the work list again first');
+    engine.keepAnswers(corpusId, read, dismiss);
+    filledIn.delete(corpusId);
+    emit({ type: 'changed', corpusId, error: null });
+  },
+  forgetAnswer: (corpusId, fingerprint) => {
+    engine.forgetAnswer(corpusId, fingerprint);
+    emit({ type: 'changed', corpusId, error: null });
+  },
   getSettings: () => engine.settings,
   changeSettings: saveSettings,
   findModelElsewhere,

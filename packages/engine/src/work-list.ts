@@ -1,0 +1,342 @@
+import { hash } from 'node:crypto';
+import {
+  type Answer,
+  type AnswerNow,
+  type AnswerOutcome,
+  AnswerOutcomeSchema,
+  type Confidence,
+  type Finding,
+  LinieError,
+  type Preventer,
+  type ScanResult,
+  type Severity,
+  type Snapshot,
+  WORK_LIST_FORMAT,
+  WORK_LIST_LIMITS,
+  isFromModel,
+  isGitsOwn,
+  printable,
+  severityRank,
+} from '@bendyline/linie';
+import type { ContentStore, WorkListRecord } from '@bendyline/linie-store';
+import { z } from 'zod';
+import { hideSecrets } from './analyzers/secrets.ts';
+import { hasLooked } from './findings.ts';
+import type { Scanner } from './scanners/scanner.ts';
+
+/** The fence around the facts of a work list, and around each answer in one. */
+export const LIST_FENCE = WORK_LIST_FORMAT.replace('/1', '');
+export const ANSWER_FENCE = 'linie-answer';
+
+/** Lines before and after the one that a task is about. */
+const CONTEXT_LINES = 6;
+const MAX_LINE_CHARS = 200;
+
+export interface CodeAround {
+  firstLine: number;
+  text: string;
+}
+
+/** One finding, with all that it takes to work on it. */
+export interface WorkTask {
+  id: string;
+  severity: Severity;
+  confidence: Confidence;
+  title: string;
+  detail: string;
+  rule: string;
+  cwe: string | null;
+  path: string;
+  line: number;
+  /** In a document, the place as a person would name it. */
+  where: string | null;
+  foundBy: 'a fixed rule' | 'an AI model';
+  /** The code that the finding is about, shortened, with secrets hidden. */
+  evidence: string;
+  code: CodeAround | null;
+  /** Why there is no code, as a sentence, where that says something. */
+  whyNoCode: string | null;
+  perhapsPreventedBy: Preventer | null;
+  /** What was said about it when somebody worked on it before. */
+  answeredBefore: Pick<Answer, 'outcome' | 'note'> | null;
+}
+
+/** Findings as separate tasks, for whoever fixes them. Linie itself never changes code. */
+export interface WorkList {
+  id: string;
+  project: string;
+  snapshot: number;
+  scannedAt: number;
+  writtenAt: number;
+  git: { branch: string | null; commit: string | null } | null;
+  tasks: WorkTask[];
+  /** What it leaves out, each as a sentence. */
+  leftOut: string[];
+}
+
+const amount = (value: number, one: string, many = `${one}s`) =>
+  `${value.toLocaleString('en-US')} ${value === 1 ? one : many}`;
+
+/** Put together what there is to do about a scan. This remembers nothing. */
+export async function makeWorkList(
+  result: ScanResult,
+  options: { now: number; codeAround(finding: Finding, lines: number): Promise<CodeAround | null> },
+): Promise<{ list: WorkList; findings: Finding[] }> {
+  const { corpus, snapshot, git } = result;
+  const before = new Map(result.answers.map((answer) => [answer.finding.fingerprint, answer]));
+  /** Somebody has answered it, and the user has not decided yet. The rest comes first. */
+  const isWaiting = ({ fingerprint }: Finding) => {
+    const outcome = before.get(fingerprint)?.outcome;
+    return outcome !== undefined && outcome !== 'fixed';
+  };
+  const open = result.findings.filter((finding) => !finding.triage);
+  const all = open
+    .filter((finding) => finding.place === 'source' && severityRank(finding.severity) >= 1)
+    .sort((a, b) => Number(isWaiting(a)) - Number(isWaiting(b)));
+  const findings = all.slice(0, WORK_LIST_LIMITS.tasks);
+
+  const tasks: WorkTask[] = [];
+  for (const finding of findings) {
+    const { fingerprint: id, severity, confidence, title, detail, rule, cwe } = finding;
+    const { path, line, where = null, evidence, perhapsPreventedBy } = finding;
+    const answer = before.get(id);
+    // The lines around something in git's settings can hold credentials.
+    const isHidden = isGitsOwn(corpus.source, path);
+    const code = isHidden ? null : await options.codeAround(finding, CONTEXT_LINES);
+    tasks.push({
+      ...{ id, severity, confidence, title, detail, rule, cwe, path, line, where },
+      foundBy: isFromModel(finding) ? 'an AI model' : 'a fixed rule',
+      evidence,
+      code: code && { ...code, text: code.text.split('\n').map(cut).join('\n') },
+      whyNoCode:
+        code || isHidden
+          ? null
+          : 'Linie cannot show the code around it: the file is not as it was when Linie scanned it, or is not there. The line may have moved.',
+      perhapsPreventedBy,
+      answeredBefore: answer ? { outcome: answer.outcome, note: answer.note } : null,
+    });
+  }
+
+  const elsewhere = open.filter(({ place }) => place !== 'source').length;
+  const minor = open.length - elsewhere - all.length;
+  const packages = (result.dependencies?.packages ?? []).filter(
+    ({ verdict }) => verdict === 'danger' || verdict === 'attention',
+  ).length;
+  const ids = findings.map(({ fingerprint }) => fingerprint);
+  const id = hash('sha256', JSON.stringify([corpus.id, snapshot.root, ids])).slice(0, 16);
+  return {
+    findings,
+    list: {
+      id,
+      project: corpus.name,
+      snapshot: snapshot.id,
+      scannedAt: snapshot.checkedAt,
+      writtenAt: options.now,
+      git: git && { branch: git.branch, commit: git.head },
+      tasks,
+      leftOut: [
+        ...(result.coverage.pending > 0
+          ? [
+              `anything in ${amount(result.coverage.pending, 'file')} that Linie has not checked yet. Scan first for a complete list.`,
+            ]
+          : []),
+        ...(all.length > findings.length
+          ? [`${amount(all.length - findings.length, 'less serious finding')} for a next list.`]
+          : []),
+        ...(elsewhere > 0
+          ? [`${amount(elsewhere, 'finding')} in tests, examples, third-party code or built files.`]
+          : []),
+        ...(minor > 0 ? [`${amount(minor, 'remark')} without any severity.`] : []),
+        ...(packages > 0
+          ? [
+              `${amount(packages, 'package')} that it depends on and that ${packages === 1 ? 'needs' : 'need'} attention.`,
+            ]
+          : []),
+      ],
+    },
+  };
+}
+
+function cut(line: string): string {
+  return line.length > MAX_LINE_CHARS ? `${line.slice(0, MAX_LINE_CHARS)}…` : line;
+}
+
+/** One answer as somebody wrote it down, before anything is known about it. */
+interface Written {
+  id: string;
+  outcome: string;
+  note: string;
+}
+
+const JsonListSchema = z.object({
+  format: z.literal(WORK_LIST_FORMAT),
+  list: z.string().max(64),
+  answeredBy: z.string().nullish(),
+  tasks: z.array(z.unknown()).max(1000),
+});
+const JsonTaskSchema = z.object({
+  id: z.string(),
+  answer: z.object({ outcome: z.string(), note: z.string().nullish() }),
+});
+
+/** The parts of a work list that people and agents fill in. Everything else in it is ignored. */
+function readWritten(text: string): { list: string; by: string; written: Written[]; bad: number } {
+  if (/^\uFEFF?\s*\{/.test(text)) {
+    let data: unknown;
+    try {
+      data = JSON.parse(text.replace(/^\uFEFF/, ''));
+    } catch {
+      throw new LinieError('This work list is no longer valid JSON');
+    }
+    const parsed = JsonListSchema.safeParse(data);
+    if (!parsed.success) throw notAList();
+    const tasks = parsed.data.tasks.map((task) => JsonTaskSchema.safeParse(task).data);
+    const written = tasks.flatMap((task) =>
+      task ? [{ id: task.id, outcome: task.answer.outcome, note: task.answer.note ?? '' }] : [],
+    );
+    const { list, answeredBy } = parsed.data;
+    return { list, by: answeredBy ?? '', written, bad: tasks.length - written.length };
+  }
+
+  const blocks = fencedBlocks(text);
+  const head = blocks.find(({ kind }) => kind === LIST_FENCE);
+  const list = head && fieldsOf(head.lines).get('list');
+  if (!list) throw notAList();
+  const answers = blocks.filter(({ kind }) => kind === ANSWER_FENCE);
+  const written = answers.flatMap(({ lines }) => {
+    const fields = fieldsOf(lines);
+    const id = fields.get('finding');
+    return id ? [{ id, outcome: fields.get('outcome') ?? '', note: fields.get('note') ?? '' }] : [];
+  });
+  const by = fieldsOf(head.lines).get('answered by') ?? '';
+  return { list, by, written, bad: answers.length - written.length };
+}
+
+const notAList = () =>
+  new LinieError('This is not a work list from Linie, or its first block is damaged');
+
+/**
+ * Blocks of code with the names that Linie gave them. Text from scanned files cannot start one:
+ * Linie never writes any at the start of a line.
+ */
+function fencedBlocks(text: string): { kind: string; lines: string[] }[] {
+  const blocks: { kind: string; lines: string[] }[] = [];
+  let open: { fence: string; kind: string; lines: string[] } | null = null;
+  for (const line of text.split(/\r\n|\n|\r/)) {
+    const [, fence = '', info = ''] = /^ {0,3}(`{3,}|~{3,})\s*(.*?)\s*$/.exec(line) ?? [];
+    if (!open) {
+      if (fence) open = { fence, kind: info, lines: [] };
+    } else if (fence.startsWith(open.fence) && info === '') {
+      blocks.push(open);
+      open = null;
+    } else {
+      open.lines.push(line);
+    }
+  }
+  return blocks;
+}
+
+/** `name: value` on lines of their own. A note comes last and takes every line that is left. */
+function fieldsOf(lines: readonly string[]): Map<string, string> {
+  const fields = new Map<string, string>();
+  for (const [index, line] of lines.entries()) {
+    const [, name, value = ''] = /^\s*([a-z ]+?)\s*:\s*(.*?)\s*$/i.exec(line) ?? [];
+    if (!name) continue;
+    const key = name.toLowerCase();
+    if (key === 'note') {
+      fields.set(key, [value, ...lines.slice(index + 1)].join('\n').trim());
+      break;
+    }
+    fields.set(key, value);
+  }
+  return fields;
+}
+
+const MAX_PROBLEMS = 20;
+const show = (text: string) => JSON.stringify(printable(text.slice(0, 60)));
+
+/** `Not a problem.` and `**fixed**` are clear enough. */
+const plain = (outcome: string) =>
+  outcome
+    .toLowerCase()
+    .replace(/^[^a-z]+|[^a-z]+$/g, '')
+    .replace(/[\s_]+/g, '-');
+
+/**
+ * Read a work list that somebody filled in. The file is untrusted: only answers about what Linie
+ * itself handed out count, and what the file says about a finding is ignored.
+ */
+export function readAnswers(
+  text: string,
+  handedOutAs: (list: string) => WorkListRecord,
+): { record: WorkListRecord; answers: Answer[]; open: number; problems: string[] } {
+  const { list, by, written, bad } = readWritten(text);
+  const record = handedOutAs(list);
+  const known = new Map(record.findings.map((finding) => [finding.fingerprint, finding]));
+  const problems: string[] = [];
+  const answers = new Map<string, Answer>();
+  const name = hideSecrets(by.trim()).slice(0, WORK_LIST_LIMITS.byChars) || null;
+  for (const { id, outcome, note } of written) {
+    const finding = known.get(id);
+    if (!finding) {
+      problems.push(`The list was not about a finding ${show(id)}.`);
+      continue;
+    }
+    const said = plain(outcome);
+    if (said === 'open' || said === '') continue;
+    const { data } = AnswerOutcomeSchema.safeParse(said);
+    if (!data) {
+      problems.push(`${show(outcome)}, the answer about ${id}, is none that Linie knows.`);
+      continue;
+    }
+    if (answers.has(id)) problems.push(`${id} was answered twice. The last answer counts.`);
+    answers.set(id, { outcome: data as AnswerOutcome, note: noteOf(note), by: name, finding });
+  }
+  if (bad > 0) problems.push(`${amount(bad, 'answer')} could not be read.`);
+  return {
+    record,
+    answers: [...answers.values()],
+    open: record.findings.length - answers.size,
+    problems: [
+      ...problems.slice(0, MAX_PROBLEMS),
+      ...(problems.length > MAX_PROBLEMS
+        ? [`${amount(problems.length - MAX_PROBLEMS, 'more problem')} of this kind.`]
+        : []),
+    ],
+  };
+}
+
+function noteOf(text: string): string {
+  const note = hideSecrets(text.trim());
+  const { noteChars } = WORK_LIST_LIMITS;
+  return note.length > noteChars ? `${note.slice(0, noteChars - 1)}…` : note;
+}
+
+/** Set answers beside what Linie knows now. */
+export function withStandings<Given extends Answer>(
+  store: ContentStore,
+  snapshot: Snapshot,
+  findings: readonly Finding[],
+  scanners: readonly Scanner[],
+  answers: readonly Given[],
+): (Given & Pick<AnswerNow, 'standing' | 'fileChanged'>)[] {
+  if (answers.length === 0) return [];
+  const current = new Map(findings.map((finding) => [finding.fingerprint, finding]));
+  const files = new Map([...store.listFiles(snapshot.root)].map(({ path, hash }) => [path, hash]));
+  const hashes = new Set(files.values());
+  return answers.map((answer) => {
+    const { fingerprint, path, file, analyzer } = answer.finding;
+    const same = current.get(fingerprint);
+    if (same) {
+      const standing = same.triage ? 'dismissed' : 'found';
+      return { ...answer, standing, fileChanged: same.file !== file };
+    }
+    const now = files.get(path);
+    // A file that only moved took the problem along, and it is a finding at its new place.
+    const isSettled =
+      now === undefined
+        ? !hashes.has(file)
+        : hasLooked(store, analyzer, { path, hash: now }, snapshot, scanners, 'this version');
+    return { ...answer, standing: isSettled ? 'gone' : 'unchecked', fileChanged: now !== file };
+  });
+}

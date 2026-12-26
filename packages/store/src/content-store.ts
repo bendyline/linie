@@ -5,12 +5,16 @@ import { zstdCompressSync, zstdDecompressSync } from 'node:zlib';
 import {
   type Allowance,
   AllowanceSchema,
+  type Answer,
+  AnswerSchema,
   type Corpus,
   CorpusSchema,
   type CorpusSettings,
   CorpusSettingsSchema,
   type CorpusSource,
   type FileChange,
+  type HandedOut,
+  HandedOutSchema,
   LinieError,
   type Omission,
   type Scan,
@@ -70,6 +74,13 @@ export interface InvestigationRow {
 export interface Artifact {
   tree: string;
   notes: unknown;
+}
+
+/** A work list as the store keeps it: what it was about, and not what it said. */
+export interface WorkListRecord {
+  id: string;
+  writtenAt: number;
+  findings: HandedOut[];
 }
 
 /** Folders whose cache is saved together. A scan that dies repeats at most this many. */
@@ -647,10 +658,12 @@ export class ContentStore {
            (SELECT count(*) || ':' || coalesce(max(decided_at), 0) FROM triage
             WHERE corpus_id = ?1) AS triage,
            (SELECT count(*) || ':' || coalesce(max(created_at), 0) FROM results
-            WHERE analyzer IN ('ai-assessment', 'ai-investigation')) AS assessments`,
+            WHERE analyzer IN ('ai-assessment', 'ai-investigation')) AS assessments,
+           (SELECT count(*) || ':' || coalesce(max(kept_at), 0) FROM answers
+            WHERE corpus_id = ?1) AS answers`,
       )
       .get(corpusId);
-    return `${row?.scan} ${row?.triage} ${row?.assessments}`;
+    return `${row?.scan} ${row?.triage} ${row?.assessments} ${row?.answers}`;
   }
 
   /** Every decision the user made about findings in a corpus, by fingerprint. */
@@ -678,6 +691,61 @@ export class ContentStore {
         .prepare('DELETE FROM triage WHERE corpus_id = ? AND fingerprint = ?')
         .run(corpusId, fingerprint);
     }
+  }
+
+  /** Remember what a work list is about. Writing the same list again changes nothing. */
+  putWorkList(corpusId: string, { id, writtenAt, findings }: WorkListRecord): void {
+    this.#db
+      .prepare(
+        `INSERT OR IGNORE INTO work_lists (id, corpus_id, written_at, findings)
+         VALUES (?, ?, ?, ?)`,
+      )
+      .run(id, corpusId, writtenAt, JSON.stringify(findings));
+  }
+
+  getWorkList(id: string): (WorkListRecord & { corpusId: string }) | null {
+    const row = this.#db.prepare('SELECT * FROM work_lists WHERE id = ?').get(id);
+    return row
+      ? {
+          id,
+          corpusId: row.corpus_id as string,
+          writtenAt: row.written_at as number,
+          findings: HandedOutSchema.array().parse(JSON.parse(row.findings as string)),
+        }
+      : null;
+  }
+
+  /** What was said about findings in a corpus, the latest first. */
+  listAnswers(corpusId: string): (Answer & { keptAt: number })[] {
+    return this.#db
+      .prepare('SELECT * FROM answers WHERE corpus_id = ? ORDER BY kept_at DESC, fingerprint')
+      .all(corpusId)
+      .map((row) => ({
+        ...AnswerSchema.parse(JSON.parse(row.answer as string)),
+        keptAt: row.kept_at as number,
+      }));
+  }
+
+  /** Keep answers. A later one about the same finding takes the place of the one before. */
+  putAnswers(corpusId: string, answers: readonly Answer[], keptAt: number): void {
+    const put = this.#db.prepare(
+      `INSERT OR REPLACE INTO answers (corpus_id, fingerprint, answer, kept_at)
+       VALUES (?, ?, ?, ?)`,
+    );
+    transaction(this.#db, () => {
+      for (const answer of answers) {
+        const text = JSON.stringify(AnswerSchema.parse(answer));
+        put.run(corpusId, answer.finding.fingerprint, text, keptAt);
+      }
+    });
+  }
+
+  /** Returns whether there was one. */
+  removeAnswer(corpusId: string, fingerprint: string): boolean {
+    const { changes } = this.#db
+      .prepare('DELETE FROM answers WHERE corpus_id = ? AND fingerprint = ?')
+      .run(corpusId, fingerprint);
+    return Number(changes) > 0;
   }
 
   /** What the user said is OK in a corpus and everywhere, the latest first. */

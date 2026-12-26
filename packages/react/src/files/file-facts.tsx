@@ -3,6 +3,7 @@ import {
   type Decision,
   type FileDetails,
   type Finding,
+  type KeptAnswer,
   bytes,
   modelLabel,
   modelPlace,
@@ -17,8 +18,10 @@ export interface FileFactsProps {
   details: FileDetails | null;
   findings: readonly Finding[];
   assessment: Assessment | null;
+  answers: readonly KeptAnswer[];
   selected: Finding | null;
   onSelect(finding: Finding): void;
+  onForget(fingerprint: string): void;
   onDecide(fingerprint: string, decision: Decision | null): void;
 }
 
@@ -28,8 +31,10 @@ export function FileFacts({
   details,
   findings,
   assessment,
+  answers,
   selected,
   onSelect,
+  onForget,
   onDecide,
 }: FileFactsProps) {
   const byLine = [...findings].sort((a, b) => a.line - b.line);
@@ -38,7 +43,13 @@ export function FileFacts({
   return (
     <section className="linie-pane linie-facts" aria-label="About this file">
       {selected && (
-        <FindingDetail key={selected.fingerprint} finding={selected} onDecide={onDecide} />
+        <FindingDetail
+          key={selected.fingerprint}
+          finding={selected}
+          answer={answers.find(({ finding }) => finding.fingerprint === selected.fingerprint)}
+          onForget={onForget}
+          onDecide={onDecide}
+        />
       )}
       {(open.length > 0 || !selected) && (
         <>

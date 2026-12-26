@@ -5,7 +5,8 @@ import {
   HOST_REQUESTS,
   type HostMethod,
   type LinieHost,
-  type SavedReportFormat,
+  REPORT_KINDS,
+  type ReportFormat,
   bytes,
   printable,
 } from '@bendyline/linie';
@@ -13,7 +14,7 @@ import { BrowserWindow, app, dialog, ipcMain } from 'electron';
 import type { EngineClient } from './engine-client.ts';
 import { assertTrustedSender } from './ipc-authority.ts';
 
-const FORMAT_NAMES: Record<SavedReportFormat, string> = {
+const FORMAT_NAMES: Record<ReportFormat, string> = {
   md: 'Markdown',
   html: 'Web page',
   pdf: 'PDF',
@@ -147,17 +148,31 @@ export function registerHostMethods(engine: EngineClient): void {
     getWording: (corpusId) => engine.call('getWording', corpusId),
     allowWording: (...args) => engine.call('allowWording', ...args),
     disallowWording: (...args) => engine.call('disallowWording', ...args),
-    getReport: (corpusId) => engine.call('getReport', corpusId),
-    saveReport: async (corpusId, format) => {
+    getReport: (corpusId, type) => engine.call('getReport', corpusId, type),
+    saveReport: async (corpusId, type, format) => {
+      const { name, fileName } = REPORT_KINDS[type];
       const { filePath } = await dialog.showSaveDialog(focusedWindow(), {
-        title: 'Save report',
-        defaultPath: `linie-report.${format}`,
+        title: `Save ${name.toLowerCase()}`,
+        defaultPath: `${fileName}.${format}`,
         filters: [{ name: FORMAT_NAMES[format], extensions: [format] }],
       });
       if (!filePath) return null;
-      await engine.call('saveReport', corpusId, format, filePath);
+      await engine.call('saveReport', corpusId, type, format, filePath);
       return filePath;
     },
+    readWorkList: async (corpusId) => {
+      const { filePaths } = await dialog.showOpenDialog(focusedWindow(), {
+        title: 'Choose a work list that was worked on',
+        buttonLabel: 'Read answers',
+        properties: ['openFile'],
+        filters: [{ name: 'Work lists', extensions: ['md', 'json'] }],
+      });
+      return filePaths[0] === undefined
+        ? null
+        : engine.call('readWorkList', corpusId, filePaths[0]);
+    },
+    keepAnswers: (...args) => engine.call('keepAnswers', ...args),
+    forgetAnswer: (...args) => engine.call('forgetAnswer', ...args),
     getSettings: () => engine.call('getSettings'),
     changeSettings: async (changes) => {
       const found = changes.model ? await engine.call('findModelElsewhere', changes.model) : null;

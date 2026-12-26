@@ -137,15 +137,106 @@ test('checks a folder, from adding it to saving a report', async () => {
   await expect(page.getByRole('region', { name: 'Report' })).toContainText(hostile);
   const saved = join(scratch, 'report.html');
   await answerDialog('showSaveDialog', saved);
-  await page.getByRole('button', { name: 'Web page' }).click();
+  await page.getByRole('button', { name: 'Save as' }).click();
+  const formats = page.getByRole('menu', { name: 'Save as' });
+  await expect(formats.getByRole('menuitem')).toHaveCount(6);
+  if (process.env.LINIE_SCREENSHOTS) {
+    for (const colorScheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme });
+      const path = join(process.env.LINIE_SCREENSHOTS, `report-${colorScheme}.png`);
+      await page.screenshot({ path });
+    }
+    await page.emulateMedia({ colorScheme: null });
+  }
+  // The keyboard works too: from the first to the last, and back out.
+  await page.keyboard.press('ArrowUp');
+  await expect(formats.getByRole('menuitem', { name: 'SARIF' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(formats).toBeHidden();
+  await page.getByRole('button', { name: 'Save as' }).click();
+  await formats.getByRole('menuitem', { name: 'Web page' }).click();
   await expect(page.getByText(`Saved to ${saved}`)).toBeVisible();
   expect(await readFile(saved, 'utf8')).toContain('Security scan of');
+
+  // Other kinds of report say what they need when nobody has made them yet.
+  const reports = page.getByRole('region', { name: 'Report' });
+  await reports.getByRole('button', { name: 'Threat model' }).click();
+  await expect(page.getByRole('heading', { name: /^Threat model/ })).toBeVisible();
+  await reports.getByRole('button', { name: 'Save as' }).click();
+  await expect(formats.getByRole('menuitem')).toHaveCount(5);
+  await page.keyboard.press('Escape');
 
   if (process.env.LINIE_SCREENSHOTS) {
     await page.getByRole('button', { name: 'Findings', exact: true }).click();
     await expect(detail).toBeVisible();
     await page.screenshot({ path: join(process.env.LINIE_SCREENSHOTS, 'findings.png') });
   }
+  expect(serverHits).toEqual([]);
+});
+
+test('hands out a work list, and leaves it to the user what to make of the answers', async () => {
+  const reports = page.getByRole('region', { name: 'Report' });
+  await page.getByRole('button', { name: 'Report', exact: true }).click();
+  await reports.getByRole('button', { name: 'Work list' }).click();
+  await expect(page.getByRole('heading', { name: /^Task 2:/ })).toBeVisible();
+  const list = join(scratch, 'work.md');
+  await answerDialog('showSaveDialog', list);
+  await reports.getByRole('button', { name: 'Save as' }).click();
+  await page.getByRole('menuitem', { name: 'Markdown' }).click();
+  await expect(page.getByText(`Saved to ${list}`)).toBeVisible();
+
+  // What an agent could write, with a try at more than text.
+  const note = `Only tests <img src="${serverUrl}/note"> call it`;
+  await writeFile(
+    list,
+    (await readFile(list, 'utf8'))
+      .replace('answered by:', 'answered by: Agent')
+      .replaceAll('outcome: open\nnote:', `outcome: not-a-problem\nnote: ${note}`),
+  );
+  await answerDialog('showOpenDialog', list);
+  await reports.getByRole('button', { name: 'Read answers…' }).click();
+  const answers = page.getByRole('region', { name: 'Answers in the work list' });
+  await expect(answers).toContainText('2 answers in the work list');
+  await expect(answers.getByRole('blockquote').first()).toHaveText(note);
+  if (process.env.LINIE_SCREENSHOTS) {
+    await page.screenshot({ path: join(process.env.LINIE_SCREENSHOTS, 'answers.png') });
+  }
+
+  // Keeping them dismisses only what the user picks.
+  await expect(answers.getByRole('checkbox', { checked: true })).toHaveCount(0);
+  await answers.getByRole('checkbox').first().check();
+  await answers.getByRole('button', { name: 'Keep answers and dismiss 1 finding' }).click();
+  await expect(page.getByText('Kept 2 answers and dismissed 1 finding.')).toBeVisible();
+  await expect(page.getByRole('button', { name: /^project/ })).toContainText('1 finding');
+
+  await page.getByRole('button', { name: 'Findings', exact: true }).click();
+  const detail = page.getByRole('article', { name: 'Selected finding' });
+  await expect(detail).toContainText('Not a problem, says Agent');
+  await expect(detail).toContainText('Linie still finds it.');
+  await expect(detail.getByLabel('Note')).toHaveValue(note);
+  if (process.env.LINIE_SCREENSHOTS) {
+    await page.screenshot({ path: join(process.env.LINIE_SCREENSHOTS, 'answered.png') });
+  }
+  await detail.getByRole('button', { name: 'Forget' }).click();
+  await expect(detail).not.toContainText('says Agent');
+
+  // The page can name a list, but not make up what one said.
+  const refusal = await page.evaluate(async () => {
+    const host = Reflect.get(globalThis, 'linieHost');
+    const [{ corpus }] = await host.listCorpora();
+    return host
+      .keepAnswers(corpus.id, '0123456789abcdef', [])
+      .catch((error: Error) => error.message);
+  });
+  expect(refusal).toContain('Read the work list again');
+
+  await page.getByLabel('Dismissed').check();
+  await expect(detail).toContainText(`Dismissed as not a problem: Agent: ${note}`);
+  await detail.getByRole('button', { name: 'Forget' }).click();
+  await detail.getByRole('button', { name: 'Show again' }).click();
+  await page.getByLabel('Dismissed').uncheck();
+  await expect(page.getByRole('button', { name: /^project/ })).toContainText('2 findings');
+  await expect(detail).not.toContainText('says Agent');
   expect(serverHits).toEqual([]);
 });
 
@@ -1062,10 +1153,52 @@ test('shows what the model thinks, its tool calls and its answer, in the order t
         .evaluate((scroller) => scroller.scrollTo(0, scroller.scrollHeight));
       await page.screenshot({ path: join(process.env.LINIE_SCREENSHOTS, 'investigate-turn.png') });
     }
+
+    // The report that the model wrote is saved from the same kind of list as any other.
+    await app.evaluate(({ ipcMain }) => {
+      type Handler = (event: unknown, ...args: string[]) => Promise<{ ok: true; value: object }>;
+      const handlers = Reflect.get(ipcMain, '_invokeHandlers') as Map<string, Handler>;
+      const get = handlers.get('investigation:get') as Handler;
+      Reflect.set(
+        globalThis,
+        'engineReports',
+        ['get', 'report', 'save-report'].map((name) => [
+          `investigation:${name}`,
+          handlers.get(`investigation:${name}`),
+        ]),
+      );
+      handlers.set('investigation:get', async (event, id = '') => {
+        const { value } = await get(event, id);
+        return {
+          ok: true,
+          value: { ...value, report: { model: 'm', writtenAt: 1, sections: [] } },
+        };
+      });
+      const reply = (value: unknown) => async () => ({ ok: true, value }) as never;
+      handlers.set('investigation:report', reply('# Remediation report\n\nLock the route.\n'));
+      handlers.set('investigation:save-report', (_event, _id, format) =>
+        reply(`report.${format}`)(),
+      );
+    });
+    await happen({ type: 'changed' });
+    const side = tab.getByRole('complementary', { name: 'About this conversation' });
+    await side.getByRole('button', { name: 'Report', exact: true }).click();
+    await expect(side.getByRole('heading', { name: 'Remediation report' })).toBeVisible();
+    await side.getByRole('button', { name: 'Save as' }).click();
+    await expect(side.getByRole('menuitem')).toHaveCount(5);
+    if (process.env.LINIE_SCREENSHOTS) {
+      const path = join(process.env.LINIE_SCREENSHOTS, 'investigate-report.png');
+      await page.screenshot({ path });
+    }
+    await side.getByRole('menuitem', { name: 'Word' }).click();
+    await expect(side).toContainText('Saved to report.docx');
+    await expect(side.getByRole('menu')).toBeHidden();
   } finally {
     await app.evaluate(({ ipcMain }) => {
       const handlers = Reflect.get(ipcMain, '_invokeHandlers') as Map<string, unknown>;
       handlers.set('investigation:ask', Reflect.get(globalThis, 'engineAsks'));
+      const reports = Reflect.get(globalThis, 'engineReports') as [string, unknown][] | undefined;
+      for (const [name, handler] of reports ?? []) handlers.set(name, handler);
     });
     await page.evaluate(() => Reflect.get(globalThis, 'linieHost').changeSettings({ model: null }));
   }
@@ -1079,7 +1212,10 @@ test('refuses malformed calls from the page', async () => {
       () => host.getResult(),
       () => host.search(''),
       () => host.removeCorpus('x', 'extra'),
-      () => host.saveReport('x', 'exe'),
+      () => host.saveReport('x', 'summary', 'exe'),
+      () => host.saveReport('x', 'secrets', 'md'),
+      () => host.readWorkList('x', 'C:/work.md'),
+      () => host.keepAnswers('x', 'list', 'all'),
       () => host.decideFinding('x', 'y', { state: 'accepted', note: '', more: 1 }),
       () => host.askInvestigation('investigation-1', '', []),
       () => host.askInvestigation('investigation-1', 'x'.repeat(40_000), []),

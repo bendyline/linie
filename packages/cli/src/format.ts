@@ -1,10 +1,12 @@
 import {
   type AiModel,
+  type AnswerNow,
   type Assessment,
   type Dependencies,
   FILE_STAGES,
   type FileChange,
   type Finding,
+  OUTCOME_NAMES,
   type Omission,
   type PackageHealth,
   SEVERITIES,
@@ -13,6 +15,7 @@ import {
   type ScannerState,
   type Snapshot,
   bytes,
+  describeStanding,
   isFromModel,
   locationOf,
   printable,
@@ -190,6 +193,21 @@ function oneFinding(finding: Finding): string[] {
     ...(triage
       ? [`  dismissed as ${triage.state}${triage.note ? `: ${printable(triage.note)}` : ''}`]
       : []),
+  ];
+}
+
+/** What somebody said about a finding, and what Linie sees itself. */
+export function answerLines(answer: AnswerNow): string[] {
+  const { finding, outcome, note, by } = answer;
+  const [first = 'no reason given', ...more] = note.split('\n').filter((line) => line.trim());
+  return [
+    `${OUTCOME_NAMES[outcome].toUpperCase()}  ${printable(finding.title)}`,
+    `  ${printable(locationOf(finding))}`,
+    `  ${by ? printable(by) : 'Somebody'} says: ${printable(first)}`,
+    ...more.map((line) => `    ${printable(line)}`),
+    `  ${describeStanding(answer)}`,
+    `  ${finding.rule}  id ${finding.fingerprint}`,
+    '',
   ];
 }
 

@@ -16,7 +16,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { setTimeout as sleep } from 'node:timers/promises';
-import type { Corpus } from '@bendyline/linie';
+import type { Answer, Corpus, HandedOut } from '@bendyline/linie';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ContentStore } from './index.ts';
 
@@ -492,6 +492,50 @@ describe('results', () => {
     ]) {
       expect(store.getResult({ ...key, ...other })).toBeUndefined();
     }
+  });
+});
+
+describe('work lists and answers', () => {
+  const finding = (fingerprint: string): HandedOut => ({
+    ...{ fingerprint, rule: 'code/eval', severity: 'high', title: 'Runs text as code' },
+    ...{ path: 'a.js', line: 1, analyzer: 'code', file: 'a'.repeat(64) },
+  });
+  const answer = (fingerprint: string, note: string): Answer => ({
+    ...{ outcome: 'fixed', note, by: null, finding: finding(fingerprint) },
+  });
+
+  it('stay as they were handed out', () => {
+    const { id: corpusId } = addCorpus();
+    store.putWorkList(corpusId, { id: 'list', writtenAt: 1, findings: [finding('one')] });
+    store.putWorkList(corpusId, { id: 'list', writtenAt: 2, findings: [] });
+    const kept = { id: 'list', corpusId, writtenAt: 1, findings: [finding('one')] };
+    expect(store.getWorkList('list')).toEqual(kept);
+    expect(store.getWorkList('other')).toBeNull();
+  });
+
+  it('hold the last answer about each finding, and are part of what a result is about', () => {
+    const { id } = addCorpus();
+    const before = store.findingsVersion(id);
+    store.putAnswers(id, [answer('one', 'first'), answer('two', '')], 1);
+    store.putAnswers(id, [answer('one', 'second')], 2);
+    expect(store.listAnswers(id)).toEqual([
+      { ...answer('one', 'second'), keptAt: 2 },
+      { ...answer('two', ''), keptAt: 1 },
+    ]);
+    const after = store.findingsVersion(id);
+    expect(after).not.toBe(before);
+    expect(store.removeAnswer(id, 'two')).toBe(true);
+    expect(store.removeAnswer(id, 'two')).toBe(false);
+    expect(store.findingsVersion(id)).not.toBe(after);
+  });
+
+  it('go with their corpus', () => {
+    const { id } = addCorpus();
+    store.putWorkList(id, { id: 'list', writtenAt: 1, findings: [finding('one')] });
+    store.putAnswers(id, [answer('one', '')], 1);
+    store.removeCorpus(id);
+    expect(store.getWorkList('list')).toBeNull();
+    expect(store.listAnswers(id)).toEqual([]);
   });
 });
 

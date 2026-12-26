@@ -72,8 +72,24 @@ The engine builds a report as a squisq document tree, never by joining strings, 
 end up as text or code. Squisq then exports Markdown, HTML without scripts, PDF and DOCX. Findings are also available
 as JSON and SARIF 2.1.0.
 
-Report types: a summary, which includes changes and the assessment, and a hand-off with one self-contained task for each
-finding.
+`REPORT_KINDS` in `core` lists the kinds of report, with whom each is for and its formats
+([0022](decisions/0022-reports-by-kind-and-work-lists.md)):
+
+| Kind | Holds |
+| --- | --- |
+| Security report | Findings, what was said about them, changes, coverage, dependencies, the assessment in short |
+| Architecture | Parts, data flows, where data comes in, and how access is controlled |
+| Threat model | Threats, with what the code shows about each |
+| Work list | One self-contained task for each open finding in the project's own source, with a place for the answer |
+
+To add one, add a row there and a function in `packages/engine/src/report` that returns a document.
+
+A sentence that somebody else may have written goes through `prose()`: plain words stay text, and everything that could be more
+than a word becomes code. So a model's explanation can be read, and nothing in it can act.
+
+Somebody fills in a work list, and Linie reads the answers back. It compares them with what it handed out (`work_lists` in the
+store), shows them, and keeps them (`answers`) only when the user says so. In the app, the engine process holds the answers it
+read. The page names the list and which findings to dismiss, and cannot send answers of its own.
 
 The viewer shows raw HTML as text and turns no link into something to click. Two squisq gaps still matter elsewhere; see
 [Related work](gezel-workstream.md#related-work).

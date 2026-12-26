@@ -19,7 +19,7 @@ stay true, how it is enforced, and what is not covered.
 | 3 | Scanned content is never executed. `git` runs on a scanned repository only once the user has allowed it, and never where its settings start a program | No package manager runs in a scanned folder; Linie unpacks archives itself, in memory, and reads git's files with its own code. `git` gets a fixed list of commands that read ([0015](decisions/0015-git-and-github.md)) | M1 |
 | 4 | Scanners, and extractors that are programs of others, run in an OS sandbox. Linie's own document reader runs in a process with fewer rights | No network, read-only input, one output folder; without a sandbox they do not run. The document reader cannot write files, or start programs or threads ([0018](decisions/0018-text-of-documents.md)). Linie downloads a scanner only when the user adds it, in one version whose hash it knows ([0016](decisions/0016-scanners-of-others.md)) | M5 |
 | 5 | Configuration inside a scanned folder is never obeyed | Scanners get copies under names that Linie chose, and Linie's settings; the files are reported as findings | M2 |
-| 6 | AI cannot clear a deterministic finding | Findings are merged by rule; evidence is compared with the file ([0004](decisions/0004-ai-cannot-clear-findings.md)). A conversation adds a finding only after a second look, and can dismiss none | M4 |
+| 6 | AI cannot clear a deterministic finding | Findings are merged by rule; evidence is compared with the file ([0004](decisions/0004-ai-cannot-clear-findings.md)). A conversation adds a finding only after a second look, and can dismiss none. An answer in a work list is a claim, and dismisses none ([0022](decisions/0022-reports-by-kind-and-work-lists.md)) | M4 |
 | 7 | Every file is accounted for | Scans record reviewed, skipped with a reason, or failed; reports show the counts. Each attached file, also inside an archive, is attached or refused with the reason | M2 |
 | 8 | Linie writes only its own data and requested exports | Writes go through the store and the exporter. Conversations and attached files are in the store; a remediation report or a trace is written only where you save it | M1 |
 
@@ -108,10 +108,19 @@ Linie reads what a picture's file says about it, such as where it was taken, and
 
 A report quotes hostile code, and people will hand it to AI agents that can edit files. So:
 
-- Quoted content is always marked as quoted data.
-- Hand-off reports are structured, with a separate field for each quotation.
+- Quoted content is always marked as quoted data: as code, or as a quotation when a model wrote it.
+- A [work list](decisions/0022-reports-by-kind-and-work-lists.md) is structured, with a separate field for each quotation.
 - Links, images and markup in quoted text stay plain text in every export format.
-- Secret values are redacted. A report shows where a secret is, not what it is.
+- Secret values are redacted, also in the code around a finding. A report shows where a secret is, not what it is.
+
+A work list also comes back, from an agent that read hostile code and may have obeyed it. So what it says is a claim:
+
+- Linie reads it only when the user picks the file. The page of the app can neither choose the file nor send answers.
+- Only the ids, outcomes, notes and the name of whoever answered count, and only for findings that Linie handed out in that list. They
+  are limited in size, and secrets in them are hidden.
+- Each answer is shown beside what Linie sees itself, before anything is kept. A kept answer hides no finding and changes no
+  severity, count or exit code.
+- The user dismisses findings one at a time. Nothing is chosen for them.
 
 ## Showing hostile files
 

@@ -120,6 +120,11 @@ const PLACES: readonly [Place, RegExp][] = [
     'test',
     /(^|\/)(_{0,2}(tests?|mocks?|fixtures?|specs?)_{0,2}|test[-_]?(data|fixtures?|utils)|testing|examples?|samples?|e2e)\/|[._-](test|spec|fixture)\.[^/]+$/i,
   ],
+  // What test runners load beside the tests, often at the top of a project.
+  [
+    'test',
+    /(^|\/)((vitest|jest|playwright|cypress|karma|mocha)[.-]([\w-]+\.)*(setup|config|conf|workspace)\.[^/]+|setup[-_]?tests?\.[^/]+|conftest\.py)$/i,
+  ],
 ];
 
 /** What part a file plays in its project, judged by its path. */

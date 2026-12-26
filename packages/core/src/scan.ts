@@ -4,6 +4,7 @@ import type { Corpus, Snapshot } from './corpus.ts';
 import type { Coverage, Finding } from './finding.ts';
 import type { GitState } from './git.ts';
 import type { ScannerCoverage } from './scanner.ts';
+import type { KeptAnswer } from './work-list.ts';
 
 /** How deep a scan goes. */
 export const ScanProfileSchema = z.enum([
@@ -130,6 +131,8 @@ export interface ScanResult {
   askedForHidden: boolean | null;
   /** Compared with the snapshot before, or null when there is none. */
   changes: FindingChanges | null;
+  /** What whoever worked on findings said about them, the latest first. Claims, not decisions. */
+  answers: KeptAnswer[];
 }
 
 export const PACKAGE_VERDICTS = ['danger', 'attention', 'look', 'unknown', 'ok'] as const;
@@ -193,4 +196,9 @@ export interface FindingChanges {
   added: string[];
   /** Findings that went away with the code they were in. */
   resolved: Finding[];
+  /**
+   * Findings in code that has changed, and that what found them has not looked at since: mostly
+   * those of a model. They are not in the list of findings, which does not mean that they are gone.
+   */
+  unsettled: Finding[];
 }

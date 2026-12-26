@@ -449,7 +449,7 @@ describe('a conversation', () => {
     );
     expect(markdown).toContain('What happened');
     expect(markdown).toContain('access.log:1');
-    expect(markdown).toContain('`- Seen in the log`');
+    expect(markdown).toContain('> - Seen in the log');
     expect(markdown).not.toContain('ghp_aB3dE5gH7jK9mN1pQ3sT5vX7zA9cE1gI3kM5');
     expect(markdown).toContain('characters hidden');
     const json = String(await exportInvestigationReport(engine.investigation(id), 'shop', 'json'));

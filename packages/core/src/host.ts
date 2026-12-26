@@ -23,11 +23,13 @@ import type {
   InvestigationSummary,
 } from './investigation.ts';
 import type { ModelRequest } from './model-request.ts';
+import type { ReportFormat, ReportType } from './report.ts';
 import type { Scan, ScanProfile, ScanProgress, ScanResult } from './scan.ts';
 import type { ScannerId, ScannerState } from './scanner.ts';
 import type { SearchResults } from './search.ts';
 import type { Elsewhere, Settings, SettingsChanges } from './settings.ts';
 import type { AllowanceScope, Wording } from './wording.ts';
+import type { FilledInList } from './work-list.ts';
 
 /** IPC channel names, written `domain:verb`. */
 export const HOST_CHANNELS = {
@@ -66,6 +68,9 @@ export const HOST_CHANNELS = {
   disallowWording: 'wording:disallow',
   getReport: 'report:get',
   saveReport: 'report:save',
+  readWorkList: 'work-list:read',
+  keepAnswers: 'work-list:keep-answers',
+  forgetAnswer: 'work-list:forget-answer',
   getSettings: 'settings:get',
   changeSettings: 'settings:change',
   manageModels: 'model:manage',
@@ -119,8 +124,6 @@ export interface CorpusSummary {
 }
 
 export type Decision = Pick<Triage, 'state' | 'note'>;
-
-export type SavedReportFormat = 'md' | 'html' | 'pdf' | 'docx' | 'json' | 'sarif';
 
 /** One line of Linie's network log. */
 export interface NetworkRequest {
@@ -288,10 +291,22 @@ export interface LinieHost {
   allowWording(corpusId: string, remarkId: string, scope: AllowanceScope): Promise<void>;
   /** Show it again, by the id of what is remembered. */
   disallowWording(corpusId: string, allowanceId: number): Promise<void>;
-  /** The report as Markdown, to show in the app. */
-  getReport(corpusId: string): Promise<string>;
+  /** A report as Markdown, to show in the app. */
+  getReport(corpusId: string, type: ReportType): Promise<string>;
   /** Let the user choose where to save a report. Null when they cancel. */
-  saveReport(corpusId: string, format: SavedReportFormat): Promise<string | null>;
+  saveReport(corpusId: string, type: ReportType, format: ReportFormat): Promise<string | null>;
+  /**
+   * Let the user pick a work list that somebody filled in, and read the answers. Null when they
+   * cancel. It keeps nothing yet.
+   */
+  readWorkList(corpusId: string): Promise<FilledInList | null>;
+  /**
+   * Keep the answers that were just read from a work list, beside the findings they are about.
+   * `dismiss` names the findings that the user agrees are not a problem. No other is dismissed.
+   */
+  keepAnswers(corpusId: string, list: string, dismiss: string[]): Promise<void>;
+  /** Forget what was said about a finding. */
+  forgetAnswer(corpusId: string, fingerprint: string): Promise<void>;
   getSettings(): Promise<Settings>;
   /**
    * For a model that is not on this computer, the app asks the user first. They may refuse, so

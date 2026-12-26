@@ -424,6 +424,60 @@ describe('a scan with a model', () => {
   });
 });
 
+describe('what a model found in code that has changed since', () => {
+  const bad = '// BAD\nrun(input)';
+
+  it('is not called gone before a model has read it again', async () => {
+    write({ 'api.js': bad });
+    await scan();
+    write({ 'api.js': `${bad}\n// a remark that fixes nothing` });
+    // The checks of a watched folder run without a model.
+    await engine.scan('app');
+    expect(engine.result('app').findings).toEqual([]);
+    expect(engine.result('app').changes).toMatchObject({
+      resolved: [],
+      unsettled: [{ path: 'api.js', rule: 'ai/missing-authorization' }],
+    });
+
+    await scan();
+    expect(engine.result('app').findings).toMatchObject([{ path: 'api.js' }]);
+  });
+
+  it('is gone once a model has, or once the file is', async () => {
+    write({ 'api.js': bad, 'old.js': bad });
+    await scan();
+    write({ 'api.js': 'run(checked(input))' });
+    rmSync(join(scratch, 'app', 'old.js'));
+    await scan();
+    expect(
+      engine
+        .result('app')
+        .changes?.resolved.map(({ path }) => path)
+        .sort(),
+    ).toEqual(['api.js', 'old.js']);
+    expect(engine.result('app').changes?.unsettled).toEqual([]);
+  });
+
+  it('leaves open whether an answer is right', async () => {
+    write({ 'api.js': bad });
+    await scan();
+    const { id, tasks } = await engine.handOut('app');
+    const file = join(scratch, 'list.md');
+    writeFileSync(
+      file,
+      `\`\`\`linie-work-list\nlist: ${id}\n\`\`\`\n\n\`\`\`linie-answer\nfinding: ${tasks[0]?.id}\noutcome: fixed\nnote: Checked now\n\`\`\`\n`,
+    );
+    write({ 'api.js': 'run(checked(input))' });
+    await engine.scan('app');
+    engine.keepAnswers('app', engine.readWorkList('app', file));
+    expect(engine.result('app').answers).toMatchObject([
+      { outcome: 'fixed', standing: 'unchecked', fileChanged: true },
+    ]);
+    await scan();
+    expect(engine.result('app').answers).toMatchObject([{ standing: 'gone' }]);
+  });
+});
+
 describe('choosing a model', () => {
   it('explains what to do when there is none to use', async () => {
     write({ 'a.js': 'a()' });

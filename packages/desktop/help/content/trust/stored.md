@@ -8,7 +8,8 @@ aliases: [data, delete, .linie]
 
 Linie keeps file names, fingerprints of their content, and short quotations from the code it reports, with secrets masked.
 Packages, websites and release files are kept in full, as are your [conversations](../results/investigate.md) about a project
-and the files you attached to them.
+and the files you attached to them. Linie also remembers which findings each
+[work list](../results/reports.md) was about, and the answers you kept.
 
 Everything stays in the folder `.linie` in your home folder. Other programs that run under your name can read it.
 

@@ -200,6 +200,7 @@ export function CorpusView({
     });
   const decide = (fingerprint: string, decision: Decision | null) =>
     attempt(() => host.decideFinding(corpus.id, fingerprint, decision));
+  const forget = (fingerprint: string) => attempt(() => host.forgetAnswer(corpus.id, fingerprint));
   const remove = () =>
     attempt(async () => {
       const question = `Forget ${printable(corpus.name)} and its history? Nothing outside Linie is touched.`;
@@ -293,7 +294,13 @@ export function CorpusView({
         )}
         {result?.packages && tab === 'Packages' && <PackagesTab packages={result.packages} />}
         {result && tab === 'Findings' && (
-          <FindingsTab host={host} result={result} first={firstFinding} onDecide={decide} />
+          <FindingsTab
+            host={host}
+            result={result}
+            first={firstFinding}
+            onForget={forget}
+            onDecide={decide}
+          />
         )}
         {result && tab === 'Wording' && (
           <WordingTab
@@ -338,6 +345,7 @@ export function CorpusView({
             result={result}
             path={openFile}
             onOpen={setOpenFile}
+            onForget={forget}
             onDecide={decide}
             attempt={attempt}
           />

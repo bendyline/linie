@@ -19,6 +19,7 @@ import {
   type FileDetails,
   type FileStage,
   type FileSummary,
+  type FilledInList,
   type Finding,
   type GitHubRepository,
   INVESTIGATION_LIMITS,
@@ -43,11 +44,13 @@ import {
   type Severity,
   type Snapshot,
   type Triage,
+  WORK_LIST_LIMITS,
   type Wording,
   belongsTo,
   changeSettings,
   compareRemarks,
   describeSource,
+  handedOut,
   isComparison,
   isGitsOwn,
   isPartOf,
@@ -140,6 +143,10 @@ import { planPictureReview } from './wording/picture-review.ts';
 import type { Identity } from './wording/private.ts';
 import { planWordingReview } from './wording/review.ts';
 import { PICTURE_REVIEW, WORDING_REVIEW } from './wording/reviewed.ts';
+import { type WorkList, makeWorkList, readAnswers, withStandings } from './work-list.ts';
+
+/** The longest private key in use fits in this many lines. */
+const LINES_BEFORE_A_SECRET = 200;
 
 /** Files that a model reads in a scan of the core. Enough for the hotspots of most projects. */
 const CORE_FILES = 40;
@@ -1379,11 +1386,14 @@ export class Engine {
     if (cached?.version === version) return { ...cached.result, corpus, snapshot };
 
     const parent = snapshot.parentId === null ? null : this.store.getSnapshot(snapshot.parentId);
+    const collected = collectFindings(this.store, corpus.source, snapshot, scanners, question);
+    const answers = this.store.listAnswers(corpus.id);
     const result = {
       corpus,
       snapshot,
-      ...collectFindings(this.store, corpus.source, snapshot, scanners, question),
+      ...collected,
       changes: parent && compareFindings(this.store, corpus.source, parent, snapshot, scanners),
+      answers: withStandings(this.store, snapshot, collected.findings, scanners, answers),
     };
     this.#results.set(corpus.id, { version, result });
     return result;
@@ -1417,7 +1427,10 @@ export class Engine {
     });
   }
 
-  /** The lines around a finding, or null when the file is no longer what was scanned. */
+  /**
+   * The lines around a finding, with secrets hidden, or null when the file is no longer what was
+   * scanned.
+   */
   async codeAround(
     nameOrId: string,
     { path, file, line }: Pick<Finding, 'path' | 'file' | 'line'>,
@@ -1432,7 +1445,12 @@ export class Engine {
           : content && decode(content);
       if (!text) return null;
       const first = Math.max(0, line - 1 - context);
-      const lines = text.split('\n').slice(first, line + context);
+      // A private key shows only by its first line, which can be a good way up.
+      const start = Math.max(0, first - LINES_BEFORE_A_SECRET);
+      const near = text.split('\n').slice(start, line + context);
+      const lines = hideSecrets(near.join('\n'))
+        .split('\n')
+        .slice(first - start);
       return { firstLine: first + 1, text: lines.map((item) => item.slice(0, 500)).join('\n') };
     } catch {
       return null;
@@ -1455,6 +1473,88 @@ export class Engine {
       fingerprint,
       decision && { ...decision, decidedAt: Date.now() },
     );
+  }
+
+  /** What there is to do about the latest snapshot. It remembers nothing until `handOut`. */
+  async workList(nameOrId: string): Promise<WorkList> {
+    return (await this.#workList(this.corpus(nameOrId))).list;
+  }
+
+  /** The same, for somebody who will work on it, so that Linie knows it when it comes back. */
+  async handOut(nameOrId: string): Promise<WorkList> {
+    const corpus = this.corpus(nameOrId);
+    const { list, findings } = await this.#workList(corpus);
+    const { id, writtenAt } = list;
+    this.store.putWorkList(corpus.id, { id, writtenAt, findings: findings.map(handedOut) });
+    return list;
+  }
+
+  #workList(corpus: Corpus) {
+    return makeWorkList(this.result(corpus.id), {
+      now: Date.now(),
+      codeAround: (finding, lines) => this.codeAround(corpus.id, finding, lines),
+    });
+  }
+
+  /**
+   * Read what somebody wrote in a work list, and compare it with the latest scan. The file is as
+   * untrusted as what is in it. Keeps nothing.
+   */
+  readWorkList(nameOrId: string, file: string): FilledInList {
+    const corpus = this.corpus(nameOrId);
+    const path = resolve(file);
+    const found = statSync(path, { throwIfNoEntry: false });
+    if (!found?.isFile()) throw new LinieError(`There is no file ${path}`);
+    if (found.size > WORK_LIST_LIMITS.fileBytes) throw new LinieError('This file is too large');
+    const text = readFileSync(path, 'utf8');
+    const { record, answers, open, problems } = readAnswers(text, (id) => {
+      const known = this.store.getWorkList(id);
+      if (!known) throw new LinieError('Linie did not write this work list, or no longer knows it');
+      if (known.corpusId === corpus.id) return known;
+      const other = this.store.listCorpora().find((item) => item.id === known.corpusId);
+      throw new LinieError(`This work list is about "${other?.name}", not "${corpus.name}"`);
+    });
+    const { snapshot, findings } = this.#result(corpus);
+    return {
+      list: record.id,
+      writtenAt: record.writtenAt,
+      answers: withStandings(this.store, snapshot, findings, this.#addedScanners(), answers),
+      open,
+      problems,
+    };
+  }
+
+  /**
+   * Keep answers beside the findings they are about, once the user has seen them. An answer decides
+   * nothing. `dismiss` holds the findings that the user agrees are not a problem, one by one.
+   */
+  keepAnswers(nameOrId: string, { answers }: FilledInList, dismiss: readonly string[] = []): void {
+    const corpus = this.corpus(nameOrId);
+    const agreed = new Set(dismiss);
+    const dismissed = answers.filter(({ finding }) => agreed.has(finding.fingerprint));
+    const isPossible = dismissed.every(({ outcome }) => outcome === 'not-a-problem');
+    if (dismissed.length !== agreed.size || !isPossible) {
+      throw new LinieError(
+        'Only a finding that was answered as not a problem can be dismissed here',
+      );
+    }
+    for (const { finding, note, by } of dismissed) {
+      const why = `${by ?? 'From a work list'}: ${note || 'no reason given'}`;
+      this.triage(corpus.id, finding.fingerprint, {
+        state: 'false-positive',
+        note: why.slice(0, WORK_LIST_LIMITS.noteChars),
+      });
+    }
+    const plain = answers.map(({ standing: _, fileChanged: __, ...answer }) => answer);
+    this.store.putAnswers(corpus.id, plain, Date.now());
+  }
+
+  /** Forget what was said about a finding. */
+  forgetAnswer(nameOrId: string, fingerprint: string): void {
+    const corpus = this.corpus(nameOrId);
+    if (!this.store.removeAnswer(corpus.id, fingerprint)) {
+      throw new LinieError(`"${corpus.name}" has no answer about ${fingerprint}`);
+    }
   }
 
   /** Text in the latest snapshot that others should perhaps not read. It is no security problem. */

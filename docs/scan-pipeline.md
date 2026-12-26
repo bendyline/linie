@@ -180,3 +180,9 @@ file.
 
 Findings belong to file content, so comparing two snapshots shows which are new, which remain and which are gone. A
 user's decision about a finding, with a note, is stored separately and survives rescans.
+
+A finding is gone only when what found it has looked again. When the file changed and no model has read it since, a model's
+finding is neither there nor gone. It is listed as one to look at again.
+
+What somebody answered about a finding in a [work list](architecture.md#reports) is also stored separately, once the user keeps
+it. It never counts as a decision.

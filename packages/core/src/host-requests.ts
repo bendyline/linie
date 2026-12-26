@@ -9,15 +9,18 @@ import {
   InvestigationStartSchema,
 } from './investigation.ts';
 import { ModelRequestSchema } from './model-request.ts';
+import { REPORT_FORMATS, REPORT_TYPES } from './report.ts';
 import { ScanProfileSchema } from './scan.ts';
 import { ScannerIdSchema } from './scanner.ts';
 import { SettingsChangesSchema } from './settings.ts';
 import { AllowanceScopeSchema } from './wording.ts';
+import { WORK_LIST_LIMITS } from './work-list.ts';
 
 const CorpusId = z.string().min(1).max(64);
 const InvestigationId = InvestigationIdSchema;
 const AttachmentId = z.string().min(1).max(64);
 const GitName = z.string().min(1).max(250);
+const Fingerprint = z.string().min(1).max(64);
 
 /**
  * The exact arguments each call accepts. The app checks every call against
@@ -40,7 +43,7 @@ export const HOST_REQUESTS = {
   checkUncommitted: z.tuple([CorpusId, z.boolean()]),
   listPullRequests: z.tuple([CorpusId]),
   checkPullRequest: z.tuple([CorpusId, z.number().int().min(1).max(100_000_000)]),
-  getFindingCommit: z.tuple([CorpusId, z.string().min(1).max(64)]),
+  getFindingCommit: z.tuple([CorpusId, Fingerprint]),
   connectGitHub: z.tuple([]),
   allowGit: z.tuple([]),
   forgetProgram: z.tuple([z.enum(PROGRAMS)]),
@@ -58,7 +61,7 @@ export const HOST_REQUESTS = {
   disallowWording: z.tuple([CorpusId, z.number().int().min(1)]),
   decideFinding: z.tuple([
     CorpusId,
-    z.string().min(1).max(64),
+    Fingerprint,
     z
       .strictObject({
         state: z.enum(['accepted', 'false-positive']),
@@ -66,8 +69,15 @@ export const HOST_REQUESTS = {
       })
       .nullable(),
   ]),
-  getReport: z.tuple([CorpusId]),
-  saveReport: z.tuple([CorpusId, z.enum(['md', 'html', 'pdf', 'docx', 'json', 'sarif'])]),
+  getReport: z.tuple([CorpusId, z.enum(REPORT_TYPES)]),
+  saveReport: z.tuple([CorpusId, z.enum(REPORT_TYPES), z.enum(REPORT_FORMATS)]),
+  readWorkList: z.tuple([CorpusId]),
+  keepAnswers: z.tuple([
+    CorpusId,
+    z.string().min(1).max(64),
+    z.array(Fingerprint).max(WORK_LIST_LIMITS.tasks),
+  ]),
+  forgetAnswer: z.tuple([CorpusId, Fingerprint]),
   getSettings: z.tuple([]),
   changeSettings: z.tuple([SettingsChangesSchema]),
   manageModels: z.tuple([ModelRequestSchema]),

@@ -147,6 +147,27 @@ const MIGRATIONS = [
   ) STRICT;
   CREATE INDEX wording_allowed_by_corpus ON wording_allowed (corpus_id);
   `,
+  `
+  -- Work lists that Linie wrote. By the time the answers come back, the code has changed and the
+  -- findings with it, so this keeps what each list was about.
+  CREATE TABLE work_lists (
+    id TEXT PRIMARY KEY,
+    corpus_id TEXT NOT NULL REFERENCES corpora (id) ON DELETE CASCADE,
+    written_at INTEGER NOT NULL,
+    findings TEXT NOT NULL
+  ) STRICT;
+  CREATE INDEX work_lists_by_corpus ON work_lists (corpus_id);
+
+  -- What whoever worked on a finding says about it, once the user said to keep that. Apart from
+  -- triage, which only the user decides.
+  CREATE TABLE answers (
+    corpus_id TEXT NOT NULL REFERENCES corpora (id) ON DELETE CASCADE,
+    fingerprint TEXT NOT NULL,
+    answer TEXT NOT NULL,
+    kept_at INTEGER NOT NULL,
+    PRIMARY KEY (corpus_id, fingerprint)
+  ) STRICT, WITHOUT ROWID;
+  `,
 ];
 
 /**

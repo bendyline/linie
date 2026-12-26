@@ -1,14 +1,11 @@
 import type { Investigation, InvestigationReportFormat, LinieHost } from '@bendyline/linie';
 import { useEffect, useState } from 'react';
 import { Markdown } from '../markdown.tsx';
+import { SaveMenu } from '../save-menu.tsx';
 
-const FORMATS: readonly [InvestigationReportFormat, string][] = [
-  ['html', 'Web page'],
-  ['pdf', 'PDF'],
-  ['docx', 'Word'],
-  ['md', 'Markdown'],
-  ['json', 'JSON'],
-];
+/** From the most to the least like a document. */
+const FORMATS = ['html', 'pdf', 'docx', 'md', 'json'] as const;
+const TEXTS = { json: 'The report in parts, with the lines it cites, for a program.' };
 
 export interface ReportPanelProps {
   host: LinieHost;
@@ -60,14 +57,7 @@ export function ReportPanel({ host, investigation, attempt, onAsk }: ReportPanel
     attempt(async () => setSaved(await host.saveInvestigationReport(id, format)));
   return (
     <>
-      <p className="linie-filters">
-        Save as
-        {FORMATS.map(([format, name]) => (
-          <button key={format} type="button" onClick={() => save(format)}>
-            {name}
-          </button>
-        ))}
-      </p>
+      <SaveMenu formats={FORMATS} texts={TEXTS} onSave={save} />
       {saved && <output className="linie-saved">Saved to {saved}</output>}
       {report !== null && <Markdown text={report} />}
     </>

@@ -21,6 +21,8 @@ function reopen(version: number, before: string) {
     ${before}
     -- Made by later versions.
     DROP TABLE wording_allowed;
+    DROP TABLE work_lists;
+    DROP TABLE answers;
     PRAGMA user_version = ${version};
   `);
   old.close();

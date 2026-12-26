@@ -21,7 +21,7 @@ Everything is built except parts of M5 and M8 that run other programs, in Gezel'
 | **M3** | Desktop app | Add and watch a folder, findings, diffs, report viewer, a page on what Linie can access | — |
 | **M4** | AI file review | Per-file review in priority order, resumable over days; first benchmark | G-4, G-5 help |
 | **M5** | External scanners | Compare a branch with main; Opengrep, Gitleaks and zizmor in a sandbox | **G-1** |
-| **M6** | Whole-project analysis | Architecture, data flow, authentication review, threat model, investigations; hand-off reports; MCP server | G-3, G-5 help |
+| **M6** | Whole-project analysis | Architecture, data flow, authentication review, threat model, investigations; reports of several kinds, and [work lists](decisions/0022-reports-by-kind-and-work-lists.md) that come back with answers; MCP server | G-3, G-5 help |
 | **M7** | npm bill of health | A verdict on every package in a lockfile, and on what changed between versions | — |
 | **M8** | [Release files](releases.md) | zip, tgz, deb and asar, also nested; later exe, msi and others | **G-1** |
 | **M9** | [Websites](websites.md) | Read and analyze a site; detect changes; look for exposed files on sites you prove you own | — |
@@ -47,7 +47,8 @@ Each of these is an automated test.
 - **M5:** Each scanner runs with the network denied, or is disabled with a visible reason. An ignore file planted in
   a scanned folder is reported and has no effect.
 - **M6:** The benchmark compares the [ladder](ai-pipeline.md#the-ladder) with a direct review. A separate tool can
-  fetch and work through findings over MCP.
+  fetch and work through findings over MCP. What a filled-in work list says about a finding changes nothing about it until the
+  user decides.
 - **M8:** An archive made to fill the disk or to write outside its folder does neither. A file Linie cannot open is listed.
 - **M9:** Checking a site sends nothing but GET requests. It asks for hidden files only with proof and only on that site, and
   other servers get requests only for the code its pages load.

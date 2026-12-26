@@ -1,4 +1,4 @@
-import type { Finding, Severity } from './finding.ts';
+import { type Finding, type Severity, isFromModel } from './finding.ts';
 import type { ScanResult } from './scan.ts';
 
 const LEVELS: Record<Severity, 'note' | 'warning' | 'error'> = {
@@ -33,8 +33,7 @@ export function toSarif(result: ScanResult, linieVersion: string): object {
             informationUri: 'https://github.com/bendyline/linie',
             rules: rules.map((rule) => ({
               id: rule.rule,
-              shortDescription: { text: rule.title },
-              fullDescription: { text: rule.detail },
+              ...describeRule(rule),
               defaultConfiguration: { level: LEVELS[rule.severity] },
               properties: {
                 'security-severity': SECURITY_SEVERITY[rule.severity],
@@ -49,6 +48,19 @@ export function toSarif(result: ScanResult, linieVersion: string): object {
       },
     ],
   };
+}
+
+/** A fixed rule always says the same. A model says something else about each finding of a kind. */
+function describeRule(finding: Finding): object {
+  const { rule, title, detail } = finding;
+  const kind = rule.slice(rule.indexOf('/') + 1).replaceAll('-', ' ');
+  const [short, full] = isFromModel(finding)
+    ? [
+        `Reported by an AI model: ${kind}`,
+        'An AI model reported this and confirmed it on a second look. No person has. Check the code before you act on it.',
+      ]
+    : [title, detail];
+  return { shortDescription: { text: short }, fullDescription: { text: full } };
 }
 
 function toResult(finding: Finding): object {
