@@ -292,9 +292,10 @@ const modelAndPlace = (id: string) => `${modelLabel(id)} ${modelPlace(id)}`;
 
 function reviewCoverage(review: ReviewCoverage | null): MarkdownBlockNode {
   if (!review) return paragraph('No AI model was used.');
-  const unread = review.eligible - review.reviewed;
+  const { outdated } = review;
+  const unread = review.eligible - review.reviewed - outdated;
   return paragraph(
-    `An AI model (${review.models.map(modelAndPlace).join(', ') || 'none finished'}) read ${number(review.reviewed)} of the ${files(review.eligible)} worth reading, most important first. ${number(unread)} ${unread === 1 ? 'was' : 'were'} not read by a model. Models miss problems and report some that are not real, so check their findings yourself.`,
+    `An AI model (${review.models.map(modelAndPlace).join(', ') || 'none finished'}) read ${number(review.reviewed)} of the ${files(review.eligible)} worth reading, most important first. ${outdated > 0 ? `${number(outdated)} more ${outdated === 1 ? 'was' : 'were'} read before, by another model or with other questions, and ${outdated === 1 ? 'waits' : 'wait'} to be read again. What was found then is still in this report. ` : ''}${number(unread)} ${unread === 1 ? 'was' : 'were'} not read by a model. Models miss problems and report some that are not real, so check their findings yourself.`,
     review.setAside > 0
       ? ` ${number(review.setAside)} of its concerns were set aside: they misquoted the file, or a second look did not confirm them.`
       : '',

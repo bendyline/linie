@@ -86,6 +86,16 @@ it('does not show newer content than it scanned', async () => {
   expect(finding.code).toBeNull();
 });
 
+it('names a finding in what git keeps, but does not show the lines around it', async () => {
+  mkdirSync(join(scratch, 'app', '.git'));
+  writeFileSync(join(scratch, 'app', '.git', 'config'), '[core]\n\tfsmonitor = ./run.sh\n');
+  await engine.scan('app');
+  const { findings } = await call('list_findings', { corpus: 'app' });
+  const { id } = findings.find(({ path }: { path: string }) => path === '.git/config');
+  const finding = await call('get_finding', { corpus: 'app', id });
+  expect(finding).toMatchObject({ rule: 'autorun/git-config', line: 2, code: null });
+});
+
 it('answers mistakes without stopping', async () => {
   expect(await call('list_findings')).toBe('"corpus" is missing');
   expect(await call('list_findings', { corpus: 'nope' })).toContain('no corpus named');

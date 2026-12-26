@@ -46,6 +46,25 @@ They look for:
 - npm manifests and lockfiles that point somewhere unexpected
 - GitHub workflows that give strangers access
 
+Of a `.git` folder, a scan reads only the settings and the hooks, because git runs programs from there. That includes those of
+worktrees and submodules, in `.git/worktrees` and `.git/modules`. The rest, with git's sample hooks, counts as left out.
+[No model](security-model.md#git-and-github) reads any of it.
+
+Git also reads settings and hooks from other places, which no single file shows. So after the checks of single files, one
+check looks at the snapshot as a whole (`git-places.ts`). It follows:
+
+- files that settings include, with `include` or `includeIf`,
+- a `.git` file or link that names another folder, and a `commondir` file that names a shared one,
+- repositories in ordinary folders, such as a bare one. Unlike `.git`, these can come with a clone.
+
+A program that git would start from there is a finding. So is a place that the scan left out or that is outside the folder,
+because nobody checked it. Ordinary worktrees and submodules are quiet, and so are repositories with harmless settings, which
+many projects have as test data. A comparison holds only the files that changed, so there this check sees a repository only
+when its `HEAD` changed too.
+
+Settings are read by git's own rules (`git-config.ts`), because an odd spelling would otherwise hide one. The same reader
+decides whether [`git` may run](security-model.md#git-and-github) in a repository.
+
 The rules live in `packages/engine/src/analyzers`. When one changes, `version.test.ts` asks for a new version number, so
 old results are never mistaken for new ones. Try a change on several real projects before keeping it: a rule that is
 usually wrong teaches people to ignore the rest.
@@ -96,8 +115,8 @@ looks for:
 | Language | Swear words and slurs, what an AI agent left behind, text that was to be replaced |
 | Pictures | Where a photo was taken and who made it, as its file says. What a picture shows, only with a model. |
 
-- **Only your own text.** Packages, third-party folders and generated files are left out and counted. Example addresses, and
-  contact details in files meant for them, such as `LICENSE`, are counted and not listed.
+- **Only your own text.** Packages, third-party folders, generated files and git's own are left out and counted. Example
+  addresses, and contact details in files meant for them, such as `LICENSE`, are counted and not listed.
 - **It knows how a file is built.** A word counts in comments, texts and names, also inside `camelCase`, and not as a part of
   another word.
 - **Each remark says who gets to see it**: users, readers of the documents, or developers.
@@ -126,6 +145,10 @@ It goes down for tests, third-party code and built files, and for length, becaus
 files count in full: they are what runs. The weights in
 `packages/engine/src/ai/priority.ts` are a first guess. Distance from an entry point, followed through imports, would be a
 good next signal.
+
+An answer counts only for the model that gave it and for what Linie asked. After you choose another model, or an update of
+Linie asks in another way, a scan reads the files again. Until then they count as not read, so the wall and the progress of
+the scan show the same number. What was found in them before stays in the list, and the report says how many files wait.
 
 ## Running in the background
 

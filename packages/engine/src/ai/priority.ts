@@ -1,6 +1,12 @@
-import { type Capability, type Place, severityRank } from '@bendyline/linie';
+import {
+  type Capability,
+  type CorpusSource,
+  type Place,
+  isGitsOwn,
+  severityRank,
+} from '@bendyline/linie';
 import type { FileAnalysis } from '../analyzers/analyze-content.ts';
-import { type FileKind, isExecutable } from '../analyzers/file-kind.ts';
+import { type FileKind, fileKind, isExecutable } from '../analyzers/file-kind.ts';
 
 export interface Candidate {
   path: string;
@@ -32,9 +38,17 @@ const FINDING_WEIGHT = [0, 1, 3, 6, 8];
 const ENTRY_NAME =
   /(^|[/._-])(auth|login|session|token|password|permission|admin|api|route|router|server|handler|controller|webhook|upload|proxy|middleware|gateway|crypto|security|main|index|app)s?([/._-]|$)/i;
 
+/** Kinds that something runs or obeys, and that the built-in checks know all there is to know about. */
+const NOT_REVIEWED: ReadonlySet<FileKind> = new Set(['scanner-config', 'git-config', 'git-hook']);
+
 /** Whether a model should read this kind of file at all. */
 export function isReviewable(kind: FileKind): boolean {
-  return isExecutable(kind) && kind !== 'scanner-config' && kind !== 'git-hook';
+  return isExecutable(kind) && !NOT_REVIEWED.has(kind);
+}
+
+/** Whether a model should read this file. */
+export function isForReview(source: CorpusSource, path: string): boolean {
+  return isReviewable(fileKind(path)) && !isGitsOwn(source, path);
 }
 
 /**

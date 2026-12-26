@@ -39,7 +39,9 @@ export function analyzeContent(content: Buffer, kind: FileKind): FirstLook {
 
 /** Run the checks on content as it is, whether it looks like a document or not. */
 export function analyzeText(content: Buffer, kind: FileKind): FileAnalysis {
-  const text = decode(content.subarray(0, MAX_TEXT_BYTES + 1));
+  const start = content.subarray(0, MAX_TEXT_BYTES + 1);
+  // Git follows its settings whatever else is in the file, so a zero byte must not hide them.
+  const text = decode(start) ?? (kind === 'git-config' ? start.toString('latin1') : null);
   if (text === null) {
     const reason = closedDocument(content);
     return { status: 'binary', ...(reason && { reason }) };

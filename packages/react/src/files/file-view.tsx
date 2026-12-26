@@ -18,7 +18,7 @@ export interface FileViewProps {
 /** The content of one file, next to everything known about it. */
 export function FileView({ host, result, path, selected, onSelect, onDecide }: FileViewProps) {
   const file = useFile(host, result.corpus.id, path, result);
-  const investigate = useContext(InvestigateFrom);
+  const investigate = useContext(InvestigateFrom)(path);
   const findings = result.findings.filter((finding) => finding.path === path);
   return (
     <Split name="file" initial={62}>

@@ -8,15 +8,17 @@ import {
 } from '@bendyline/linie';
 import type { ContentStore, ResultKey } from '@bendyline/linie-store';
 import type { FileReview } from './ai/file-review.ts';
-import { isReviewable } from './ai/priority.ts';
+import { isForReview } from './ai/priority.ts';
 import type { FileAnalysis } from './analyzers/analyze-content.ts';
 import { type FileKind, fileKind } from './analyzers/file-kind.ts';
-import { builtInKey, newestReview } from './findings.ts';
+import { type ReviewQuestion, builtInKey, reviewsOf } from './findings.ts';
 import { packageOf, stageOfPackage } from './npm/stage.ts';
 
 /** Files with the same content, which get their results together. */
 interface Group {
   kind: FileKind;
+  /** Whether a model should read them. */
+  isForReview: boolean;
   files: number;
   checks: FileAnalysis['status'] | 'pending';
   isReviewed: boolean;
@@ -38,20 +40,28 @@ export class Tally {
   readonly #groups = new Map<string, Group[]>();
   readonly #packages: StageCounts | null;
 
-  constructor(store: ContentStore, source: CorpusSource, snapshot: Snapshot) {
+  constructor(
+    store: ContentStore,
+    source: CorpusSource,
+    snapshot: Snapshot,
+    question: ReviewQuestion | null,
+  ) {
     const packages = new Map<string, Package>();
     for (const file of store.listFiles(snapshot.root)) {
       if (file.kind !== 'file') continue;
       const kind = fileKind(file.path);
       const groups = this.#groups.get(file.hash) ?? [];
-      let group = groups.find((other) => other.kind === kind);
+      const isWanted = isForReview(source, file.path);
+      let group = groups.find((other) => other.kind === kind && other.isForReview === isWanted);
       if (!group) {
         const analysis = store.getResult(builtInKey(file)) as FileAnalysis | undefined;
         group = {
           kind,
+          isForReview: isWanted,
           files: 0,
           checks: analysis?.status ?? 'pending',
-          isReviewed: isReviewable(kind) && newestReview(store, file.hash)?.status === 'reviewed',
+          isReviewed:
+            isWanted && reviewsOf(store, file.hash, question).current?.status === 'reviewed',
           packages: new Map(),
         };
         this.#groups.set(file.hash, [...groups, group]);
@@ -94,7 +104,7 @@ export class Tally {
 
   reviewed({ subject }: ResultKey, { status }: FileReview): void {
     this.#change(subject, (group) => {
-      group.isReviewed = isReviewable(group.kind) && status === 'reviewed';
+      group.isReviewed = group.isForReview && status === 'reviewed';
     });
   }
 
@@ -120,7 +130,7 @@ export class Tally {
   }
 }
 
-function stageOf({ kind, checks, isReviewed }: Group): FileStage {
-  if (checks !== 'analyzed' || !isReviewable(kind)) return checks;
+function stageOf({ isForReview, checks, isReviewed }: Group): FileStage {
+  if (checks !== 'analyzed' || !isForReview) return checks;
   return isReviewed ? 'reviewed' : 'unread';
 }

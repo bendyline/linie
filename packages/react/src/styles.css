@@ -419,7 +419,10 @@ pre {
   overflow-y: auto;
 }
 
-/* The outline that index.html in the desktop package shows until the app has started. */
+/*
+ * The outline of a page, until the window knows what goes there. For the home page, index.html in the
+ * desktop package shows it first, on the whole window, and then the app does, on the page alone.
+ */
 .linie-loading h1 {
   color: var(--linie-quiet);
 }
@@ -429,7 +432,7 @@ pre {
   background: rgb(255 255 255 / 14%);
 }
 
-.linie-loading .linie-home ul {
+.linie-loading ul {
   margin-top: 2.85rem;
 }
 
@@ -446,10 +449,17 @@ pre {
   background: var(--linie-page);
 }
 
-/* Two lines of text, as bars. */
+/* Two lines of text, as bars. They start at their strongest, so the app takes over without a flicker. */
 .linie-ghost {
   height: 2.4rem;
   padding: 0.3rem 0;
+  animation: linie-pulse 1.2s ease-in-out infinite alternate-reverse;
+}
+
+/* As wide as a list beside its details, rather than as the page. */
+.linie-loading > .linie-ghost {
+  max-width: 26rem;
+  margin-top: 0.75rem;
 }
 
 .linie-sidebar .linie-ghost {
@@ -1010,8 +1020,16 @@ pre {
   }
 }
 
+/* Not before a second has passed: some steps are over by then. */
 .linie-wall-waiting > span > span {
-  animation: linie-wave 0.8s ease-in-out infinite alternate;
+  animation: linie-wave 0.8s ease-in-out calc(1s + var(--place) * 40ms) infinite alternate;
+}
+
+/* The place of a wall that is still loading. Hollow blocks would say that nothing was checked. */
+.linie-loading .linie-wall > span > span {
+  background: var(--linie-line);
+  box-shadow: none;
+  animation: linie-pulse 0.8s ease-in-out calc(var(--place) * 40ms) infinite alternate-reverse;
 }
 
 @keyframes linie-wave {

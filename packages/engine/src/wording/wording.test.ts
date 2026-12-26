@@ -74,7 +74,8 @@ describe('what the wording check says about a project', () => {
     await scanned({
       'a.ts': '// dumb',
       'vendor/b.ts': '// dumb',
-      '.git/hooks/update.sample': '# dumb',
+      // Nobody else gets to see it.
+      '.git/config': '[remote "origin"]\n\turl = https://git.internal.corp/dumb.git',
       'dist/c.js': '// dumb',
       'pnpm-lock.yaml': '# dumb',
       'public/app.js': `/* dumb */${'f(1);'.repeat(2_000)}`,
@@ -85,8 +86,8 @@ describe('what the wording check says about a project', () => {
     expect(engine.wording('app').coverage).toEqual({
       files: 8,
       checked: 1,
-      thirdParty: 2,
-      generated: 3,
+      thirdParty: 1,
+      generated: 4,
       pictures: 0,
       notText: 1,
       tooLarge: 1,

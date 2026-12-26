@@ -21,6 +21,7 @@ import {
   SEVERITIES,
   type Snapshot,
   type TurnPart,
+  isGitsOwn,
   printable,
 } from '@bendyline/linie';
 import type { ContentStore } from '@bendyline/linie-store';
@@ -387,7 +388,8 @@ export async function askInInvestigation(
   saveInvestigation(store, investigation);
   emit({ type: 'turn', turn });
 
-  const findings = options.findings();
+  // The model does not see what is git's own, so it is not told of findings there.
+  const findings = options.findings().filter(({ path }) => !isGitsOwn(corpus.source, path));
   const project = openResearch(store, corpus, snapshot, {
     order: planReviews(store, corpus, snapshot, { model }).order,
     findings,
@@ -749,7 +751,9 @@ function factsFor(
   let changed: { files: string[]; more: number } | null = null;
   if (last && last.snapshotId !== snapshot.id) {
     const before = store.getSnapshot(last.snapshotId);
-    const paths = before ? store.diff(before.root, snapshot.root).map((change) => change.path) : [];
+    const paths = (before ? store.diff(before.root, snapshot.root) : [])
+      .map((change) => change.path)
+      .filter((path) => !isGitsOwn(corpus.source, path));
     changed = { files: paths.slice(0, MAX_CHANGED), more: Math.max(0, paths.length - MAX_CHANGED) };
   }
   const { about } = investigation;

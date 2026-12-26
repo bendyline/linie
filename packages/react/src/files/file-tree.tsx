@@ -216,6 +216,8 @@ function Light({ node }: { node: TreeNode }) {
 }
 
 const NOT_READ_BECAUSE: Partial<Record<NonNullable<FileReviewStatus>, string>> = {
+  outdated:
+    'Another AI model read it, or Linie asked other questions then, so AI is to read it again',
   skipped: 'AI skipped it, as it is too long or minified',
   failed: 'AI gave no usable answer, and tries again next time',
 };

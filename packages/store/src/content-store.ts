@@ -99,6 +99,7 @@ export class ContentStore {
   readonly #home: string;
   #selectResult: StatementSync | undefined;
   #selectNewestResult: StatementSync | undefined;
+  #selectResults: StatementSync | undefined;
   #contents: DatabaseSync | null = null;
 
   /** Open the store in Linie's data directory, creating it when needed. */
@@ -480,6 +481,12 @@ export class ContentStore {
     return diffTrees(this.#readTree, fromRoot, toRoot);
   }
 
+  /** What a link names, as it is written there. */
+  getLinkTarget(hash: string): string | null {
+    const row = this.#db.prepare('SELECT target FROM links WHERE hash = ?').get(hash);
+    return row ? (row.target as string) : null;
+  }
+
   /** The stored result, or undefined when this exact analysis has not run. */
   getResult(key: ResultKey): unknown {
     // Asked once for every file, so preparing it each time would double the work.
@@ -518,6 +525,22 @@ export class ContentStore {
     );
     const row = this.#selectNewestResult.get(subject, analyzer);
     return row ? JSON.parse(row.value as string) : undefined;
+  }
+
+  /** Every result of one analyzer about some content, the newest first, and how each was made. */
+  listResults(
+    subject: string,
+    analyzer: string,
+  ): (Pick<ResultKey, 'version' | 'settings'> & { value: unknown })[] {
+    this.#selectResults ??= this.#db.prepare(
+      `SELECT version, settings, value FROM results WHERE subject = ? AND analyzer = ?
+       ORDER BY created_at DESC`,
+    );
+    return this.#selectResults.all(subject, analyzer).map((row) => ({
+      version: row.version as string,
+      settings: row.settings as string,
+      value: JSON.parse(row.value as string),
+    }));
   }
 
   /**

@@ -53,6 +53,14 @@ const URL_PASSWORD = secret('url-password', 'A password inside a web address', '
 const URL_PASSWORD_PATTERN =
   /\b[a-z][a-z0-9+.-]{1,20}:\/\/[^\s:/@'"`<>${}]{1,64}:([^\s:/@'"`<>${}]{6,128})@[\w.-]+/gi;
 
+const HEADER = secret('authorization-header', 'A sign-in written into a request header', 'medium');
+/**
+ * `Authorization: Basic …`, also where code or git's settings set the header. The first group is the
+ * scheme, the second the secret.
+ */
+const HEADER_PATTERN =
+  /authorization\\?["'`]?\]?\s{0,4}(?::|=>?|,)\s{0,4}\\?["'`]?(basic|bearer|token|apikey)[ \t]{1,4}([A-Za-z0-9+/=_.~-]{12,})/gi;
+
 const ASSIGNED: Rule = {
   ...secret('assigned-value', 'A value that looks like a password or key', 'medium'),
   confidence: 'low',
@@ -71,13 +79,31 @@ interface Found {
   value: string;
 }
 
+/** Whether a request with this really signs someone in, as far as one can tell by looking. */
+function isSignIn(scheme: string, value: string): boolean {
+  if (scheme.toLowerCase() !== 'basic') {
+    // Every page about JWTs shows a token with this part.
+    const isMadeUp = PLACEHOLDER.test(value) || value.includes('eyJzdWIiOiIxMjM0NTY3ODkw');
+    return /[0-9]/.test(value) && /[A-Za-z]/.test(value) && entropy(value) > 3 && !isMadeUp;
+  }
+  // `name:password` in Base64. Prose decodes to something that is no text.
+  const [, name = '', password = ''] =
+    /^([^:\p{Cc}\uFFFD]*):([^\p{Cc}\uFFFD]*)$/u.exec(Buffer.from(value, 'base64').toString()) ?? [];
+  // Some services take a key as the name, and no password. A name such as `x-access-token` is no sign
+  // of an example.
+  const key = password || name;
+  return key.length >= 6 && !PLACEHOLDER.test(key) && !/^(pass|pw|user|open sesame)/i.test(key);
+}
+
 function* findSecrets(text: string): Generator<Found> {
+  const tokens: string[] = [];
   for (const [rule, pattern, needed] of TOKENS) {
     if (needed && !text.includes(needed)) continue;
     for (const match of text.matchAll(pattern)) {
       const value = match[1] as string;
       // Documentation uses obviously fake tokens such as `AKIAIOSFODNN7EXAMPLE`.
       if (entropy(value) > 3 && !/example|xxxx|0{6}/i.test(value)) {
+        tokens.push(value);
         yield { rule, index: match.index, match: match[0], value };
       }
     }
@@ -86,6 +112,13 @@ function* findSecrets(text: string): Generator<Found> {
     const value = match[1] as string;
     if (!PLACEHOLDER.test(value) && !/^(pass|pw|user)/i.test(value)) {
       yield { rule: URL_PASSWORD, index: match.index, match: match[0], value };
+    }
+  }
+  for (const match of text.matchAll(HEADER_PATTERN)) {
+    const [whole, scheme, value] = match as unknown as [string, string, string];
+    // The rule for a kind of token says more.
+    if (isSignIn(scheme, value) && !tokens.some((token) => value.includes(token))) {
+      yield { rule: HEADER, index: match.index, match: whole, value };
     }
   }
   for (const match of text.matchAll(ASSIGNED_PATTERN)) {

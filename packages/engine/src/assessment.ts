@@ -7,6 +7,7 @@ import {
   LinieError,
   type ScanProgress,
   type Snapshot,
+  isGitsOwn,
 } from '@bendyline/linie';
 import type { ContentStore, ResultKey } from '@bendyline/linie-store';
 import type { ZodType } from 'zod';
@@ -24,7 +25,7 @@ import type { Reference } from './ai/reference.ts';
 import type { KeptTurns } from './ai/research/turns.ts';
 import { type Strategy, strategyFor } from './ai/strategy.ts';
 import { type FileAnalysis, decode } from './analyzers/analyze-content.ts';
-import { fileKind, placeOf } from './analyzers/file-kind.ts';
+import { placeOf } from './analyzers/file-kind.ts';
 import { contentOf, contentRequest } from './content.ts';
 import type { Documents } from './documents.ts';
 import { builtInKey, newestReview } from './findings.ts';
@@ -180,7 +181,9 @@ export function gather(
     links: boolean;
   },
 ) {
-  const all = [...store.listFiles(snapshot.root)].filter((file) => file.kind === 'file');
+  const all = [...store.listFiles(snapshot.root)].filter(
+    (file) => file.kind === 'file' && !isGitsOwn(corpus.source, file.path),
+  );
   const hashes = new Map(all.map((file) => [file.path, file.hash]));
   const { order } = planReviews(store, corpus, snapshot, { model, strategy, reference });
   const inSource = order.filter((path) => placeOf(path) !== 'test');
@@ -243,7 +246,6 @@ export function gather(
 function countFolders(paths: readonly string[]): string[] {
   const counts = new Map<string, number>();
   for (const path of paths) {
-    if (fileKind(path) === 'git-hook') continue;
     const folder = path.split('/').slice(0, -1).slice(0, 2).join('/') || '.';
     counts.set(folder, (counts.get(folder) ?? 0) + 1);
   }

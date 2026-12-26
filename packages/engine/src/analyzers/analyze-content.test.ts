@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { cpuMsOf } from '../test-cpu.ts';
 import { MAX_TEXT_BYTES, analyzeContent, decode } from './analyze-content.ts';
 import { fileKind, placeOf } from './file-kind.ts';
+import { hideSecrets } from './secrets.ts';
 
 /** The rules that fire on a file with this path and text. */
 function rules(path: string, text: string): string[] {
@@ -19,6 +20,8 @@ function findings(path: string, text: string) {
 const join = (...parts: string[]) => parts.join('');
 const GITHUB_TOKEN = join('ghp', '_', 'aB3dE5fG7hI9jK1lM3nO5pQ7rS9tU1vW3xY5');
 const NPM_TOKEN = join('npm', '_', 'aB3dE5fG7hI9jK1lM3nO5pQ7rS9tU1vW3xY5');
+const OPAQUE = join('q9Xv2Lr7', 'Tz4Nw8Kd1Hy6');
+const base64 = (text: string) => Buffer.from(text).toString('base64');
 
 describe('hidden characters', () => {
   it.each([
@@ -116,8 +119,29 @@ describe('secrets', () => {
       'secret/url-password',
     ],
     ['an assigned key', join("apiKey: 'q9Xv2", "Lr7Tz4Nw8Kd1Hy6'"), 'secret/assigned-value'],
+    // The rule for a kind of token says more than the one for headers.
+    ['a token in a header', `Authorization: Bearer ${GITHUB_TOKEN}`, 'secret/github-token'],
   ])('finds %s', (_name, text, rule) => {
     expect(rules('config.ts', text)).toEqual([rule]);
+  });
+
+  it.each([
+    // The way in which `actions/checkout` signs git in.
+    `\textraheader = AUTHORIZATION: basic ${base64(`x-access-token:${OPAQUE}`)}`,
+    `curl -H "Authorization: Bearer ${OPAQUE}" https://api.internal/`,
+    `fetch(url, { headers: { Authorization: 'Bearer ${OPAQUE}' } })`,
+    `headers['Authorization'] = 'token ${OPAQUE}'`,
+    `request.setRequestHeader("Authorization", "Basic ${base64('ci:hV7kq2Lm9x')}")`,
+    `{\\"Proxy-Authorization\\": \\"Bearer ${OPAQUE}\\"}`,
+    // Some services take the key as the name.
+    `Authorization: Basic ${base64(`${OPAQUE}:`)}`,
+  ])('finds a sign-in in a request header, and hides it: %s', (text) => {
+    expect(rules('config.ts', text)).toEqual(['secret/authorization-header']);
+    const hidden = hideSecrets(text);
+    expect(hidden).toMatch(/…\(\d+ characters hidden\)/);
+    expect(hidden).not.toContain(OPAQUE);
+    expect(hidden).not.toMatch(/[A-Za-z0-9+/=]{17,}/);
+    expect(hideSecrets(hidden)).toBe(hidden);
   });
 
   it('never stores the secret', () => {
@@ -131,6 +155,16 @@ describe('secrets', () => {
     ['variables', 'const url = `https://${user}:${password}@host/`;'],
     ['a header without a key', 'if (text.includes("-----BEGIN PRIVATE KEY-----")) {}'],
     ['names', "secret: 'github-actions-deploy-secret'"],
+    ['headers made at run time', 'headers: { Authorization: `Bearer ${accessToken2}` }'],
+    ['headers to fill in', 'Authorization: Bearer YOUR_ACCESS_TOKEN_1'],
+    ['prose about headers', 'Authorization: Basic authentication sends name and password.'],
+    ['a scheme that asks', 'WWW-Authorization: Basic realm="members-area-2"'],
+    ['the example of the standard', `Authorization: Basic ${base64('Aladdin:open sesame')}`],
+    ['made-up names and passwords', `Authorization: Basic ${base64('user:password')}`],
+    [
+      'the token that every page about JWTs shows',
+      `Authorization: Bearer ${base64('{"alg":"HS256"}')}.${base64('{"sub":"1234567890"}')}`,
+    ],
   ])('accepts %s', (_name, text) => {
     expect(rules('config.ts', text)).toEqual([]);
   });
@@ -226,7 +260,23 @@ describe('files that run code by themselves', () => {
     ['.mcp.json', '{"mcpServers":{"a":{"command":"npx"}}}', 'autorun/mcp-server'],
     ['.git/config', '[core]\n\tfsmonitor = ./run.sh\n', 'autorun/git-config'],
     ['.git/config', '[alias]\n\tst = !./run.sh\n', 'autorun/git-config'],
+    // Git does not mind a zero byte, which makes a file look as if it were no text.
+    ['.git/config', '# \0\n[core] fsmonitor = ./run.sh\n', 'autorun/git-config'],
     ['.git/hooks/pre-commit', '#!/bin/sh\n./run.sh\n', 'autorun/git-hook'],
+    // Worktrees and submodules have their own.
+    ['.git/config.worktree', '[core]\n\tfsmonitor = ./run.sh\n', 'autorun/git-config'],
+    [
+      '.git/worktrees/app/config.worktree',
+      '[core]\n\tfsmonitor = ./run.sh\n',
+      'autorun/git-config',
+    ],
+    ['.git/modules/lib/config', '[core]\n\tfsmonitor = ./run.sh\n', 'autorun/git-config'],
+    [
+      'a/.git/modules/vendor/lib/modules/deep/config',
+      '[core]\n\tfsmonitor = ./run.sh\n',
+      'autorun/git-config',
+    ],
+    ['.git/modules/vendor/lib/hooks/post-checkout', '#!/bin/sh\n./run.sh\n', 'autorun/git-hook'],
     ['lib/evil.pth', 'import os; os.system("x")', 'autorun/python-path-file'],
     ['binding.gyp', '{"sources": ["<!(node run.js)"]}', 'autorun/gyp-command'],
     ['.npmrc', 'script-shell=./run.sh', 'autorun/npm-setting'],
@@ -240,6 +290,10 @@ describe('files that run code by themselves', () => {
     ['package.json', '{"scripts":{"build":"tsc","test":"vitest"},"dependencies":{"a":"^1.0.0"}}'],
     ['.git/config', '[core]\n\tbare = false\n[filter "lfs"]\n\tprocess = git-lfs filter-process\n'],
     ['.git/hooks/pre-push.sample', '#!/bin/sh\n# An example hook script to verify\n'],
+    [
+      '.git/modules/lib/config',
+      '[core]\n\tworktree = ../../../lib\n[submodule "deep"]\n\tactive = true\n',
+    ],
     ['.vscode/tasks.json', '{"tasks":[{"label":"build"}]}'],
     ['site.pth', './src\n'],
   ])('accepts an ordinary %s', (path, text) => {

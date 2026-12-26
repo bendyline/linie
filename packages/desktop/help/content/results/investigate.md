@@ -24,7 +24,7 @@ model gave it, such as the text of a note and the files it is about. A model tha
 what was said.
 
 **Investigate with AI…**, next to a finding or a file, starts a conversation about it. It writes a first question for you,
-which you can change before you send it.
+which you can change before you send it. Files in `.git` do not have it, because no model sees them.
 
 ## Attaching files
 

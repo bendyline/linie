@@ -257,6 +257,7 @@ describe('scanReport', () => {
     const review = {
       eligible: 9,
       reviewed: 4,
+      outdated: 0,
       skipped: 1,
       failed: 1,
       setAside: 3,
@@ -266,6 +267,10 @@ describe('scanReport', () => {
     expect(text).toContain('read 4 of the 9 files worth reading');
     expect(text).toContain('5 were not read by a model');
     expect(text).toContain('3 of its concerns were set aside');
+    expect(text).not.toContain('to be read again');
+    const older = await markdown(result([], { review: { ...review, outdated: 2 } }));
+    expect(older).toContain('2 more were read before, by another model or with other questions');
+    expect(older).toContain('3 were not read by a model');
   });
 
   it('leaves out findings the user dismissed, but counts them', async () => {
