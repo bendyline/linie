@@ -8,6 +8,7 @@ import {
   type ModelProgress,
   type Program,
   REMARK_KINDS,
+  REPORT_KINDS,
   SEVERITIES,
   type ScanProfile,
   ScanProfileSchema,
@@ -35,10 +36,11 @@ import {
   type ReportFormat,
   type ReportType,
   exportInvestigationReport,
-  exportReport,
+  writeReport,
 } from '@bendyline/linie-engine/report';
 import { Command, InvalidArgumentError, Option } from 'commander';
 import {
+  answerLines,
   assessmentLines,
   changeLine,
   changeSummary,
@@ -806,17 +808,16 @@ public, such as /.env. It never does that on other servers.`,
       new Option('--format <format>', 'kind of file').choices(REPORT_FORMATS).default('md'),
     )
     .addOption(
-      new Option('--type <type>', 'a summary, or separate tasks for whoever fixes the findings')
-        .choices(REPORT_TYPES)
-        .default('summary'),
+      new Option('--type <type>', 'what it is about').choices(REPORT_TYPES).default('summary'),
     )
     .option('--output <file>', 'where to write it (default: the terminal, for text formats)')
+    .addHelpText('after', REPORT_HELP)
     .action(
       run(async (engine, name: string, flags: ReportFlags) => {
-        const content = await exportReport(engine.result(name), flags.format, {
-          linieVersion: manifest.version,
-          now: Date.now(),
+        const content = await writeReport(engine, name, {
           type: flags.type,
+          format: flags.format,
+          linieVersion: manifest.version,
         });
         if (flags.output === undefined) {
           if (typeof content !== 'string') {
@@ -827,6 +828,52 @@ public, such as /.env. It never does that on other servers.`,
         const path = resolve(flags.output);
         writeFileSync(path, content);
         return { json: { format: flags.format, path }, text: [`Wrote ${printable(path)}`] };
+      }),
+    );
+
+  command(
+    program,
+    'answers <name> [file]',
+    'Read what somebody wrote in a work list about its findings, or list what you kept.',
+  )
+    .option('--keep', 'keep the answers in the file, beside the findings they are about')
+    .option('--forget <finding>', 'forget the answer about a finding')
+    .addHelpText('after', ANSWERS_HELP)
+    .action(
+      run((engine, name: string, file: string | undefined, flags: AnswersFlags) => {
+        if (flags.forget !== undefined) {
+          engine.forgetAnswer(name, flags.forget);
+          return {
+            json: { finding: flags.forget, answer: null },
+            text: [`Forgot the answer about ${printable(flags.forget)}`],
+          };
+        }
+        if (file === undefined) {
+          if (flags.keep) throw new LinieError('Name the work list whose answers to keep');
+          const { answers } = engine.result(name);
+          return {
+            json: answers,
+            text: answers.length > 0 ? answers.flatMap(answerLines) : ['No answers are kept'],
+          };
+        }
+        const read = engine.readWorkList(name, file);
+        if (flags.keep) engine.keepAnswers(name, read);
+        const { answers, open, problems } = read;
+        return {
+          json: { ...read, kept: flags.keep === true },
+          text: [
+            ...answers.flatMap(answerLines),
+            `${count(answers.length, 'answer')}, ${count(open, 'task')} without one`,
+            ...problems.map(printable),
+            ...(answers.length === 0
+              ? []
+              : [
+                  flags.keep
+                    ? 'Kept. No finding was dismissed: do that yourself with linie dismiss'
+                    : 'Nothing is kept yet. Keep them with --keep',
+                ]),
+          ],
+        };
       }),
     );
 
@@ -1024,6 +1071,11 @@ public, such as /.env. It never does that on other servers.`,
   return program;
 }
 
+interface AnswersFlags {
+  keep?: true;
+  forget?: string;
+}
+
 interface ReportFlags {
   format: ReportFormat;
   type: ReportType;
@@ -1060,6 +1112,17 @@ interface InvestigateFlags {
   list?: true;
   json?: true;
 }
+
+const REPORT_HELP = `
+Types:
+${REPORT_TYPES.map((type) => `  ${type.padEnd(13)} ${REPORT_KINDS[type].what}`).join('\n')}
+
+Give a work list to an AI agent that may change the project. It writes its answers in the same file.
+Then read them with: linie answers <name> <file>`;
+
+const ANSWERS_HELP = `
+An answer is a claim: it is shown beside the finding and dismisses nothing. Scan again to see
+whether Linie still finds what is said to be fixed. To dismiss a finding: linie dismiss`;
 
 const INVESTIGATE_HELP = `
 The model reads the project as the latest scan recorded it, what Linie found, and the

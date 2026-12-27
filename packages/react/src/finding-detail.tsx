@@ -2,6 +2,7 @@ import {
   type Commit,
   type Decision,
   type Finding,
+  type KeptAnswer,
   type Severity,
   isFromModel,
   locationOf,
@@ -10,6 +11,7 @@ import {
 import { useContext, useEffect, useId, useState } from 'react';
 import { FindingCommit } from './finding-commit.ts';
 import { InvestigateFrom } from './investigate/investigate-from.ts';
+import { SaidAbout } from './said-about.tsx';
 import { PLACE_NAMES, ago } from './text.ts';
 import { OpenReference } from './use-reference.ts';
 
@@ -19,15 +21,21 @@ export function SeverityMark({ severity }: { severity: Severity }) {
 
 export interface FindingDetailProps {
   finding: Finding;
+  /** What somebody who worked on it said, if the user kept that. */
+  answer?: KeptAnswer | undefined;
+  onForget(fingerprint: string): void;
   onDecide(fingerprint: string, decision: Decision | null): void;
 }
 
 /** One finding with its evidence, and the buttons to dismiss it. */
-export function FindingDetail({ finding, onDecide }: FindingDetailProps) {
-  const [note, setNote] = useState('');
+export function FindingDetail({ finding, answer, onForget, onDecide }: FindingDetailProps) {
+  // The reason somebody gave for it, to agree with or to change.
+  const [note, setNote] = useState(
+    answer?.outcome === 'not-a-problem' ? printable(answer.note.replace(/\s+/g, ' ')) : '',
+  );
   const noteId = useId();
   const openReference = useContext(OpenReference);
-  const investigate = useContext(InvestigateFrom);
+  const investigate = useContext(InvestigateFrom)(finding.path);
   const by = finding.perhapsPreventedBy;
   const decide = (state: Decision['state']) => onDecide(finding.fingerprint, { state, note });
 
@@ -105,12 +113,23 @@ export function FindingDetail({ finding, onDecide }: FindingDetailProps) {
         </p>
       )}
 
+      {answer && (
+        <section aria-label="What was said about it">
+          <h3>What was said about it</h3>
+          <SaidAbout answer={answer} />
+          <button type="button" onClick={() => onForget(finding.fingerprint)}>
+            Forget this
+          </button>
+        </section>
+      )}
+
       {finding.triage ? (
         <>
           <p>
             Dismissed as{' '}
             {finding.triage.state === 'accepted' ? 'an accepted risk' : 'not a problem'}
-            {finding.triage.note && `: ${finding.triage.note}`}
+            {/* It can be what an agent wrote, once the user agreed with it. */}
+            {finding.triage.note && `: ${printable(finding.triage.note)}`}
           </p>
           <button type="button" onClick={() => onDecide(finding.fingerprint, null)}>
             Show again

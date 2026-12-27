@@ -12,13 +12,22 @@ export interface FileViewProps {
   /** The finding to point at, if any. */
   selected: Finding | null;
   onSelect(finding: Finding): void;
+  onForget(fingerprint: string): void;
   onDecide(fingerprint: string, decision: Decision | null): void;
 }
 
 /** The content of one file, next to everything known about it. */
-export function FileView({ host, result, path, selected, onSelect, onDecide }: FileViewProps) {
+export function FileView({
+  host,
+  result,
+  path,
+  selected,
+  onSelect,
+  onForget,
+  onDecide,
+}: FileViewProps) {
   const file = useFile(host, result.corpus.id, path, result);
-  const investigate = useContext(InvestigateFrom);
+  const investigate = useContext(InvestigateFrom)(path);
   const findings = result.findings.filter((finding) => finding.path === path);
   return (
     <Split name="file" initial={62}>
@@ -48,6 +57,8 @@ export function FileView({ host, result, path, selected, onSelect, onDecide }: F
         details={file.details}
         findings={findings}
         assessment={result.assessment}
+        answers={result.answers}
+        onForget={onForget}
         selected={selected}
         onSelect={onSelect}
         onDecide={onDecide}

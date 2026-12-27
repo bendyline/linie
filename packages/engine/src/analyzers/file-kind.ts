@@ -82,9 +82,10 @@ for (const [kind, extensions] of EXTENSIONS) {
 
 /** Files that run code when someone opens or works in the folder, by where they sit. */
 const BY_PATH: readonly [RegExp, FileKind][] = [
-  [/(^|\/)\.git\/config$/, 'git-config'],
+  // Worktrees and submodules have their own, in folders with any name.
+  [/(^|\/)\.git\/((modules|worktrees)\/.+\/)?config(\.worktree)?$/, 'git-config'],
   // Git ships `.sample` hooks with every new repository, and never runs them.
-  [/(^|\/)\.git\/hooks\/[^/]+(?<!\.sample)$/, 'git-hook'],
+  [/(^|\/)\.git\/(modules\/.+\/)?hooks\/[^/]+(?<!\.sample)$/, 'git-hook'],
   [/(^|\/)\.github\/workflows\/[^/]+\.ya?ml$/, 'workflow'],
   [/(^|\/)\.vscode\/tasks\.json$/, 'editor-tasks'],
   [/(^|\/)\.(claude|gemini)\/settings(\.local)?\.json$/, 'agent-settings'],
@@ -118,6 +119,11 @@ const PLACES: readonly [Place, RegExp][] = [
   [
     'test',
     /(^|\/)(_{0,2}(tests?|mocks?|fixtures?|specs?)_{0,2}|test[-_]?(data|fixtures?|utils)|testing|examples?|samples?|e2e)\/|[._-](test|spec|fixture)\.[^/]+$/i,
+  ],
+  // What test runners load beside the tests, often at the top of a project.
+  [
+    'test',
+    /(^|\/)((vitest|jest|playwright|cypress|karma|mocha)[.-]([\w-]+\.)*(setup|config|conf|workspace)\.[^/]+|setup[-_]?tests?\.[^/]+|conftest\.py)$/i,
   ],
 ];
 

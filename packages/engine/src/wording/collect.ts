@@ -11,6 +11,7 @@ import {
   type WordingReviewCoverage,
   compareRemarks,
   holdsPackages,
+  isGitsOwn,
 } from '@bendyline/linie';
 import type { ContentStore, ResultKey, SnapshotFile } from '@bendyline/linie-store';
 import { decode } from '../analyzers/analyze-content.ts';
@@ -61,8 +62,8 @@ export function wordingKey(
 const LOCKFILE =
   /(?:^|\/)(?:package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?|cargo\.lock|poetry\.lock|uv\.lock|gemfile\.lock|composer\.lock|go\.sum|podfile\.lock|packages\.lock\.json|gradle\.lockfile|flake\.lock|deno\.lock)$/i;
 
-/** Git puts these in every new repository. */
-const GIT_SAMPLE = /(?:^|\/)\.git\/hooks\/[^/]+\.sample$/;
+/** Git puts these in every new repository. A release can hold them by mistake. */
+const GIT_SAMPLE = /(?:^|\/)\.git\/(?:modules\/.+\/)?hooks\/[^/]+\.sample$/;
 
 /** Why the wording of a file is not checked, or null when it is. */
 export function leftOut(source: CorpusSource, path: string): 'thirdParty' | 'generated' | null {
@@ -71,6 +72,8 @@ export function leftOut(source: CorpusSource, path: string): 'thirdParty' | 'gen
   if (source.kind === 'website') {
     return path.startsWith(`${OTHER_SERVERS}/`) ? 'thirdParty' : null;
   }
+  // Nobody else gets to see it.
+  if (isGitsOwn(source, path)) return 'generated';
   const place = placeOf(path);
   if (place === 'vendored' || GIT_SAMPLE.test(path)) return 'thirdParty';
   if (LOCKFILE.test(path)) return 'generated';

@@ -143,6 +143,16 @@ export function isPartOf(corpus: Corpus, project: Corpus): boolean {
   );
 }
 
+/**
+ * Whether a file belongs to git and not to the project: anything in `.git`, or the file of that name
+ * that a worktree or submodule has. It is never shared and can hold the user's credentials, so no
+ * model sees it. That goes for folders only. In what others deliver, such as a package, `.git` is a
+ * place to hide code like any other.
+ */
+export function isGitsOwn({ kind }: CorpusSource, path: string): boolean {
+  return kind === 'folder' && /(?:^|\/)\.git(?:\/|$)/i.test(path);
+}
+
 /** Installed packages are third-party code with its own kind of scan. */
 export const DEFAULT_IGNORE: readonly string[] = ['node_modules'];
 
@@ -172,7 +182,7 @@ export const OmissionSchema = z.strictObject({
   reason: z.enum([
     /** An ignore rule in the corpus settings. */
     'ignored',
-    /** Git's own storage. Its config and hooks are still included. */
+    /** Git's own storage. Settings and hooks that can run something are still included. */
     'git-internals',
     /** Linie's own data directory. */
     'linie-data',

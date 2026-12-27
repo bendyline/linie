@@ -1,9 +1,9 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { readGitConfig } from '../analyzers/git-config.ts';
 import { remoteRepository } from '../github/remote.ts';
 import { Engine } from '../index.ts';
-import { readGitConfig } from './config.ts';
 import { locateGit } from './locate.ts';
 import { defaultBase, githubOf, readGitState } from './open.ts';
 import { GitRepository } from './repository.ts';
@@ -181,6 +181,25 @@ describe('settings that start programs', () => {
       'driver = true',
       'st = !sh -c x',
     ]);
+  });
+
+  it.each([
+    ['on the line of a header', '[a] [core] fsmonitor = ./watch.sh\n'],
+    ['after a comment that ends in a backslash', '[core]\n# \\\nfsmonitor = ./watch.sh\n'],
+    ['after what looks harmless', '[core]\n\tfsmonitor = false || ./watch.sh\n'],
+    ['after very many others', `[a]\n${'b = 1\n'.repeat(10_001)}[core]\nfsmonitor = ./watch.sh\n`],
+  ])('finds one %s', (_, text) => {
+    repo.write({ '.git/config': text });
+    const location = locateGit(repo.folder);
+    if (!location) throw new Error('no repository');
+    expect(settingsThatRun(location)).toHaveLength(1);
+  });
+
+  it('takes settings that it cannot read for ones that run a program', () => {
+    repo.write({ '.git/config': null, '.git/config/x': '' });
+    const location = locateGit(repo.folder);
+    if (!location) throw new Error('no repository');
+    expect(settingsThatRun(location)).toEqual([expect.stringContaining('cannot read')]);
   });
 
   it('reads settings files as git writes them', () => {

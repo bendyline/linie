@@ -14,4 +14,7 @@ Below a finding are two buttons, and a note for whoever wonders about it later:
 Both hide the finding. It stays on record: check **Dismissed** above the list to see it, and choose **Show again** to bring it
 back.
 
+When an AI agent or a colleague answered a [work list](reports.md), you see beside the finding what they said. That hides
+nothing. If you agree, dismiss it yourself. **Forget this** removes the answer.
+
 Text in the **Wording** tab has buttons of its own. See [Wording](wording.md).

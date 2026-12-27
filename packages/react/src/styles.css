@@ -91,6 +91,8 @@ pre,
 .linie-detail dd,
 .linie-ownership,
 .linie-saved,
+.linie-said,
+.linie-answer-list code,
 .linie-attachments,
 .linie-notes,
 .linie-trace,
@@ -419,7 +421,10 @@ pre {
   overflow-y: auto;
 }
 
-/* The outline that index.html in the desktop package shows until the app has started. */
+/*
+ * The outline of a page, until the window knows what goes there. For the home page, index.html in the
+ * desktop package shows it first, on the whole window, and then the app does, on the page alone.
+ */
 .linie-loading h1 {
   color: var(--linie-quiet);
 }
@@ -429,7 +434,7 @@ pre {
   background: rgb(255 255 255 / 14%);
 }
 
-.linie-loading .linie-home ul {
+.linie-loading ul {
   margin-top: 2.85rem;
 }
 
@@ -446,10 +451,17 @@ pre {
   background: var(--linie-page);
 }
 
-/* Two lines of text, as bars. */
+/* Two lines of text, as bars. They start at their strongest, so the app takes over without a flicker. */
 .linie-ghost {
   height: 2.4rem;
   padding: 0.3rem 0;
+  animation: linie-pulse 1.2s ease-in-out infinite alternate-reverse;
+}
+
+/* As wide as a list beside its details, rather than as the page. */
+.linie-loading > .linie-ghost {
+  max-width: 26rem;
+  margin-top: 0.75rem;
 }
 
 .linie-sidebar .linie-ghost {
@@ -760,11 +772,11 @@ pre {
   padding-inline: 0.55rem;
 }
 
-.linie-split-opener[aria-expanded="true"] {
+.linie-actions [aria-expanded="true"] {
   background: var(--linie-chosen);
 }
 
-.linie-split-opener svg {
+.linie-chevron {
   display: block;
   width: 10px;
   fill: none;
@@ -783,7 +795,7 @@ pre {
   box-shadow: 0 0.5rem 1.5rem rgb(0 0 0 / 30%);
 }
 
-.linie-actions .linie-menu button {
+:is(.linie-actions, .linie-save) .linie-menu button {
   display: block;
   width: 100%;
   padding: 0.6rem 0.9rem;
@@ -793,16 +805,16 @@ pre {
   white-space: normal;
 }
 
-.linie-actions .linie-menu button + button {
+:is(.linie-actions, .linie-save) .linie-menu button + button {
   border-top: 1px solid var(--linie-line);
 }
 
 /* As with the tabs, the chosen one has a thicker piece of line. */
-.linie-actions .linie-menu [aria-checked="true"] {
+:is(.linie-actions, .linie-save) .linie-menu [aria-checked="true"] {
   border-left-color: var(--linie-accent);
 }
 
-.linie-actions .linie-menu button:is(:hover, :focus-visible) {
+:is(.linie-actions, .linie-save) .linie-menu button:is(:hover, :focus-visible) {
   background: var(--linie-chosen);
 }
 
@@ -824,6 +836,143 @@ pre {
   margin: 0;
   color: var(--linie-quiet);
   overflow-wrap: anywhere;
+}
+
+/* A report in its frame, with a bar at the top for which one it is and what to do with it. */
+.linie-report {
+  margin-top: 1rem;
+  border: 1px solid var(--linie-line);
+  background: var(--linie-page);
+}
+
+/* Right on the line that the tabs stand on, which is then its upper edge. */
+.linie-tabs + .linie-report {
+  margin-top: -1rem;
+  border-top: 0;
+}
+
+/* Stays in view, because a report can be long. */
+.linie-report-bar {
+  position: sticky;
+  z-index: 1;
+  top: calc(-1 * var(--linie-top));
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--linie-line);
+  background: var(--linie-panel);
+}
+
+.linie-report-bar [role="group"] {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.linie-report-bar button {
+  padding: 0.5rem 0.9rem;
+  border: solid var(--linie-line);
+  border-width: 0 1px 0 0;
+  background: none;
+}
+
+.linie-report-bar [role="group"] + [role="group"] button {
+  border-width: 0 0 0 1px;
+}
+
+.linie-report-bar button:hover {
+  background: var(--linie-chosen);
+}
+
+/* As with the tabs. */
+.linie-report-bar [aria-pressed="true"] {
+  background: var(--linie-page);
+  box-shadow: inset 0 -3px var(--linie-accent);
+}
+
+.linie-report-bar :focus-visible {
+  outline-offset: -2px;
+}
+
+/* On the right, also when it wraps. */
+.linie-report-bar [role="group"] + [role="group"] {
+  margin-left: auto;
+}
+
+/* Below the whole bar, and no wider than it. */
+.linie-report-bar .linie-menu {
+  width: min(27rem, 100%);
+}
+
+.linie-save > button {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.linie-save > [aria-expanded="true"] {
+  background: var(--linie-chosen);
+}
+
+.linie-report-bar [role="group"] .linie-menu button,
+.linie-investigate-side .linie-menu button {
+  display: flex;
+  gap: 0.8rem;
+  align-items: center;
+  border-width: 0 0 0 3px;
+}
+
+.linie-report-bar [role="group"] .linie-menu button + button,
+.linie-investigate-side .linie-menu button + button {
+  border-top-width: 1px;
+}
+
+/* Beside a conversation there is no bar. So the button stands alone, and its list is as wide as the pane. */
+.linie-investigate-side .linie-save {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  padding-bottom: 0.5rem;
+  background: var(--linie-page);
+}
+
+.linie-investigate-side .linie-menu {
+  inset: calc(100% - 0.25rem) auto auto 0;
+  width: min(27rem, 100%);
+}
+
+/* Drawn with straight lines and sharp corners, as the rest is. */
+.linie-icon {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+}
+
+.linie-save > button .linie-icon {
+  width: 16px;
+  height: 16px;
+}
+
+.linie-menu .linie-icon {
+  color: var(--linie-accent);
+}
+
+.linie-report-about {
+  margin: 0;
+  padding: 0.5rem 1.5rem;
+  border-bottom: 1px solid var(--linie-line);
+  color: var(--linie-quiet);
+}
+
+.linie-report-page {
+  min-height: 16rem;
+  padding: 1.5rem;
+}
+
+.linie-report-page > :first-child > :first-child {
+  margin-top: 0;
 }
 
 .linie-tabs,
@@ -906,6 +1055,12 @@ pre {
 .linie-wall {
   display: grid;
   gap: 3px;
+}
+
+/* A little closer to the tabs than other content. The outline has the same place, so nothing moves. */
+.linie-tabs + .linie-wall,
+.linie-tabs + .linie-loading > .linie-wall:first-child {
+  margin-top: -3px;
 }
 
 .linie-wall > span {
@@ -1010,8 +1165,16 @@ pre {
   }
 }
 
+/* Not before a second has passed: some steps are over by then. */
 .linie-wall-waiting > span > span {
-  animation: linie-wave 0.8s ease-in-out infinite alternate;
+  animation: linie-wave 0.8s ease-in-out calc(1s + var(--place) * 40ms) infinite alternate;
+}
+
+/* The place of a wall that is still loading. Hollow blocks would say that nothing was checked. */
+.linie-loading .linie-wall > span > span {
+  background: var(--linie-line);
+  box-shadow: none;
+  animation: linie-pulse 0.8s ease-in-out calc(var(--place) * 40ms) infinite alternate-reverse;
 }
 
 @keyframes linie-wave {
@@ -1378,6 +1541,47 @@ dt {
 
 dd {
   margin: 0;
+}
+
+/* Somebody else's words, in the app and in reports. */
+.linie-said blockquote,
+.linie-markdown blockquote {
+  margin: 0.75rem 0;
+  padding: 0.1rem 0 0.1rem 1rem;
+  border-left: 3px solid var(--linie-line);
+}
+
+.linie-said blockquote {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.linie-said p {
+  margin: 0.25rem 0;
+}
+
+.linie-answers {
+  max-width: 52rem;
+}
+
+.linie-answer-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.linie-answer-list > li {
+  padding: 1rem 0;
+  border-top: 1px solid var(--linie-line);
+}
+
+.linie-answer-list h3 {
+  margin: 0 0 0.25rem;
+  font-size: 1rem;
+}
+
+.linie-answer-list code {
+  overflow-wrap: anywhere;
 }
 
 .linie-decide {

@@ -16,6 +16,7 @@ import type {
   FileChange,
   FileDetails,
   FileSummary,
+  FilledInList,
   HostEvent,
   Investigation,
   InvestigationReportFormat,
@@ -27,7 +28,8 @@ import type {
   PullRequestList,
   ReferenceState,
   ReferenceUpdate,
-  SavedReportFormat,
+  ReportFormat,
+  ReportType,
   ScanProfile,
   ScanResult,
   ScannerId,
@@ -84,8 +86,12 @@ export interface EngineMethods {
   getWording(corpusId: string): Wording | null;
   allowWording(corpusId: string, remarkId: string, scope: AllowanceScope): void;
   disallowWording(corpusId: string, allowanceId: number): void;
-  getReport(corpusId: string): Promise<string>;
-  saveReport(corpusId: string, format: SavedReportFormat, path: string): Promise<void>;
+  getReport(corpusId: string, type: ReportType): Promise<string>;
+  saveReport(corpusId: string, type: ReportType, format: ReportFormat, path: string): Promise<void>;
+  /** Read a work list that the user picked. The answers wait here until the user agrees to them. */
+  readWorkList(corpusId: string, path: string): Promise<FilledInList>;
+  keepAnswers(corpusId: string, list: string, dismiss: string[]): void;
+  forgetAnswer(corpusId: string, fingerprint: string): void;
   getSettings(): Settings;
   /** Refuses a model that is not on this computer. That takes `useModelElsewhere`. */
   changeSettings(changes: SettingsChanges): Promise<void>;

@@ -79,11 +79,36 @@ it('leads an agent from a project to the code of a finding', async () => {
   expect(await call('get_assessment', { corpus: 'app' })).toBeNull();
 });
 
+it('says what was answered about a finding before', async () => {
+  const { findings } = await call('list_findings', { corpus: 'app' });
+  const finding = () => call('get_finding', { corpus: 'app', id: findings[0].id });
+  expect((await finding()).answeredBefore).toBeNull();
+  const filledIn = join(scratch, 'work.json');
+  const list = await engine.handOut('app');
+  const tasks = [{ id: findings[0].id, answer: { outcome: 'needs-a-person', note: 'Ask' } }];
+  writeFileSync(
+    filledIn,
+    JSON.stringify({ format: 'linie-work-list/1', list: list.id, answeredBy: 'Agent', tasks }),
+  );
+  engine.keepAnswers('app', engine.readWorkList('app', filledIn));
+  expect((await finding()).answeredBefore).toEqual({ outcome: 'needs-a-person', note: 'Ask' });
+});
+
 it('does not show newer content than it scanned', async () => {
   const { findings } = await call('list_findings', { corpus: 'app' });
   writeFileSync(join(scratch, 'app', 'a.js'), 'const secret = 1;');
   const finding = await call('get_finding', { corpus: 'app', id: findings[0].id });
   expect(finding.code).toBeNull();
+});
+
+it('names a finding in what git keeps, but does not show the lines around it', async () => {
+  mkdirSync(join(scratch, 'app', '.git'));
+  writeFileSync(join(scratch, 'app', '.git', 'config'), '[core]\n\tfsmonitor = ./run.sh\n');
+  await engine.scan('app');
+  const { findings } = await call('list_findings', { corpus: 'app' });
+  const { id } = findings.find(({ path }: { path: string }) => path === '.git/config');
+  const finding = await call('get_finding', { corpus: 'app', id });
+  expect(finding).toMatchObject({ rule: 'autorun/git-config', line: 2, code: null });
 });
 
 it('answers mistakes without stopping', async () => {

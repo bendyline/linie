@@ -1,9 +1,12 @@
 import { writeFile } from 'node:fs/promises';
 import {
   type Corpus,
+  type FilledInList,
   type HostEvent,
   type InvestigationEvent,
   LinieError,
+  type ReportFormat,
+  type ReportType,
   type ScanProfile,
   type ScanProgress,
   type SettingsChanges,
@@ -20,7 +23,7 @@ import {
   readAddress,
 } from '@bendyline/linie-engine';
 import type { Reference } from '@bendyline/linie-engine/ai';
-import { exportInvestigationReport, exportReport } from '@bendyline/linie-engine/report';
+import { exportInvestigationReport, writeReport } from '@bendyline/linie-engine/report';
 import { Catalogs } from './catalogs.ts';
 import type { EngineMessage, EngineMethods, EngineRequest } from './protocol.ts';
 
@@ -184,6 +187,17 @@ function keepSchedule(): void {
 }
 setInterval(keepSchedule, 60_000);
 
+let chosenModel = engine.settings.model;
+/** Another model has yet to read every file, so what Linie says about each project changes too. */
+function followModel(): void {
+  const { model } = engine.settings;
+  if (model !== chosenModel) {
+    chosenModel = model;
+    allChanged();
+  }
+  keepSchedule();
+}
+
 /** One at a time: they would only compete for the same model. */
 async function reviewNext(): Promise<void> {
   const next = () =>
@@ -215,8 +229,11 @@ function watchCorpora(): void {
   }
 }
 
-const report = (corpusId: string, format: Parameters<typeof exportReport>[1]) =>
-  exportReport(engine.result(corpusId), format, { linieVersion, now: Date.now() });
+const report = (corpusId: string, type: ReportType, format: ReportFormat, isPreview = false) =>
+  writeReport(engine, corpusId, { type, format, linieVersion, isPreview });
+
+/** The work list that was read last for each corpus. The page names it, and never sends answers. */
+const filledIn = new Map<string, FilledInList>();
 
 /** The schedule can skip a corpus that is busy. A person who asked for something must hear about it. */
 function assertIdle(corpusId: string): void {
@@ -244,7 +261,7 @@ async function saveSettings(changes: SettingsChanges): Promise<void> {
     );
   // The engine checks the result before it saves it.
   engine.settings = changeSettings(engine.settings, changes);
-  keepSchedule();
+  followModel();
 }
 
 /**
@@ -254,7 +271,7 @@ async function saveSettings(changes: SettingsChanges): Promise<void> {
 engine.library?.onChange((change) => {
   emit({ type: 'models', change });
   // A first model may have become the chosen one, which lets reviews start.
-  if (change.kind === 'models') keepSchedule();
+  if (change.kind === 'models') followModel();
 });
 
 /** Models come and go with the user's own Gezel, so windows list them again. */
@@ -478,15 +495,32 @@ const methods: EngineMethods = {
     engine.disallowWording(corpusId, allowanceId);
     emit({ type: 'changed', corpusId, error: null });
   },
-  getReport: async (corpusId) => (await report(corpusId, 'md')) as string,
-  saveReport: async (corpusId, format, path) => writeFile(path, await report(corpusId, format)),
+  getReport: async (corpusId, type) => (await report(corpusId, type, 'md', true)) as string,
+  saveReport: async (corpusId, type, format, path) =>
+    writeFile(path, await report(corpusId, type, format)),
+  readWorkList: async (corpusId, path) => {
+    const read = engine.readWorkList(corpusId, path);
+    filledIn.set(corpusId, read);
+    return read;
+  },
+  keepAnswers: (corpusId, list, dismiss) => {
+    const read = filledIn.get(corpusId);
+    if (read?.list !== list) throw new LinieError('Read the work list again first');
+    engine.keepAnswers(corpusId, read, dismiss);
+    filledIn.delete(corpusId);
+    emit({ type: 'changed', corpusId, error: null });
+  },
+  forgetAnswer: (corpusId, fingerprint) => {
+    engine.forgetAnswer(corpusId, fingerprint);
+    emit({ type: 'changed', corpusId, error: null });
+  },
   getSettings: () => engine.settings,
   changeSettings: saveSettings,
   findModelElsewhere,
   useModelElsewhere: async (id) => {
     // Adding a command line asked a question already. In Gezel, a key may work no more.
     await engine.setUpModel({ model: id, mayLeave: true, check: isThroughGezel(id) });
-    keepSchedule();
+    followModel();
   },
   manageModels,
   reviewModelFiles: (paths) => models().reviewFiles(paths),

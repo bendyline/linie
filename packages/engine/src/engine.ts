@@ -19,6 +19,7 @@ import {
   type FileDetails,
   type FileStage,
   type FileSummary,
+  type FilledInList,
   type Finding,
   type GitHubRepository,
   INVESTIGATION_LIMITS,
@@ -43,12 +44,15 @@ import {
   type Severity,
   type Snapshot,
   type Triage,
+  WORK_LIST_LIMITS,
   type Wording,
   belongsTo,
   changeSettings,
   compareRemarks,
   describeSource,
+  handedOut,
   isComparison,
+  isGitsOwn,
   isPartOf,
   isThroughGezel,
   noStages,
@@ -62,6 +66,7 @@ import {
 } from '@bendyline/linie-store';
 
 import type { Given } from './ai/assess.ts';
+import { fileReviewVersion } from './ai/file-review.ts';
 import { createGezelPort } from './ai/gezel.ts';
 import type { AiPort, AiRequest, PrepareOptions, TurnRequest } from './ai/port.ts';
 import type { Reference } from './ai/reference.ts';
@@ -77,12 +82,14 @@ import { describeFile, listFiles } from './files.ts';
 import {
   BUILT_IN,
   FILE_REVIEW,
+  type ReviewQuestion,
   collectFindings,
   compareFindings,
   packagesIn,
   stageOfTree,
 } from './findings.ts';
 import { commitBehind, firstHolding, hasLine } from './git/origin.ts';
+import { GIT_PLACES } from './git/places.ts';
 import { isGitName } from './git/source.ts';
 import {
   type PickedFile,
@@ -136,6 +143,10 @@ import { planPictureReview } from './wording/picture-review.ts';
 import type { Identity } from './wording/private.ts';
 import { planWordingReview } from './wording/review.ts';
 import { PICTURE_REVIEW, WORDING_REVIEW } from './wording/reviewed.ts';
+import { type WorkList, makeWorkList, readAnswers, withStandings } from './work-list.ts';
+
+/** The longest private key in use fits in this many lines. */
+const LINES_BEFORE_A_SECRET = 200;
 
 /** Files that a model reads in a scan of the core. Enough for the hotspots of most projects. */
 const CORE_FILES = 40;
@@ -147,6 +158,7 @@ const CORE_FILES = 40;
  */
 const SCAN_ANALYZERS = [
   BUILT_IN,
+  GIT_PLACES,
   WORDING,
   COMMIT_WORDING,
   WORDING_REVIEW,
@@ -302,6 +314,8 @@ export class Engine {
     string,
     { version: string; result: Omit<ScanResult, 'dependencies' | 'git'> }
   >();
+  /** What the last scan of a corpus asked, when it was told which model to use, or how to ask it. */
+  readonly #asked = new Map<string, ReviewQuestion>();
   readonly #user: Pick<Identity, 'userName' | 'computerName'>;
   /** The same for the wording check, before what the user said is OK. */
   readonly #wordings = new Map<
@@ -759,12 +773,17 @@ export class Engine {
     if (corpus.source.kind === 'folder') resolveFolder(corpus.source.path);
     const { profile = 'light', signal, onProgress } = options;
     const review = profile === 'light' ? undefined : await this.#reviewOptions(profile, options);
+    if (review && (options.model || options.strategy)) {
+      const { model, strategy, reference } = review;
+      this.#asked.set(corpus.id, { model, version: fileReviewVersion(strategy, reference) });
+    } else if (review) this.#asked.delete(corpus.id);
     return runScan(this.store, corpus, {
       home: this.home,
       profile,
       signal,
       onProgress,
       review,
+      question: this.#question(corpus),
       downloader: this.downloader,
       programs: this.programs,
       scanners: { scanners: this.#addedScanners(), sandbox: this.#sandbox },
@@ -925,6 +944,19 @@ export class Engine {
     if (!model || !isThroughGezel(model)) return model !== null;
     if (!useGezel || (await this.gezelState()).status !== 'connected') return false;
     return (await this.ai.listModels()).some(({ id }) => id === model);
+  }
+
+  /**
+   * What a model is asked about the files of a corpus now. An answer to anything else is out of date,
+   * and its file is read again. Null when no model is chosen.
+   */
+  #question(corpus: Corpus): ReviewQuestion | null {
+    const asked = this.#asked.get(corpus.id);
+    const { model } = this.settings;
+    if (asked || !model) return asked ?? null;
+    const strategy = strategyFor(model);
+    const reference = strategy.reference === 'none' ? null : this.#reference();
+    return { model, version: fileReviewVersion(strategy, reference) };
   }
 
   /** Files the chosen model has not read yet. Ones it could not answer for do not count. */
@@ -1157,6 +1189,7 @@ export class Engine {
       if (!known) throw new LinieError(`"${corpus.name}" has no file ${about.path}`);
       topic = { kind: 'file', path: about.path };
     }
+    if (topic) refuseGitsOwn(corpus, topic);
     return startInvestigation(this.store, corpus, topic);
   }
 
@@ -1207,7 +1240,8 @@ export class Engine {
     question: string,
     options: InvestigateOptions = {},
   ): Promise<InvestigationTurn> {
-    const { corpusId } = readInvestigation(this.store, id);
+    const { corpusId, about } = readInvestigation(this.store, id);
+    if (about) refuseGitsOwn(this.corpus(corpusId), about);
     if (this.#chats.has(id)) {
       throw new LinieError('This investigation is still answering. Wait for it, or stop it.');
     }
@@ -1273,7 +1307,8 @@ export class Engine {
 
   /** Every file in the latest snapshot and how its checks went. */
   files(nameOrId: string): FileSummary[] {
-    return listFiles(this.store, this.#snapshot(this.corpus(nameOrId)));
+    const corpus = this.corpus(nameOrId);
+    return listFiles(this.store, corpus.source, this.#snapshot(corpus), this.#question(corpus));
   }
 
   /** Projects, open findings and files that contain every word of the text. */
@@ -1317,8 +1352,9 @@ export class Engine {
     const health = (last && this.#result(corpus).packages) ?? [];
     const checked = new Map(health.map((item) => [packageId(item), item]));
     const stages = noStages();
+    const question = this.#question(corpus ?? project);
     for (const item of packages) {
-      stages[checked.get(packageId(item))?.stage ?? this.#stageOf(item)] += 1;
+      stages[checked.get(packageId(item))?.stage ?? this.#stageOf(item, question)] += 1;
     }
     const wanted = new Set(packages.map(packageId));
     return {
@@ -1331,11 +1367,11 @@ export class Engine {
   }
 
   /** How far Linie got with a package when it looked at it for another project. */
-  #stageOf(item: LockedPackage): FileStage {
+  #stageOf(item: LockedPackage, question: ReviewQuestion | null): FileStage {
     if (item.elsewhere) return 'failed';
     const tree =
       item.integrity && this.store.knownTree(artifactId(packageId(item), item.integrity));
-    return tree ? stageOfTree(this.store, tree) : 'pending';
+    return tree ? stageOfTree(this.store, tree, question) : 'pending';
   }
 
   /** The same without its dependencies, which take longer to look up. */
@@ -1343,16 +1379,21 @@ export class Engine {
     const snapshot = this.#snapshot(corpus, snapshotId);
     const scanners = this.#addedScanners();
     const added = scanners.map(({ id }) => id).join();
-    const version = `${snapshot.id} ${this.store.findingsVersion(corpus.id)} ${added}`;
+    const question = this.#question(corpus);
+    const asked = question && `${question.version} ${question.model}`;
+    const version = `${snapshot.id} ${this.store.findingsVersion(corpus.id)} ${added} ${asked}`;
     const cached = this.#results.get(corpus.id);
     if (cached?.version === version) return { ...cached.result, corpus, snapshot };
 
     const parent = snapshot.parentId === null ? null : this.store.getSnapshot(snapshot.parentId);
+    const collected = collectFindings(this.store, corpus.source, snapshot, scanners, question);
+    const answers = this.store.listAnswers(corpus.id);
     const result = {
       corpus,
       snapshot,
-      ...collectFindings(this.store, corpus.source, snapshot, scanners),
+      ...collected,
       changes: parent && compareFindings(this.store, corpus.source, parent, snapshot, scanners),
+      answers: withStandings(this.store, snapshot, collected.findings, scanners, answers),
     };
     this.#results.set(corpus.id, { version, result });
     return result;
@@ -1386,7 +1427,10 @@ export class Engine {
     });
   }
 
-  /** The lines around a finding, or null when the file is no longer what was scanned. */
+  /**
+   * The lines around a finding, with secrets hidden, or null when the file is no longer what was
+   * scanned.
+   */
   async codeAround(
     nameOrId: string,
     { path, file, line }: Pick<Finding, 'path' | 'file' | 'line'>,
@@ -1401,7 +1445,12 @@ export class Engine {
           : content && decode(content);
       if (!text) return null;
       const first = Math.max(0, line - 1 - context);
-      const lines = text.split('\n').slice(first, line + context);
+      // A private key shows only by its first line, which can be a good way up.
+      const start = Math.max(0, first - LINES_BEFORE_A_SECRET);
+      const near = text.split('\n').slice(start, line + context);
+      const lines = hideSecrets(near.join('\n'))
+        .split('\n')
+        .slice(first - start);
       return { firstLine: first + 1, text: lines.map((item) => item.slice(0, 500)).join('\n') };
     } catch {
       return null;
@@ -1424,6 +1473,88 @@ export class Engine {
       fingerprint,
       decision && { ...decision, decidedAt: Date.now() },
     );
+  }
+
+  /** What there is to do about the latest snapshot. It remembers nothing until `handOut`. */
+  async workList(nameOrId: string): Promise<WorkList> {
+    return (await this.#workList(this.corpus(nameOrId))).list;
+  }
+
+  /** The same, for somebody who will work on it, so that Linie knows it when it comes back. */
+  async handOut(nameOrId: string): Promise<WorkList> {
+    const corpus = this.corpus(nameOrId);
+    const { list, findings } = await this.#workList(corpus);
+    const { id, writtenAt } = list;
+    this.store.putWorkList(corpus.id, { id, writtenAt, findings: findings.map(handedOut) });
+    return list;
+  }
+
+  #workList(corpus: Corpus) {
+    return makeWorkList(this.result(corpus.id), {
+      now: Date.now(),
+      codeAround: (finding, lines) => this.codeAround(corpus.id, finding, lines),
+    });
+  }
+
+  /**
+   * Read what somebody wrote in a work list, and compare it with the latest scan. The file is as
+   * untrusted as what is in it. Keeps nothing.
+   */
+  readWorkList(nameOrId: string, file: string): FilledInList {
+    const corpus = this.corpus(nameOrId);
+    const path = resolve(file);
+    const found = statSync(path, { throwIfNoEntry: false });
+    if (!found?.isFile()) throw new LinieError(`There is no file ${path}`);
+    if (found.size > WORK_LIST_LIMITS.fileBytes) throw new LinieError('This file is too large');
+    const text = readFileSync(path, 'utf8');
+    const { record, answers, open, problems } = readAnswers(text, (id) => {
+      const known = this.store.getWorkList(id);
+      if (!known) throw new LinieError('Linie did not write this work list, or no longer knows it');
+      if (known.corpusId === corpus.id) return known;
+      const other = this.store.listCorpora().find((item) => item.id === known.corpusId);
+      throw new LinieError(`This work list is about "${other?.name}", not "${corpus.name}"`);
+    });
+    const { snapshot, findings } = this.#result(corpus);
+    return {
+      list: record.id,
+      writtenAt: record.writtenAt,
+      answers: withStandings(this.store, snapshot, findings, this.#addedScanners(), answers),
+      open,
+      problems,
+    };
+  }
+
+  /**
+   * Keep answers beside the findings they are about, once the user has seen them. An answer decides
+   * nothing. `dismiss` holds the findings that the user agrees are not a problem, one by one.
+   */
+  keepAnswers(nameOrId: string, { answers }: FilledInList, dismiss: readonly string[] = []): void {
+    const corpus = this.corpus(nameOrId);
+    const agreed = new Set(dismiss);
+    const dismissed = answers.filter(({ finding }) => agreed.has(finding.fingerprint));
+    const isPossible = dismissed.every(({ outcome }) => outcome === 'not-a-problem');
+    if (dismissed.length !== agreed.size || !isPossible) {
+      throw new LinieError(
+        'Only a finding that was answered as not a problem can be dismissed here',
+      );
+    }
+    for (const { finding, note, by } of dismissed) {
+      const why = `${by ?? 'From a work list'}: ${note || 'no reason given'}`;
+      this.triage(corpus.id, finding.fingerprint, {
+        state: 'false-positive',
+        note: why.slice(0, WORK_LIST_LIMITS.noteChars),
+      });
+    }
+    const plain = answers.map(({ standing: _, fileChanged: __, ...answer }) => answer);
+    this.store.putAnswers(corpus.id, plain, Date.now());
+  }
+
+  /** Forget what was said about a finding. */
+  forgetAnswer(nameOrId: string, fingerprint: string): void {
+    const corpus = this.corpus(nameOrId);
+    if (!this.store.removeAnswer(corpus.id, fingerprint)) {
+      throw new LinieError(`"${corpus.name}" has no answer about ${fingerprint}`);
+    }
   }
 
   /** Text in the latest snapshot that others should perhaps not read. It is no security problem. */
@@ -1579,6 +1710,14 @@ function answered<Value>(result: AiResult<Value>): Value {
 
 function leavesComputer({ id, name }: AiModel, { who }: Elsewhere): string {
   return `${name} is not on this computer: what it reads is sent to ${who}. To agree to that for every project, run: linie models use ${id} --allow-elsewhere`;
+}
+
+/** A model would have nothing to go by, as it never sees such a file. */
+function refuseGitsOwn({ source }: Corpus, { path }: InvestigationAbout): void {
+  if (!isGitsOwn(source, path)) return;
+  throw new LinieError(
+    'Linie shows no model what is in .git, because it can hold your credentials. The built-in checks do read its settings and hooks.',
+  );
 }
 
 function isSameSource(a: CorpusSource, b: CorpusSource): boolean {

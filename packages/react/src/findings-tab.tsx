@@ -25,6 +25,8 @@ export interface FindingsTabProps {
   result: ScanResult;
   /** The finding to start with. */
   first: string | null;
+  /** Forget what somebody said about a finding. */
+  onForget(fingerprint: string): void;
   onDecide(fingerprint: string, decision: Decision | null): void;
 }
 
@@ -47,7 +49,7 @@ export function hiddenElsewhere(
 }
 
 /** Every finding, next to the file it is in. */
-export function FindingsTab({ host, result, first, onDecide }: FindingsTabProps) {
+export function FindingsTab({ host, result, first, onForget, onDecide }: FindingsTabProps) {
   const { findings } = result;
   const [place, setPlace] = useState<Place | 'all'>(() => {
     const start = findings.find((finding) => finding.fingerprint === first);
@@ -155,6 +157,7 @@ export function FindingsTab({ host, result, first, onDecide }: FindingsTabProps)
             path={selected.path}
             selected={selected}
             onSelect={(finding) => setSelectedId(finding.fingerprint)}
+            onForget={onForget}
             onDecide={onDecide}
           />
         </Split>

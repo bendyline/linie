@@ -168,6 +168,40 @@ describe('linie', () => {
     const output = join(scratch, 'report.html');
     await linie('report', 'project', '--format', 'html', '--output', output);
     expect(readFileSync(output, 'utf8')).toContain('<h1');
+    expect(await linie('report', 'project', '--type', 'threats')).toContain('# Threat model');
+    await expect(
+      linie('report', 'project', '--type', 'tasks', '--format', 'pdf', '--output', output),
+    ).rejects.toThrow('only as md, json');
+  });
+
+  it('hands out a work list, and reads back what was said in it', async () => {
+    writeFileSync(join(project, 'a.js'), 'eval(atob(x));');
+    await linie('scan', project);
+    const list = join(scratch, 'work.md');
+    await linie('report', 'project', '--type', 'tasks', '--output', list);
+    expect(await linie('answers', 'project')).toBe('No answers are kept\n');
+
+    const filledIn = readFileSync(list, 'utf8')
+      .replace('answered by:', 'answered by: Agent')
+      .replace('outcome: open\nnote:', 'outcome: not a problem\nnote: x never leaves the page');
+    writeFileSync(list, filledIn);
+    const read = await linie('answers', 'project', list);
+    expect(read).toContain('NOT A PROBLEM  Decodes text and runs it as code\n  a.js:1\n');
+    expect(read).toContain('Agent says: x never leaves the page\n  Linie still finds it.\n');
+    expect(read).toContain('1 answer, 0 tasks without one\nNothing is kept yet.');
+    expect(await linie('answers', 'project')).toBe('No answers are kept\n');
+
+    expect(await linie('answers', 'project', list, '--keep')).toContain('No finding was dismissed');
+    const [kept] = JSON.parse(await linie('answers', 'project', '--json'));
+    expect(kept).toMatchObject({ outcome: 'not-a-problem', by: 'Agent', standing: 'found' });
+    // It stays a finding, for the user to decide about.
+    expect(await linie('findings', 'project')).toContain('Decodes text and runs it as code');
+    expect(await linie('report', 'project')).toContain('What was said about findings');
+
+    const id = kept.finding.fingerprint;
+    expect(await linie('answers', 'project', '--forget', id)).toContain(`answer about ${id}`);
+    await expect(linie('answers', 'project', '--forget', id)).rejects.toThrow(id);
+    await expect(linie('answers', 'project', '--keep')).rejects.toThrow('Name the work list');
   });
 
   it('prints JSON that a program can use', async () => {
@@ -549,7 +583,7 @@ describe('linie investigate', () => {
 
     const output = join(scratch, 'remediation.md');
     await investigate('--continue', first.investigation, '--report', output);
-    expect(readFileSync(output, 'utf8')).toContain('`Lock the route.`');
+    expect(readFileSync(output, 'utf8')).toContain('> Lock the route.');
     expect(await investigate('--list')).toMatch(/2 messages {2}Write a report\n$/);
   });
 

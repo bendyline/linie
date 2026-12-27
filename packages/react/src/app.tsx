@@ -16,7 +16,7 @@ import { busyAfter } from './busy.ts';
 import { CatalogPage } from './catalog-page.tsx';
 import { CorpusView } from './corpus-view.tsx';
 import { ErrorMessage } from './error-message.tsx';
-import { Home } from './home.tsx';
+import { Home, HomeOutline } from './home.tsx';
 import { transferLabel } from './progress-bar.tsx';
 import { ReferencePage } from './reference-page.tsx';
 import type { Target } from './search.tsx';
@@ -114,6 +114,8 @@ export function LinieApp({ host, appInfo }: LinieAppProps) {
   };
   const open = (target: Target) => setPage({ target, visit: ++visits.current });
 
+  // After an error nothing is on its way.
+  const isLoading = corpora === null && error === null;
   // One that was removed leads back to the home page.
   const place = typeof page === 'string' ? null : page;
   const selected = place && corpora?.find(({ corpus }) => corpus.id === place.target.corpusId);
@@ -157,6 +159,7 @@ export function LinieApp({ host, appInfo }: LinieAppProps) {
       />
       <Sidebar
         corpora={corpora ?? []}
+        isLoading={isLoading}
         progress={progress}
         selectedId={selected?.corpus.id ?? null}
         onSelect={openCorpus}
@@ -215,7 +218,9 @@ export function LinieApp({ host, appInfo }: LinieAppProps) {
               onRemoved={reload}
             />
           </OpenReference.Provider>
-        ) : corpora === null ? null : corpora.length > 0 ? (
+        ) : corpora === null ? (
+          isLoading && <HomeOutline />
+        ) : corpora.length > 0 ? (
           <Home corpora={corpora} progress={progress} onOpen={openCorpus} />
         ) : (
           <section className="linie-start">

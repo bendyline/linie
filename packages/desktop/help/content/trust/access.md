@@ -30,7 +30,8 @@ under **Network**. The download of a model is one line there, because Gezel does
 ## AI models
 
 None until you choose one. They run on this computer, unless you choose one that does not. They see the text of the files
-under review and answer with text. They cannot open files, use the network or run anything.
+under review and answer with text. They cannot open files, use the network or run anything. In a folder you add, no model sees
+what is in `.git`, because it can hold your credentials.
 
 A model that is not on this computer never sees the passwords and keys that Linie knows. When it reads the
 [wording](../results/wording.md), Linie also hides addresses, numbers and names. No model sees your commit messages. Your pictures go to a model only if you turn

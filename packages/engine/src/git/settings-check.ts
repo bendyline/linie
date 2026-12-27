@@ -1,10 +1,9 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { GIT_RUNS } from '../analyzers/project-files.ts';
-import { type GitSetting, readGitConfig } from './config.ts';
+import { gitSettings, isInclude, runsProgram } from '../analyzers/git-config.ts';
 import { type GitLocation, readText } from './locate.ts';
 
-/** Keys that name a program, beyond the ones the check of project files knows. */
+/** Keys that can lead to a program. Here no value of theirs counts as harmless. */
 const RUNNING_KEYS = new Set([
   'driver',
   'command',
@@ -30,23 +29,17 @@ export function settingsThatRun(location: GitLocation): string[] {
   ]);
   const found: string[] = [];
   for (const file of files) {
-    for (const setting of readGitConfig(readText(file) ?? '')) {
-      if (runsProgram(setting)) found.push(setting.line);
+    const text = readText(file);
+    if (text === null && existsSync(file)) found.push(`${file}, which Linie cannot read`);
+    for (const setting of gitSettings(text ?? '')) {
+      if (isInclude(setting) || RUNNING_KEYS.has(setting.key) || runsProgram(setting)) {
+        found.push(setting.line);
+      }
+      if (found.length >= MAX_REPORTED) return found;
     }
   }
   if (existsSync(join(location.common, 'objects', 'info', 'alternates'))) {
     found.push('objects/info/alternates, which reads objects of another repository');
   }
-  return found.slice(0, MAX_REPORTED);
-}
-
-function runsProgram(setting: GitSetting): boolean {
-  if (
-    (setting.section === 'include' || setting.section === 'includeif') &&
-    setting.key === 'path'
-  ) {
-    return true;
-  }
-  if (RUNNING_KEYS.has(setting.key)) return true;
-  return new RegExp(GIT_RUNS.source, 'i').test(`${setting.key} = ${setting.value ?? ''}`);
+  return found;
 }

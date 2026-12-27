@@ -85,7 +85,8 @@ test('adds a scanner only when the user agrees, and says when one did not run', 
     await expect(settings.getByRole('button', { name: 'Add Gitleaks…' })).toBeVisible();
     expect((await saved()).scanners).toEqual({});
     await settings.getByRole('button', { name: 'Done' }).click();
-    await expect(status).not.toContainText('Gitleaks');
+    // That was all it had to say, so the line itself is gone.
+    await expect(status).toBeHidden();
   } finally {
     await app.close();
     await rm(scratch, { recursive: true, force: true, maxRetries: 5 });

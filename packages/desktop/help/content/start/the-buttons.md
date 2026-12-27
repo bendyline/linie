@@ -29,7 +29,7 @@ The button does what you chose last for this project. Use the arrow next to it t
 
 **Discard previous scan results**, at the bottom of the same list, makes Linie forget what it found and worked out about the
 files of this project, also in its history, so that the next scan does it all again. Until then, its files count as not
-checked. Your decisions about findings stay, and so does what conversations found.
+checked. Your decisions about findings stay, and so do answers that you kept and what conversations found.
 
 Linie keeps results by the content of a file, so another project with exactly the same file loses that file's results too.
 

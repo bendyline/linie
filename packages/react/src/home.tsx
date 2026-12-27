@@ -51,6 +51,23 @@ export function Home({ corpora, progress, onOpen }: HomeProps) {
   );
 }
 
+/** Stands in for the home page until the window knows what there is. As in the desktop app's index.html. */
+export function HomeOutline() {
+  return (
+    <section className="linie-home linie-loading">
+      <h1>Loading…</h1>
+      <ul aria-hidden="true">
+        {[0, 1, 2].map((row) => (
+          <li key={row}>
+            <div className="linie-ghost" />
+            <div className="linie-ghost" />
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 function openIn({ open }: CorpusSummary): number {
   return SEVERITIES.reduce((sum, severity) => sum + open[severity], 0);
 }

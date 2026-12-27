@@ -62,7 +62,6 @@ test('shows the line that may prevent a finding next to it', async () => {
   try {
     const page = await app.firstWindow();
     await page.getByRole('button', { name: /^project 1 finding/ }).click();
-    await expect(page.getByText('A model read 2 of 2 files worth reading')).toBeVisible();
     await expect(page.getByRole('listitem').filter({ hasText: 'read by AI' })).toHaveText(
       '2 read by AI',
     );

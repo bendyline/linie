@@ -80,8 +80,11 @@ test("connects to the user's own Gezel, and does without it", async () => {
     await expect(settings).toContainText('Gezel is closed.');
     await picture('closed');
     await gezel.open();
-    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-    await expect(settings).toContainText('Connected to Gezel 9.8.7.');
+    // Whoever comes back while Linie is still looking gets the answer of that look, which can be old.
+    await expect(async () => {
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+      await expect(settings).toContainText('Connected to Gezel 9.8.7.', { timeout: 2_000 });
+    }).toPass({ timeout: 20_000 });
     expect(gezel.requests).toBe(1);
 
     await settings.getByRole('button', { name: 'What this means' }).click();
@@ -94,8 +97,9 @@ test("connects to the user's own Gezel, and does without it", async () => {
     await expect(connect).toBeChecked();
     await connect.uncheck();
     await expect(model).toHaveCount(0);
-    expect(await saved()).toMatchObject({ useGezel: false, model: null, elsewhere: null });
-    expect(gezel.permissions.size).toBe(0);
+    // The window shows it at once, and the rest follows.
+    await expect.poll(saved).toMatchObject({ useGezel: false, model: null, elsewhere: null });
+    await expect.poll(() => gezel.permissions.size).toBe(0);
   } finally {
     await app.close();
     await gezel.close();

@@ -241,7 +241,7 @@ describe('the wall', () => {
 
   it('says in words what the blocks show', () => {
     expect(textOf({ progress: null, counts: { ...FILES, unread: 1200, analyzed: 300 } })).toBe(
-      `|10| read by AI|${(1200).toLocaleString()}| checked, not read by AI yet|300| checked, not worth reading by AI|60| not checked yet|9| not text, only recorded|1| could not be checked|`,
+      `|10| read by AI|${(1200).toLocaleString()}| code files checked, will be scanned by AI|300| non-code files checked|60| not checked yet|9| not text|1| could not be checked|`,
     );
   });
 
@@ -263,7 +263,11 @@ describe('the wall', () => {
     // From the moment a model starts, even before its first answer.
     const progress = { stage: 'reviewing', done: 0, total: 3, files: counts } as const;
     const text = textOf({ progress, counts: null });
-    expect(text).toBe('|3| checked, not read by AI yet|2| checked, not worth reading by AI|');
+    expect(text).toBe('|3| code files checked, will be scanned by AI|2| non-code files checked|');
+    const packages = { ...noStages(), reviewed: 4, unread: 1, analyzed: 1 };
+    expect(textOf({ progress, counts: null, packages })).toBe(
+      '|3| code files checked, will be scanned by AI|2| non-code files checked|4| packages read by AI|1| package checked, will be scanned by AI|1| package checked, without code|',
+    );
   });
 
   it('stands on the packages that the project depends on', () => {

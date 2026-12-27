@@ -1,6 +1,6 @@
 import { type Corpus, type Dependencies, FILE_STAGES, type ScanProfile } from '@bendyline/linie';
-import { type KeyboardEvent, useEffect, useId, useRef, useState } from 'react';
 import { amount } from './text.ts';
+import { useMenu } from './use-menu.ts';
 
 export interface ScanChoice {
   profile: ScanProfile;
@@ -75,78 +75,19 @@ export interface ScanButtonProps {
  * apart, the list can also start over.
  */
 export function ScanButton({ choices, chosen, onScan, onChoose, onDiscard }: ScanButtonProps) {
-  const [isOpen, setIsOpen] = useState(false);
-  const menu = useRef<HTMLDivElement>(null);
-  const opener = useRef<HTMLButtonElement>(null);
-  const id = useId();
-  const items = () => [
-    ...(menu.current?.querySelectorAll<HTMLElement>('[role^="menuitem"]') ?? []),
-  ];
-
-  // biome-ignore lint/correctness/useExhaustiveDependencies: only when it opens
-  useEffect(() => {
-    if (isOpen) items()[choices.indexOf(chosen)]?.focus();
-  }, [isOpen]);
-
-  const press = (event: KeyboardEvent) => {
-    if (event.key === 'Escape' || event.key === 'Tab') {
-      if (event.key === 'Escape') event.preventDefault();
-      opener.current?.focus();
-      setIsOpen(false);
-      return;
-    }
-    const all = items();
-    const at = all.indexOf(document.activeElement as HTMLElement);
-    const next = {
-      ArrowDown: (at + 1) % all.length,
-      ArrowUp: (at - 1 + all.length) % all.length,
-      Home: 0,
-      End: all.length - 1,
-    }[event.key];
-    if (next === undefined) return;
-    event.preventDefault();
-    all[next]?.focus();
-  };
-
+  const { isOpen, close, frame, opener, menu } = useMenu(choices.indexOf(chosen));
   return (
-    <div
-      className="linie-split-button"
-      onBlur={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget)) setIsOpen(false);
-      }}
-    >
+    <div className="linie-split-button" {...frame}>
       <button type="button" onClick={() => onScan(chosen.profile)}>
         Scan: {chosen.name}
       </button>
-      <button
-        ref={opener}
-        type="button"
-        className="linie-split-opener"
-        aria-label="Choose a scan"
-        aria-haspopup="menu"
-        aria-expanded={isOpen}
-        aria-controls={isOpen ? id : undefined}
-        onClick={() => setIsOpen(!isOpen)}
-        onKeyDown={(event) => {
-          if (event.key !== 'ArrowDown' || isOpen) return;
-          event.preventDefault();
-          setIsOpen(true);
-        }}
-      >
-        <svg viewBox="0 0 10 6" aria-hidden="true">
+      <button {...opener} className="linie-split-opener" aria-label="Choose a scan">
+        <svg className="linie-chevron" viewBox="0 0 10 6" aria-hidden="true">
           <path d="M1 1l4 4 4-4" />
         </svg>
       </button>
       {isOpen && (
-        <div
-          ref={menu}
-          id={id}
-          className="linie-menu"
-          role="menu"
-          tabIndex={-1}
-          aria-label="Choose a scan"
-          onKeyDown={press}
-        >
+        <div {...menu} aria-label="Choose a scan">
           {choices.map((choice) => (
             <button
               key={choice.profile}
@@ -155,7 +96,7 @@ export function ScanButton({ choices, chosen, onScan, onChoose, onDiscard }: Sca
               aria-checked={choice === chosen}
               tabIndex={-1}
               onClick={() => {
-                setIsOpen(false);
+                close();
                 onChoose(choice.profile);
               }}
             >
@@ -171,7 +112,7 @@ export function ScanButton({ choices, chosen, onScan, onChoose, onDiscard }: Sca
                 role="menuitem"
                 tabIndex={-1}
                 onClick={() => {
-                  setIsOpen(false);
+                  close();
                   onDiscard();
                 }}
               >

@@ -139,10 +139,10 @@ export function layBlocks(
 
 const LABELS: Record<FileStage, string> = {
   reviewed: 'read by AI',
-  unread: 'checked, not read by AI yet',
+  unread: 'checked, will be scanned by AI',
   analyzed: 'checked',
   pending: 'not checked yet',
-  binary: 'not text, only recorded',
+  binary: 'not text',
   'too-large': 'too large to check',
   failed: 'could not be checked',
 };
@@ -199,6 +199,17 @@ export function Wall({ progress, packagesProgress = null, counts, packages = nul
 }
 
 /**
+ * The place of a wall of this many files, until how far they are is there. Its blocks look like none
+ * of the stages, because it does not know them.
+ */
+export function WallOutline({ files }: { files: number }) {
+  if (files === 0) return null;
+  const work: Work = { parts: [], growing: null, isWorking: true, usesModel: false };
+  const widths = wallFor(files);
+  return <Blocks work={work} blocks={widths.map(() => 'pending')} widths={widths} />;
+}
+
+/**
  * The packages that a project depends on alone, as the ground of its wall, for a view of them. It
  * shows a scan only while that works on them.
  */
@@ -250,12 +261,27 @@ function Labels({ parts, usesModel, blocks, widths, whole, unit }: LabelsProps) 
       {present.map(([stage, files]) => (
         <li key={stage} style={{ flexGrow: growthOf(stage) }}>
           <span className={`linie-wall-${stage}`} aria-hidden="true" />
-          <strong>{files.toLocaleString()}</strong> {unit && `${files === 1 ? unit : `${unit}s`} `}
-          {stage === 'analyzed' && usesModel ? 'checked, not worth reading by AI' : LABELS[stage]}
+          <strong>{files.toLocaleString()}</strong> {labelOf(stage, files, unit, usesModel)}
         </li>
       ))}
     </ul>
   );
+}
+
+/** What a number of files or packages are, in words. A model reads only code, so then that matters. */
+function labelOf(
+  stage: FileStage,
+  count: number,
+  unit: LabelsProps['unit'],
+  usesModel: boolean,
+): string {
+  const things = `${unit ?? 'file'}${count === 1 ? '' : 's'}`;
+  const isWithoutCode = stage === 'analyzed' && usesModel;
+  if (unit === 'package')
+    return `${things} ${LABELS[stage]}${isWithoutCode ? ', without code' : ''}`;
+  if (isWithoutCode) return `non-code ${things} ${LABELS[stage]}`;
+  if (stage === 'unread') return `code ${things} ${LABELS[stage]}`;
+  return unit ? `${things} ${LABELS[stage]}` : LABELS[stage];
 }
 
 /** The current step in one low course, for a list. Text next to it has to say the same in words. */
@@ -282,14 +308,14 @@ function Blocks({ work, blocks, widths, shares = widths, shape }: BlocksProps) {
   const laid = blocks.map((stage, place) => {
     const names = [`linie-wall-${stage}`];
     if (widths[place] === 0.5) names.push('linie-wall-half');
-    const style: CSSProperties & { '--fill'?: string } = {};
+    const style: CSSProperties & { '--fill'?: string; '--place'?: number } = {};
     if (place + 1 === next?.place) names.push('linie-wall-set');
     if (place === next?.place) {
       names.push('linie-wall-next', `linie-wall-to-${work.growing}`);
       style['--fill'] = `${next.share * 100}%`;
     }
-    // A wave, but not before a second has passed: some steps are over by then.
-    if (isWaiting) style.animationDelay = `${1000 + place * 40}ms`;
+    // One after the other, so that a wave runs through the wall.
+    if (isWaiting) style['--place'] = place;
     return { place, style, className: names.join(' ') };
   });
   // A short wall can have nothing on its upper course yet, which still keeps its place.

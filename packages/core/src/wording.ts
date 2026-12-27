@@ -121,7 +121,7 @@ export interface WordingCoverage {
   checked: number;
   /** Someone else wrote it. */
   thirdParty: number;
-  /** Made from other files, which were checked. */
+  /** Made by a tool, from other files, which were checked, or by git for itself. */
   generated: number;
   /** Only what the file says about the picture was checked, such as where it was taken. */
   pictures: number;

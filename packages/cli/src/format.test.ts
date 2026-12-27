@@ -42,7 +42,10 @@ describe('a finding that another file may prevent', () => {
       failed: 0,
       pending: 0,
     };
-    const review = { eligible: 1, reviewed: 1, skipped: 0, failed: 0, setAside: 0, models: ['m'] };
+    const review = {
+      ...{ eligible: 1, reviewed: 1, outdated: 0, skipped: 0, failed: 0, setAside: 0 },
+      models: ['m'],
+    };
     const lines = (findings: Finding[]) =>
       coverageLines({ coverage, scanners: [], review, findings });
     expect(lines([finding({ perhapsPreventedBy: by }), finding()])).toContain(

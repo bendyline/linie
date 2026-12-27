@@ -20,6 +20,10 @@ value, and change the look there.
   beside it opens a list of the ways, each with what it means, what it costs and what it sends. Choosing one does it at once,
   and the button keeps the choice. The chosen one has a thicker piece of line, as a tab has. Something that is not a way,
   such as starting over, comes last, below a band. It asks first, and the button does not keep it.
+- **A button without a usual way only opens its list.** Save as is one. Each format has an icon, its name and what it is good for.
+- **A document has a frame**, with a bar on top: on the left which one it is, on the right what to do with it. The bar stays in view
+  while the document scrolls.
+- **Icons are drawn like the wordmark:** straight lines, sharp corners and one color. A word always stands next to one.
 - **Parts from elsewhere follow the same rule.** Set the tokens of Gezel's app kit and squisq. Where a part has no token for
   its corners, as with the search box in the file viewer, override it.
 - **Few things are round:** what the system draws, such as radio buttons and scroll bars, a status light, a spinner, and the
@@ -63,9 +67,9 @@ such as a date or a path under a name, is smaller and gray.
 ## Progress
 
 Work on files is a brick wall that Linie builds while it checks, at the top of the Findings tab and as wide as the page. A
-line of text below it sums up the last check. What goes on now is said in words below the buttons at the top of the page, a
-line for the project and one for what it depends on, so it shows on every tab. The closer Linie has looked at a file, the more
-solid its block:
+line of text below it appears only for what the wall cannot show, such as a scanner that could not run or a package that needs
+attention. What goes on now is said in words below the buttons at the top of the page, a line for the project and one for what
+it depends on, so it shows on every tab. The closer Linie has looked at a file, the more solid its block:
 
 | Block | Files |
 | --- | --- |
@@ -111,6 +115,10 @@ A download has a plain bar.
 Motion shows that work goes on, and nothing else. Nothing on the page may move out of its place because work starts or ends.
 Everything stands still for people who ask their system for less motion.
 
-When the window loads again, it shows the outline of the home page and the word "Loading…" until the app has started. The
-outline is in [`index.html`](../packages/desktop/src/renderer/index.html) and stands still too. When the layout of the window
-changes, change it as well.
+What takes a moment to load has an outline in its place: bars where the text will be, which fade in and out, and the word
+"Loading…". A project's page also has the outline of its wall, in a plain gray that is none of the stages, with a wave running
+through it. An outline never says how something stands, such as that it was not checked yet, and it goes away when loading
+fails.
+
+The outline of the home page is in the app and in [`index.html`](../packages/desktop/src/renderer/index.html), which shows it
+before the app has started. When the layout of the window changes, change both.
