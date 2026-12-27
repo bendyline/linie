@@ -16,7 +16,10 @@ paths = ['''(^|/)pnpm-lock\.yaml$''']
 description = "An invented token that reports must hide"
 condition = "AND"
 regexTarget = "secret"
-paths = ['''^packages/engine/src/investigation\.test\.ts$''']
+paths = [
+  '''^packages/engine/src/investigation\.test\.ts$''',
+  '''^packages/engine/src/work-list\.test\.ts$''',
+]
 regexes = ['''^ghp_aB3dE5gH7jK9''']
 
 [[allowlists]]

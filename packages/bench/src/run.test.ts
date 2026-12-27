@@ -269,6 +269,16 @@ describe('an endpoint', () => {
     expect(await contextWindow({ url, model: 'm', token: SECRET })).toBe(32_768);
     expect(await contextWindow({ url, model: 'm' })).toBeNull();
   });
+
+  it('gets a new connection for each question, as an old one may be gone by then', async () => {
+    let connections = 0;
+    server.on('connection', () => connections++);
+    await contextWindow({ url, model: 'm', token: SECRET });
+    for (const prompt of ['one', 'two']) {
+      await port().complete({ model: 'm', system: '', prompt, schema: {}, maxTokens: 10 });
+    }
+    expect(connections).toBe(3);
+  });
 });
 
 describe('comparing arms', () => {

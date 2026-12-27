@@ -58,7 +58,7 @@ export function createEndpointPort(endpoint: Endpoint): AiPort {
       const response = await fetch(`${base}/chat/completions`, {
         method: 'POST',
         signal: request.signal ? AbortSignal.any([request.signal, timeout]) : timeout,
-        headers: { 'content-type': 'application/json', ...authorization(token) },
+        headers: { 'content-type': 'application/json', ...headersFor(token) },
         redirect: 'error',
         body: JSON.stringify({
           ...chatRequest(request),
@@ -81,8 +81,13 @@ export function createEndpointPort(endpoint: Endpoint): AiPort {
   };
 }
 
-function authorization(token: string | undefined): Record<string, string> {
-  return token ? { authorization: `Bearer ${token}` } : {};
+/**
+ * Every question gets a connection of its own. Between two of them Linie can be busy for longer than
+ * a server keeps a quiet one, above all with kept answers. The next question would then fail on a
+ * connection that is gone, and its case would be left out.
+ */
+function headersFor(token: string | undefined): Record<string, string> {
+  return { connection: 'close', ...(token && { authorization: `Bearer ${token}` }) };
 }
 
 /** Only this computer, so the benchmark cannot become a way to send code elsewhere by mistake. */
@@ -109,7 +114,7 @@ const ModelsSchema = z.object({
 export async function contextWindow({ url, model, token }: Endpoint): Promise<number | null> {
   try {
     const response = await fetch(`${loopback(url)}/models`, {
-      headers: authorization(token),
+      headers: headersFor(token),
       redirect: 'error',
       signal: AbortSignal.timeout(30_000),
     });
