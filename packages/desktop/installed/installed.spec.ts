@@ -64,11 +64,11 @@ test('has every engine as Gezel released it, and the one for any processor runs'
   expect(checked).toMatchObject({ reused: true });
 
   // On a Mac, there is one engine for all of it.
-  const variant = process.platform === 'darwin' ? '-metal' : '';
+  const variant = process.platform === 'darwin' ? 'metal' : 'cpu';
   const suffix = process.platform === 'win32' ? '.exe' : '';
   const engine = join(
     engines,
-    `${process.platform}-${process.arch}${variant}`,
+    `${process.platform}-${process.arch}-${variant}`,
     `gezel-llama-server${suffix}`,
   );
   const PATH = `${process.env.PATH}${delimiter}${join(resources, 'vc-runtime')}`;
@@ -104,15 +104,18 @@ test('opens, and reads a document in a process of its own', async () => {
   }
 });
 
-/** The smallest that Gezel has, so that it also answers soon on a computer without a graphics card. */
-const MODEL = 'Qwen 3.5 (0.8B';
+/**
+ * Not the smallest that Gezel has, but the one that thinks the least before it answers. Without a graphics
+ * card, that decides how long a file takes.
+ */
+const MODEL = 'MiniCPM5 (1B';
 
 test('needs only a model to review a file with AI', async () => {
   test.skip(
     process.env.LINIE_WITH_MODEL !== '1',
-    'LINIE_WITH_MODEL is not 1. It downloads 550 MB.',
+    'LINIE_WITH_MODEL is not 1. It downloads 690 MB.',
   );
-  test.setTimeout(15 * 60_000);
+  test.setTimeout(25 * 60_000);
   const { scratch, home, project } = await makeScratch();
   // More than it reads before the test quits the app.
   for (let port = 8000; port < 8040; port++) {
@@ -150,10 +153,16 @@ app.listen(${port});
     await page.getByRole('button', { name: 'Scan: Project' }).click();
     // What it finds is not the question here, only that it answers.
     const files = page.getByRole('list', { name: 'How far the files are' });
-    await expect(files).toContainText(/[1-9]\d* read by AI/, { timeout: 6 * 60_000 });
+    await expect(files).toContainText(/[1-9]\d* read by AI/, { timeout: 15 * 60_000 });
     // The engine has the model in memory and is busy, and still must not outlive the app.
     await expect(page.getByRole('button', { name: 'Stop' })).toBeVisible();
     expect(programsWith(basename(scratch)).join()).toContain('gezel-llama-server');
+  } catch (error) {
+    // Tells an engine that is slow from one that never started.
+    const shown = page.locator('body').innerText({ timeout: 5_000 });
+    console.log(await shown.catch(String));
+    console.log(programsWith(basename(scratch)).join('\n'));
+    throw error;
   } finally {
     await close();
   }
