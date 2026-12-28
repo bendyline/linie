@@ -308,6 +308,7 @@ jobs:
             bash -euc '
               dnf install --assumeyes /installers/Linie-*.rpm
               if ldd /opt/Linie/linie-desktop | grep "not found"; then exit 1; fi
+              if rpm --query --list linie-desktop | grep build-id; then exit 1; fi
               /opt/Linie/resources/gezel-native/linux-*-cpu/gezel-llama-server --version
               dnf remove --assumeyes linie-desktop
               test ! -e /opt/Linie/linie-desktop

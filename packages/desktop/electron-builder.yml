@@ -147,10 +147,15 @@ deb:
     - libatspi2.0-0
     - libuuid1
     - libsecret-1-0
+    - libasound2t64 | libasound2
+    - libgbm1
 
 rpm:
   packageCategory: Development/Tools
   fpm:
+    # Otherwise it cannot be installed beside another app that has the same version of Electron.
+    - --rpm-rpmbuild-define
+    - _build_id_links none
     - installer/com.bendyline.linie.metainfo.xml=/usr/share/metainfo/com.bendyline.linie.metainfo.xml
   depends:
     - libc.so.6(GLIBC_2.38)(64bit)
@@ -164,3 +169,5 @@ rpm:
     - xdg-utils
     - at-spi2-core
     - libuuid
+    - alsa-lib
+    - mesa-libgbm
