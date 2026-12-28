@@ -67,3 +67,18 @@ notices for what they bring along.
 **GPL-2.0-or-later**. It is for exporting video, which Linie does not do. The desktop build contains a small MIT-licensed
 loader for it and not `@ffmpeg/core` itself. Keep it that way: whoever distributes `@ffmpeg/core` has to meet the terms of
 the GPL, which include offering its source.
+
+### elkjs is under the EPL
+
+The desktop build contains [`elkjs`](https://github.com/kieler/elkjs), which places the boxes and lines of some Mermaid
+diagrams. It comes with `mermaid`, through `@bendyline/squisq-react` and `@bendyline/squisq-editor-react`. Its authors
+offer it under EPL-2.0 or GPL-3.0-or-later. Linie uses it under **EPL-2.0**.
+
+| | |
+| --- | --- |
+| License | [Eclipse Public License 2.0](packages/desktop/licenses/LICENSE-elkjs-EPL-2.0.md) |
+| Credit | Copyright (c) 2017, 2021 Kiel University and others |
+| Source | [elkjs 0.12.2](https://github.com/kieler/elkjs/tree/0.12.2), which Linie does not change. Its layout code is made from the Java code of the [Eclipse Layout Kernel](https://github.com/eclipse-elk/elk). |
+
+Every release of the desktop app has to carry the license text and this notice, which says where the source is. When the
+version of `elkjs` changes, change the link to its source here too.
