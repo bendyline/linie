@@ -81,6 +81,22 @@ describe('linie and git', () => {
     );
   });
 
+  it('fails on another copy of a line that was there before', async () => {
+    writeFileSync(join(project, 'a.js'), 'const name = "1";\neval(name);\n');
+    git('commit', '-q', '-a', '-m', 'one');
+    git('checkout', '-q', '-b', 'feature');
+    writeFileSync(
+      join(project, 'a.js'),
+      'const name = "1";\neval(name);\nrun((name) => {\n  eval(name);\n});\n',
+    );
+    git('commit', '-q', '-a', '-m', 'two');
+    const output = await linie('compare', project, '--fail-on', 'low');
+    expect(output).toContain('  a.js:4\n');
+    expect(output).not.toContain('a.js:2');
+    expect(process.exitCode).toBe(1);
+    process.exitCode = 0;
+  });
+
   it('fails on new wording when asked to, in files and commit messages', async () => {
     git('checkout', '-q', '-b', 'feature');
     writeFileSync(join(project, 'b.js'), 'ok(2)');

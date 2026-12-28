@@ -3,8 +3,8 @@
 Linie's own code, help and benchmark cases are under the [MIT License](LICENSE). That license does not cover the work of
 others listed here. Each item keeps its own terms.
 
-There is no release yet. This page is an overview of what needs credit or special care. It does not replace the full
-license texts, which every release has to carry for everything in it.
+This page is an overview of what needs credit or special care. It does not replace the full license texts. An installed app has
+them for everything in it, in the folder `licenses` of its resources.
 
 ## In this repository
 

@@ -4,6 +4,7 @@ import {
   type FileDetails,
   type Finding,
   type KeptAnswer,
+  answerAbout,
   bytes,
   modelLabel,
   modelPlace,
@@ -46,7 +47,7 @@ export function FileFacts({
         <FindingDetail
           key={selected.fingerprint}
           finding={selected}
-          answer={answers.find(({ finding }) => finding.fingerprint === selected.fingerprint)}
+          answer={answerAbout(answers, selected.fingerprint)}
           onForget={onForget}
           onDecide={onDecide}
         />

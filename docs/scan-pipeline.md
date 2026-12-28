@@ -175,14 +175,29 @@ and a record of exactly what produced it. It also says what part the file plays:
 Reports show the project's own source first and count the rest, because odd code is common in tests and built files, and
 malware can hide there too.
 
-The fingerprint comes from the path, the rule and the quoted code, not the line number. It survives edits elsewhere in the
-file.
+The fingerprint comes from the path, the rule, the quoted code and the three lines on each side that are not empty, not the
+line number ([0024](decisions/0024-findings-known-by-the-code-around-them.md)). It survives edits elsewhere in the file. When the
+code around a finding changes, it is another finding, and a decision about the one before does not hide it. Some rules quote a
+line that does not show what matters, such as the first one of a scanner's settings or of a git hook. Their fingerprint covers the
+whole file.
 
 Findings belong to file content, so comparing two snapshots shows which are new, which remain and which are gone. A
 user's decision about a finding, with a note, is stored separately and survives rescans.
+
+That the same line was in the file before does not make a finding an old one. It counts as there before when its fingerprint is
+the same, when the change left its line in place, or when the line moved together with the code around it. Otherwise it is new,
+so a second copy of an unsafe call counts. For the rules about a whole file, any change of the file makes a new finding. This needs
+both versions of the file. Linie has them for comparisons in git and for pull requests. For a folder it has only the present one,
+so it counts. When there are more findings that read the same than before, it lists as new each of them that is not exactly as it
+was.
+
+A line that stays in place while the code next to it changes is not new, though the change may have made it unsafe. A dismissal of
+it no longer holds, so it is among the open findings again.
 
 A finding is gone only when what found it has looked again. When the file changed and no model has read it since, a model's
 finding is neither there nor gone. It is listed as one to look at again.
 
 What somebody answered about a finding in a [work list](architecture.md#reports) is also stored separately, once the user keeps
-it. It never counts as a decision.
+it. It never counts as a decision. Work on a finding changes its fingerprint, so Linie compares what it found in the file before
+and after. When the problem is gone but another of the same kind is there that was not before, it says so, because the fix may only
+have changed how the problem looks.

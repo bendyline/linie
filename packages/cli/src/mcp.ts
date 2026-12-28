@@ -6,6 +6,7 @@ import {
   PLACES,
   SEVERITIES,
   type Severity,
+  answeredBefore,
   describeSource,
   isFromModel,
   isGitsOwn,
@@ -99,7 +100,6 @@ const TOOLS: Record<string, Tool> = {
       const { detail, cwe, confidence, triage } = finding;
       // An agent has a model too, and the lines around a finding there can hold credentials.
       const isHidden = isGitsOwn(corpus.source, finding.path);
-      const answer = answers.find((item) => item.finding.fingerprint === id);
       return {
         ...brief(finding),
         detail,
@@ -107,7 +107,7 @@ const TOOLS: Record<string, Tool> = {
         confidence,
         writtenBy: isFromModel(finding) ? 'an AI model, not confirmed' : 'a fixed rule',
         dismissed: triage,
-        answeredBefore: answer ? { outcome: answer.outcome, note: answer.note } : null,
+        answeredBefore: answeredBefore(answers, id),
         code: isHidden ? null : await engine.codeAround(name, finding, CONTEXT_LINES),
       };
     },

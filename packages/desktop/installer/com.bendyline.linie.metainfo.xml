@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Software centers read the license and the description from this, and not from the package. -->
+<component type="desktop-application">
+  <id>com.bendyline.linie</id>
+  <name>Linie</name>
+  <summary>Security scanner that keeps track of your code</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <developer id="com.bendyline">
+    <name>Bendyline</name>
+  </developer>
+  <description>
+    <p>
+      Linie checks your code for security problems on your own computer. It keeps track of the code over
+      time and reports what needs defending.
+    </p>
+  </description>
+  <launchable type="desktop-id">com.bendyline.linie.desktop</launchable>
+  <url type="homepage">https://linie.ai</url>
+  <url type="bugtracker">https://github.com/bendyline/linie/issues</url>
+  <url type="vcs-browser">https://github.com/bendyline/linie</url>
+  <content_rating type="oars-1.1"/>
+</component>

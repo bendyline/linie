@@ -38,7 +38,7 @@ A pull request that changes more than 1,000 files is better fetched with git and
 ## The commit behind a finding
 
 A finding in a comparison names the commit that brought it, under **Introduced in**. In a long history the search takes a
-moment.
+moment. When its line was there before all of the commits, Linie names none.
 
 ## Repositories Linie cannot read
 

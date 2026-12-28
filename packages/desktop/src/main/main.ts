@@ -38,6 +38,7 @@ const ICON = join(
 const engine = new EngineClient({
   entry: join(import.meta.dirname, 'engine-host.js'),
   version: app.getVersion(),
+  resources: app.isPackaged ? process.resourcesPath : null,
   onEvent: (event) => {
     for (const window of BrowserWindow.getAllWindows()) {
       window.webContents.send(HOST_EVENT_CHANNEL, event);
@@ -165,7 +166,15 @@ if (process.platform !== 'darwin') {
   });
 }
 
-app.on('quit', () => engine.stop());
+let hasStopped = false;
+app.on('will-quit', (event) => {
+  if (hasStopped) return;
+  event.preventDefault();
+  void engine.stop().then(() => {
+    hasStopped = true;
+    app.quit();
+  });
+});
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();

@@ -22,4 +22,5 @@ Please allow time for a fix before you publish details.
 
 ## Supported versions
 
-Linie has no releases yet. Until it does, fixes go to the `main` branch.
+While Linie is below 1.0, only the latest version of each of its [npm packages](docs/publishing.md) gets security fixes. The
+desktop app has no release yet, so its fixes go to the `main` branch.

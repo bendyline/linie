@@ -1,5 +1,6 @@
 import type { FileFinding } from '@bendyline/linie';
 import { z } from 'zod';
+import { linesAround } from '../analyzers/source-text.ts';
 import { type Asker, ask, fence } from './ask.ts';
 import { explainFields } from './explain.ts';
 import type { Strategy } from './strategy.ts';
@@ -217,6 +218,7 @@ export function toFinding(
       cwe: CATEGORIES[concern.category],
       line: line ?? Math.min(Math.max(concern.line, 1), lines.length),
       evidence: (line === null ? concern.quote : (lines[line - 1] as string)).trim().slice(0, 200),
+      ...(line === null ? {} : { around: linesAround(line, (at) => lines[at - 1]) }),
     },
   };
 }

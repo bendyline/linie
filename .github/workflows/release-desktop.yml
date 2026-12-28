@@ -1,0 +1,387 @@
+name: Release desktop app
+
+# Makes the installers of the app, tries each one on its own kind of computer, and puts them in a
+# draft release that a person publishes. The npm packages have nothing to do with this.
+#
+# Raise the version in packages/desktop/package.json, merge it, and start this on `main`. Then read and
+# publish the draft, which also makes the tag.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-desktop
+  cancel-in-progress: false
+
+jobs:
+  gate:
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/ci.yml
+
+  version:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.read.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: read
+        run: |
+          version="$(jq -re .version packages/desktop/package.json)"
+          if git ls-remote --exit-code --tags origin "refs/tags/desktop-v$version"; then
+            echo "::error::$version is released already. Raise the version in packages/desktop/package.json."
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  # The jobs that sign wait for the gate.
+  windows:
+    needs: [gate, version]
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x64, arm64]
+    # It has the C++ runtime for both architectures.
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 90
+    environment: desktop-release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+        env:
+          LINIE_RELEASE: 1
+
+      - name: Get what signs
+        shell: pwsh
+        env:
+          SHA256: b37683cdc08321769edaca252dc96958ba22cbd72bee701cd7b42cae98adccee
+          ENDPOINT: ${{ secrets.AZURE_CODE_SIGNING_ENDPOINT }}
+          ACCOUNT: ${{ secrets.AZURE_CODE_SIGNING_ACCOUNT }}
+          PROFILE_NAME: ${{ secrets.AZURE_CERT_PROFILE_NAME }}
+        run: |
+          foreach ($name in 'ENDPOINT', 'ACCOUNT', 'PROFILE_NAME') {
+            if (-not (Get-Item "env:$name" -ErrorAction Ignore)) { throw "A signing secret is missing: $name" }
+          }
+          $client = "$env:RUNNER_TEMP\signing-client"
+          Invoke-WebRequest https://www.nuget.org/api/v2/package/Microsoft.Trusted.Signing.Client/1.0.60 -OutFile "$client.zip"
+          if ((Get-FileHash "$client.zip").Hash -ne $env:SHA256) { throw 'The signing client is not the expected file' }
+          Expand-Archive "$client.zip" $client
+          @{
+            Endpoint = $env:ENDPOINT
+            CodeSigningAccountName = $env:ACCOUNT
+            CertificateProfileName = $env:PROFILE_NAME
+          } | ConvertTo-Json | Set-Content "$client\metadata.json"
+          $signtool = Get-Item 'C:\Program Files (x86)\Windows Kits\10\bin\10.*\x64\signtool.exe' |
+            Sort-Object { [version]$_.Directory.Parent.Name } | Select-Object -Last 1
+          "SIGNTOOL=$($signtool.FullName)" >> $env:GITHUB_ENV
+          "TRUSTED_SIGNING_DLIB=$client\bin\x64\Azure.CodeSigning.Dlib.dll" >> $env:GITHUB_ENV
+          "TRUSTED_SIGNING_METADATA=$client\metadata.json" >> $env:GITHUB_ENV
+
+      - name: Make and sign the installer
+        run: pnpm installer --arch ${{ matrix.arch }}
+        env:
+          LINIE_RELEASE: 1
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: installer-win-${{ matrix.arch }}
+          path: packages/desktop/dist/installers/Linie-*.exe
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  mac:
+    needs: [gate, version]
+    # Newer images have signed without the time from Apple, which notarization needs.
+    runs-on: macos-15
+    timeout-minutes: 90
+    environment: desktop-release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+        env:
+          LINIE_RELEASE: 1
+
+      - name: Unlock the certificate
+        env:
+          CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE_P12_BASE64 }}
+          PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+        run: |
+          : "${CERTIFICATE:?A signing secret is missing}" "${PASSWORD:?A signing secret is missing}"
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          key="$(openssl rand -base64 32)"
+          security create-keychain -p "$key" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$key" "$keychain"
+          base64 --decode <<< "$CERTIFICATE" > "$RUNNER_TEMP/certificate.p12"
+          security import "$RUNNER_TEMP/certificate.p12" -P "$PASSWORD" -A -t cert -f pkcs12 -k "$keychain"
+          rm "$RUNNER_TEMP/certificate.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$key" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" login.keychain
+
+      # Signing asks Apple for the time, and stapling for a ticket. Both fail now and then.
+      - name: Make, sign and notarize the installer
+        env:
+          LINIE_RELEASE: 1
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_ID_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          : "${APPLE_ID:?A signing secret is missing}" "${APPLE_APP_SPECIFIC_PASSWORD:?A signing secret is missing}" "${APPLE_TEAM_ID:?A signing secret is missing}"
+          pnpm installer || { sleep 60; pnpm installer; }
+          bash packages/desktop/installer/notarize.sh packages/desktop/dist/installers/Linie-*.dmg
+
+      - name: Remove the certificate
+        if: always()
+        run: security delete-keychain "$RUNNER_TEMP/signing.keychain-db" || true
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: installer-mac-arm64
+          path: packages/desktop/dist/installers/Linie-*.dmg
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  linux:
+    needs: [gate, version]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x64, runner: ubuntu-24.04 }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    steps:
+      # The engines exist several times over while a package is made: about 10 GB for x64.
+      - name: Make room
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+        env:
+          LINIE_RELEASE: 1
+      - run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends rpm cpio appstream
+      - run: appstreamcli validate --no-net packages/desktop/installer/com.bendyline.linie.metainfo.xml
+      - name: Make the packages
+        run: pnpm installer
+        env:
+          LINIE_RELEASE: 1
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: installer-linux-${{ matrix.arch }}
+          path: |
+            packages/desktop/dist/installers/Linie-*.deb
+            packages/desktop/dist/installers/Linie-*.rpm
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  # Installs what people will download, on a computer that did not make it, and uses it: it reads a
+  # document, gets a small model, and reviews a file with it.
+  try:
+    needs: [windows, mac, linux]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: win-x64, runner: windows-2025 }
+          - { target: win-arm64, runner: windows-11-arm }
+          - { target: mac-arm64, runner: macos-15 }
+          - { target: linux-x64, runner: ubuntu-24.04 }
+          - { target: linux-arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    env:
+      LINIE_WITH_MODEL: 1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: installer-${{ matrix.target }}
+          path: installers
+
+      - name: Install (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          function Assert-Signed($file) {
+            $signature = Get-AuthenticodeSignature $file
+            if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'Bendyline') {
+              throw "$file is not signed by Bendyline: $($signature.Status) $($signature.SignerCertificate.Subject)"
+            }
+          }
+          $installer = Get-Item installers\Linie-*.exe
+          Assert-Signed $installer
+          $run = Start-Process $installer -ArgumentList '/S' -Wait -PassThru
+          if ($run.ExitCode -ne 0) { throw "The installer ended with $($run.ExitCode)" }
+          $app = "$env:LOCALAPPDATA\Programs\Linie"
+          Get-ChildItem $app -Recurse -Filter *.exe | Where-Object Name -ne 'uv.exe' | ForEach-Object { Assert-Signed $_.FullName }
+          "LINIE_INSTALLED=$app\Linie.exe" >> $env:GITHUB_ENV
+
+      - name: Install (Mac)
+        if: runner.os == 'macOS'
+        run: |
+          image="$(ls installers/Linie-*.dmg)"
+          xcrun stapler validate "$image"
+          spctl --assess --type open --context context:primary-signature --verbose=2 "$image"
+          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/linie" "$image"
+          cp -R "$RUNNER_TEMP/linie/Linie.app" /Applications/
+          hdiutil detach "$RUNNER_TEMP/linie"
+          codesign --verify --deep --strict --verbose=2 /Applications/Linie.app
+          xcrun stapler validate /Applications/Linie.app
+          spctl --assess --type execute --verbose=2 /Applications/Linie.app
+          echo LINIE_INSTALLED=/Applications/Linie.app/Contents/MacOS/Linie >> "$GITHUB_ENV"
+
+      - name: Install (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo apt-get update
+          sudo apt-get install --yes "$PWD"/installers/Linie-*.deb
+          echo LINIE_INSTALLED=/opt/Linie/linie-desktop >> "$GITHUB_ENV"
+
+      # On Linux with the sandbox of Chromium, which the package has to make possible by itself.
+      - name: Use it
+        run: ${{ runner.os == 'Linux' && 'xvfb-run -a pnpm test:installed' || 'pnpm test:installed' }}
+
+      - name: Uninstall (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $app = Split-Path $env:LINIE_INSTALLED
+          # Otherwise it starts a copy of itself, and nothing says when that is done.
+          Start-Process "$app\Uninstall Linie.exe" -ArgumentList '/S', "_?=$app" -Wait
+          if (Test-Path $env:LINIE_INSTALLED) { throw 'Linie is still there' }
+
+      - name: Uninstall, and try the other package on Fedora (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get remove --yes linie-desktop
+          test ! -e /opt/Linie
+          docker run --rm --volume "$PWD/installers:/installers:ro" \
+            quay.io/fedora/fedora:43@sha256:540a478fc25d266a6c63f13050b6dfd6232e9937c8af9025e7eb3c4e6e7d8a51 \
+            bash -euc '
+              dnf install --assumeyes /installers/Linie-*.rpm
+              if ldd /opt/Linie/linie-desktop | grep "not found"; then exit 1; fi
+              /opt/Linie/resources/gezel-native/linux-*/gezel-llama-server --version
+              dnf remove --assumeyes linie-desktop
+              test ! -e /opt/Linie/linie-desktop
+            '
+
+  # Can write to the repository, and vouch for files. So it installs nothing, and runs no code of ours.
+  release:
+    needs: [version, try]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: desktop-v${{ needs.version.outputs.version }}
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: installer-*
+          path: installers
+          merge-multiple: true
+
+      - name: Check that all are there, and write their hashes
+        working-directory: installers
+        run: |
+          expected=(
+            "Linie-$VERSION-linux-aarch64.rpm" "Linie-$VERSION-linux-amd64.deb"
+            "Linie-$VERSION-linux-arm64.deb" "Linie-$VERSION-linux-x86_64.rpm"
+            "Linie-$VERSION-mac-arm64.dmg" "Linie-$VERSION-win-arm64.exe" "Linie-$VERSION-win-x64.exe"
+          )
+          diff <(printf '%s\n' "${expected[@]}" | LC_ALL=C sort) <(find . -type f -printf '%P\n' | LC_ALL=C sort)
+          # GitHub takes no larger file in a release.
+          test -z "$(find . -type f -size +2147483647c)"
+          sha256sum "${expected[@]}" > SHA256SUMS
+          cat SHA256SUMS
+
+      - uses: actions/attest-build-provenance@0f67c3f4856b2e3261c31976d6725780e5e4c373 # v4.1.1
+        with:
+          subject-checksums: installers/SHA256SUMS
+
+      - name: Make a draft of the release
+        run: |
+          cat > notes.md <<END
+          | | |
+          | --- | --- |
+          | Mac with Apple silicon, macOS 13.3 or later | \`Linie-$VERSION-mac-arm64.dmg\` |
+          | Windows 10 or 11 | \`Linie-$VERSION-win-x64.exe\` |
+          | Windows on ARM | \`Linie-$VERSION-win-arm64.exe\` |
+          | Ubuntu 24.04, Debian 13 or later | \`Linie-$VERSION-linux-amd64.deb\`, on ARM \`Linie-$VERSION-linux-arm64.deb\` |
+          | Fedora 40 or later | \`Linie-$VERSION-linux-x86_64.rpm\`, on ARM \`Linie-$VERSION-linux-aarch64.rpm\` |
+
+          Models run on your computer. Linie downloads one when you choose it. Everything else is in the installer.
+
+          ## Check your download
+
+          The Mac and Windows installers are signed by Bendyline. The hashes of all files are in \`SHA256SUMS\`:
+
+          \`\`\`sh
+          sha256sum --check --ignore-missing SHA256SUMS
+          \`\`\`
+
+          GitHub can also confirm that a file was built from this repository:
+
+          \`\`\`sh
+          gh attestation verify <file> --repo $GH_REPO
+          \`\`\`
+          END
+          # A second run for a version that nobody has published yet replaces its files.
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release edit "$TAG" --draft --target "$GITHUB_SHA"
+            gh release upload "$TAG" installers/* --clobber
+          else
+            gh release create "$TAG" installers/* --draft --target "$GITHUB_SHA" --title "Linie $VERSION" --notes-file notes.md
+          fi

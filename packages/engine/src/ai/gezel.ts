@@ -27,10 +27,13 @@ const GONE: Readonly<Record<string, string>> = {
 };
 
 type Connection = Awaited<ReturnType<Embedding['connectDesktopEmbedding']>>;
+type Host = NonNullable<Parameters<Embedding['connectDesktopEmbedding']>[0]['host']>;
 
 export interface GezelPortOptions {
   /** Whether the user wants their own Gezel used too. Asked at each first use. */
   usesGezel?: () => boolean;
+  /** The folder of the engines that came with the app. Without it, Gezel downloads one when needed. */
+  nativeEngines?: string | undefined;
 }
 
 /**
@@ -53,7 +56,7 @@ export function createGezelPort(linieHome: string, options: GezelPortOptions = {
   const inTurn = createQueue();
 
   const connect = () => {
-    connection ??= start(join(linieHome, 'gezel')).catch((error) => {
+    connection ??= start(join(linieHome, 'gezel'), options.nativeEngines).catch((error) => {
       connection = null;
       const { message } = error as Error;
       throw new LinieError(
@@ -273,7 +276,26 @@ async function loadGezel(): Promise<Embedding> {
   return import('@bendyline/gezel-app-sdk/host');
 }
 
-async function start(home: string): Promise<Connection> {
+/**
+ * The installed app runs only the engines that came with it, and Gezel then downloads nothing that
+ * can run, only models (decision 0023). Each engine has to be the exact file that this version of Gezel expects.
+ */
+async function cameWithTheApp(nativeBinDir: string): Promise<Host> {
+  const gezel = await import('@bendyline/gezel-inference');
+  return {
+    nativeBinDir,
+    distributionProfile: 'store',
+    serviceModule: {
+      startService: gezel.startService,
+      // By default this also asks Apple about the app around the engines, which macOS has done by
+      // the time that Linie runs, and which a build that is only tested here cannot pass.
+      verifyNativeBinaries: ({ candidates }) =>
+        gezel.verifyNativeBinaries({ candidates, allowStandaloneMacPayload: true }),
+    },
+  };
+}
+
+async function start(home: string, nativeEngines: string | undefined): Promise<Connection> {
   const { connectDesktopEmbedding } = await loadGezel();
   return connectDesktopEmbedding(
     {
@@ -281,7 +303,12 @@ async function start(home: string): Promise<Connection> {
       appName: 'Linie',
       // Always the private host, never the Gezel the user may have running.
       adoptUserDaemon: false,
-      host: { home, logger: {}, commandLines: true },
+      host: {
+        home,
+        logger: {},
+        commandLines: true,
+        ...(nativeEngines && (await cameWithTheApp(nativeEngines))),
+      },
       // A private host needs no saved permission.
       tokenStorage: { save: () => {} },
     },

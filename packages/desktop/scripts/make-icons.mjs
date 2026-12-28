@@ -1,6 +1,6 @@
 // Draws the app icon: the INI of the wordmark, two towers with a gate between them.
 // Run `node packages/desktop/scripts/make-icons.mjs` after changing a measure or color.
-import { writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { crc32, deflateSync } from 'node:zlib';
 
@@ -146,6 +146,11 @@ const save = (name, data) => writeFileSync(resolve(import.meta.dirname, '../asse
 save('icon.svg', svg(64));
 save('icon.png', png(1024));
 save('icon.ico', ico([...Object.keys(MEASURES).map(Number), 256]));
+// Linux menus look for the sizes that they draw, and some ignore one that is larger.
+mkdirSync(resolve(import.meta.dirname, '../assets/icons'), { recursive: true });
+for (const size of [16, 24, 32, 48, 64, 128, 256, 512]) {
+  save(`icons/${size}x${size}.png`, png(size));
+}
 // On a Mac, every app has round corners and some space around it. Apple's block is 824 pixels
 // wide. This one is 832, because that is a multiple of 64, which keeps the edges sharp.
 save('icon-mac.png', png(1024, 832, 182));

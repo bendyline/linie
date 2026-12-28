@@ -4,9 +4,9 @@ Linie is a free, open-source security scanner that runs on your own computer. It
 code over time, checks it with static analysis and local AI models, and writes reports about what
 needs defending.
 
-> **Status: early.** The command line and the desktop app work, but there is no release yet. Linie cannot open
-> installers so far, and runs [other scanners](docs/scan-pipeline.md#other-scanners) only on macOS; see the
-> [roadmap](docs/roadmap.md).
+> **Status: early.** The command line is [on npm](https://www.npmjs.com/package/@bendyline/linie-cli). The desktop app works,
+> but has no release yet. Linie cannot open installers so far, and runs
+> [other scanners](docs/scan-pipeline.md#other-scanners) only on macOS; see the [roadmap](docs/roadmap.md).
 
 ## What it does
 
@@ -22,6 +22,20 @@ needs defending.
 A light scan looks at known hotspots in minutes. With a model, a scan reads the most important files, the whole
 project, or the project and everything it depends on. That goes in priority order, over days if needed, and picks
 up where it stopped.
+
+## Install
+
+The command line needs Node.js 24.
+
+```sh
+npm install --global @bendyline/linie-cli
+
+linie scan ../some-project
+linie findings some-project
+linie report some-project --format html --output report.html
+```
+
+`linie --help` lists every command. For now, the desktop app has to be [built from source](#develop).
 
 ## What you can rely on
 

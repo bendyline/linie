@@ -1,6 +1,10 @@
+import { setTimeout } from 'node:timers/promises';
 import type { HostEvent } from '@bendyline/linie';
 import { type UtilityProcess, utilityProcess } from 'electron';
 import type { EngineMessage, EngineMethod, EngineMethods } from '../engine-host/protocol.ts';
+
+/** Gezel gives a program three seconds before it ends it by force. */
+const MOST_MS_TO_CLOSE = 10_000;
 
 interface Call {
   resolve(value: unknown): void;
@@ -10,6 +14,8 @@ interface Call {
 export interface EngineClientOptions {
   entry: string;
   version: string;
+  /** Where an installed app has the files beside its code, such as the engines of models. */
+  resources: string | null;
   onEvent(event: HostEvent): void;
 }
 
@@ -40,12 +46,22 @@ export class EngineClient {
     return this.#process !== null;
   }
 
-  stop(): void {
-    this.#process?.kill();
+  /**
+   * Ends the process, and first the programs that run models, which would go on without it. Whatever
+   * takes too long is cut off.
+   */
+  async stop(): Promise<void> {
+    const child = this.#process;
+    if (!child) return;
+    const ended = new Promise<void>((resolve) => child.once('exit', () => resolve()));
+    await Promise.race([this.call('close').catch(() => {}), setTimeout(MOST_MS_TO_CLOSE)]);
+    child.kill();
+    await ended;
   }
 
   #start(): UtilityProcess {
-    const child = utilityProcess.fork(this.#options.entry, [this.#options.version], {
+    const { entry, version, resources } = this.#options;
+    const child = utilityProcess.fork(entry, resources ? [version, resources] : [version], {
       serviceName: 'Linie engine',
       stdio: ['ignore', 'inherit', 'pipe'],
     });

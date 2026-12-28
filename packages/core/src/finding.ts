@@ -25,6 +25,11 @@ export const FileFindingSchema = z.strictObject({
   where: z.string().min(1).optional(),
   /** Quoted from the file, shortened, with secrets masked. Untrusted text. */
   evidence: z.string(),
+  /**
+   * A hash of what is around it, to tell it from other places that read the same. Absent when what
+   * found it knows nothing about that.
+   */
+  around: z.string().min(1).max(64).optional(),
 });
 export type FileFinding = z.infer<typeof FileFindingSchema>;
 
@@ -56,8 +61,8 @@ export const PreventerSchema = z.strictObject({
 export type Preventer = z.infer<typeof PreventerSchema>;
 
 /** A finding at a place in a snapshot. */
-export const FindingSchema = FileFindingSchema.extend({
-  /** Stays the same while the code around the finding moves. */
+export const FindingSchema = FileFindingSchema.omit({ around: true }).extend({
+  /** Stays the same while the finding moves together with the lines around it. */
   fingerprint: z.string().min(1),
   analyzer: z.string().min(1),
   path: z.string(),

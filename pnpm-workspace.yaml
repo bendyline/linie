@@ -30,9 +30,25 @@ allowBuilds:
   # Has no install script today. It fetches its binary on first use and checks it
   # against the checksums in the package.
   "electron": false
+  # Comes with electron-builder, for a kind of installer that Linie does not make.
+  "electron-winstaller": false
   "esbuild": true
 
 # Versions of indirect dependencies raised because of a known vulnerability.
 overrides:
   # GHSA-238p-pmpm-9mq7. Comes with mermaid, through squisq-react.
   "katex": "0.18.11"
+  # For electron-builder, which makes the installers and does not ship: what it asks for has 25 known
+  # vulnerabilities, as `pnpm audit` shows without these lines.
+  "tar@7": "8.1.7"
+  "app-builder-lib>minimatch": "11.0.13"
+  "@electron/universal>minimatch": "11.0.13"
+  "app-builder-lib>semver": "7.8.6"
+
+# What a package needs and forgot to name.
+packageExtensions:
+  # Its script that puts engines into an installer opens the zip files for Windows with it. Remove this
+  # once Gezel names it. The installers leave it out.
+  "@bendyline/gezel-inference":
+    dependencies:
+      "adm-zip": "0.6.1"

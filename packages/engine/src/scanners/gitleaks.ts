@@ -45,7 +45,7 @@ export const gitleaks: Scanner = {
   id: 'gitleaks',
   name: 'Gitleaks',
   version: VERSION,
-  revision: 1,
+  revision: 2,
   what: 'Finds passwords and keys of more than 200 kinds.',
   origin: 'github.com/gitleaks/gitleaks',
   license: 'MIT',

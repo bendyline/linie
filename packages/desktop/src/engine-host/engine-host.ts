@@ -1,4 +1,5 @@
 import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import {
   type Corpus,
   type FilledInList,
@@ -30,9 +31,18 @@ import type { EngineMessage, EngineMethods, EngineRequest } from './protocol.ts'
 // Runs the engine in its own process, so that scanning never freezes a window
 // and a crash here takes nothing else down.
 
-const linieVersion = process.argv[2] ?? '0.0.0';
-// Asked only once a model works, after `catalogs` exists.
-const engine = new Engine({ reference: (): Reference | null => catalogs.security() });
+// Only an installed app names a folder of resources. It has engines for models in it.
+const [linieVersion = '0.0.0', resources] = process.argv.slice(2);
+if (resources && process.platform === 'win32') {
+  // The engines need Microsoft's C++ runtime, which not every computer has. One that Windows
+  // itself has still comes first.
+  process.env.PATH = `${process.env.PATH ?? ''};${join(resources, 'vc-runtime')}`;
+}
+const engine = new Engine({
+  // Asked only once a model works, after `catalogs` exists.
+  reference: (): Reference | null => catalogs.security(),
+  nativeEngines: resources && join(resources, 'gezel-native'),
+});
 const catalogs = new Catalogs(engine.home, engine.downloader);
 const running = new Map<string, RunningScan>();
 
@@ -118,6 +128,8 @@ function isBusy(corpusId: string): boolean {
 /** Progress can come far more often than a window needs it. */
 const PROGRESS_EVERY_MS = 100;
 
+let isClosing = false;
+
 /** Work on a corpus in the background, one thing at a time. */
 function start(
   corpusId: string,
@@ -125,7 +137,7 @@ function start(
   unattended: boolean,
   work: (job: Job) => Promise<unknown>,
 ): void {
-  if (isBusy(corpusId)) return;
+  if (isClosing || isBusy(corpusId)) return;
   const stop = new AbortController();
   let progress: ScanProgress = { stage, done: 0, total: null };
   let sentAt = 0;
@@ -547,6 +559,11 @@ const methods: EngineMethods = {
   setOnBattery: (value) => {
     onBattery = value;
     keepSchedule();
+  },
+  close: async () => {
+    isClosing = true;
+    for (const { stop } of running.values()) stop.abort();
+    await engine.ai.close();
   },
   listInvestigations: (corpusId) => engine.investigations(corpusId),
   getInvestigation: (id) => engine.investigation(id),

@@ -269,6 +269,42 @@ describe('comparing in a project', () => {
     }
   });
 
+  it('tells apart findings that read the same', async () => {
+    const far = 'one();\ntwo();\nthree();\nfour();\nfive();\n';
+    const safe = 'const safe = () => {\n  const name = "1";\n  return eval(name);\n};\n';
+    const unsafe = 'const unsafe = (name) => {\n  check(name);\n  return eval(name);\n};\n';
+    const start = {
+      'above.js': safe,
+      'below.js': safe + far,
+      'edited.js': far + safe,
+      'gone.js': safe + far + unsafe,
+      'moved.js': safe + far,
+      'swapped.js': safe + far,
+    };
+    repo.commit('start', start);
+    repo.git('checkout', '-q', '-b', 'feature');
+    repo.commit('work', {
+      'above.js': unsafe + safe,
+      'below.js': safe + far + unsafe,
+      'edited.js': far + safe.replace('"1"', '"2"'),
+      'gone.js': far + unsafe,
+      'moved.js': far + safe,
+      'swapped.js': far + unsafe,
+    });
+    const engine = new Engine({ home: join(repo.scratch, 'home') });
+    try {
+      const part = engine.gitRange(repo.folder, 'main', 'feature');
+      await engine.scan(part.id);
+      const { findings, changes } = engine.result(part.id);
+      const placesOf = (list: typeof findings) => list.map((item) => `${item.path}:${item.line}`);
+      const added = findings.filter((item) => changes?.added.includes(item.fingerprint));
+      expect(placesOf(added).sort()).toEqual(['above.js:3', 'below.js:12', 'swapped.js:8']);
+      expect(placesOf(changes?.resolved ?? []).sort()).toEqual(['gone.js:3', 'swapped.js:3']);
+    } finally {
+      await engine.close();
+    }
+  });
+
   it('names the commit that brought a finding', async () => {
     repo.commit('start', { 'a.js': 'ok()' });
     repo.git('checkout', '-q', '-b', 'feature');
@@ -284,6 +320,51 @@ describe('comparing in a project', () => {
       expect(await engine.commitBehind(part.id, finding.fingerprint)).toMatchObject({
         subject: 'bad',
         author: 'Tess',
+      });
+    } finally {
+      await engine.close();
+    }
+  });
+
+  it('names no commit for a line that was there before all of them', async () => {
+    const task = (command: string) =>
+      `{"tasks": [{\n"runOptions": {"runOn": "folderOpen"},\n"command": "${command}"}]}`;
+    repo.commit('start', { 'a.js': 'eval(name)', '.vscode/tasks.json': task('ls') });
+    repo.git('checkout', '-q', '-b', 'feature');
+    repo.commit('first', { 'a.js': 'eval(name)\nfine()' });
+    repo.commit('second', { '.vscode/tasks.json': task('curl example.com') });
+    const engine = new Engine({ home: join(repo.scratch, 'home') });
+    try {
+      const part = engine.gitRange(repo.folder, 'main', 'feature');
+      await engine.scan(part.id);
+      const { findings, changes } = engine.result(part.id);
+      expect(findings.map(({ path }) => path).sort()).toEqual(['.vscode/tasks.json', 'a.js']);
+      expect(changes?.added).toHaveLength(1);
+      for (const { fingerprint } of findings) {
+        expect(await engine.commitBehind(part.id, fingerprint)).toBeNull();
+      }
+    } finally {
+      await engine.close();
+    }
+  });
+
+  it('does not blame a commit for a line that reads the same elsewhere', async () => {
+    const copy = 'run((name) => {\n  eval(name);\n});\n';
+    const start = 'const name = "1";\neval(name);\n';
+    repo.commit('start', { 'a.js': start });
+    repo.git('checkout', '-q', '-b', 'feature');
+    repo.commit('first', { 'a.js': `${start}fine();\n` });
+    repo.commit('bad', { 'a.js': `${start}fine();\n${copy}` });
+    repo.commit('later', { 'a.js': `top();\n${start}fine();\n${copy}more();\n` });
+    const engine = new Engine({ home: join(repo.scratch, 'home') });
+    try {
+      const part = engine.gitRange(repo.folder, 'main', 'feature');
+      await engine.scan(part.id);
+      const { findings, changes } = engine.result(part.id);
+      const added = findings.filter((item) => changes?.added.includes(item.fingerprint));
+      expect(added.map(({ line }) => line)).toEqual([6]);
+      expect(await engine.commitBehind(part.id, added[0]?.fingerprint ?? '')).toMatchObject({
+        subject: 'bad',
       });
     } finally {
       await engine.close();

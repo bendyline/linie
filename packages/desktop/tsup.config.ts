@@ -10,6 +10,8 @@ const shared: Options = {
   // sandbox have none.
   external: ['electron', /^@bendyline\/gezel(?!-app-kit|-sandbox)/],
   clean: true,
+  // Says which packages are in the bundle. Installers carry their licenses.
+  metafile: true,
   // `node:sqlite` has no name without its prefix.
   removeNodeProtocol: false,
   // Bundle workspace packages from source, so this never sees a stale build.

@@ -14,6 +14,7 @@ import {
 import { decode } from '../analyzers/analyze-content.ts';
 import { fileKind, placeOf } from '../analyzers/file-kind.ts';
 import { hideSecrets } from '../analyzers/secrets.ts';
+import { linesAround } from '../analyzers/source-text.ts';
 import { contentOf, contentRequest } from '../content.ts';
 import { type ReviewOptions, askInLanes, changedPaths } from '../review.ts';
 import { type FileRemark, MAX_PER_KIND, type WordingAnalysis, quoteAt } from './analyze.ts';
@@ -339,7 +340,12 @@ async function add(
     }
     secrets.push(secret);
     const evidence = lineAt(whole, lineStart, line).replaceAll(secret, hiddenLength(secret));
-    result.secrets.push({ ...EXPOSED_SECRET, line, evidence: shorten(mask(evidence).trim(), 200) });
+    // No pattern knows this secret, so it has to be hidden here.
+    const around = linesAround(line, (at) =>
+      lineAt(whole, lineStart, at).replaceAll(secret, hiddenLength(secret)),
+    );
+    const shownAs = shorten(mask(evidence).trim(), 200);
+    result.secrets.push({ ...EXPOSED_SECRET, line, evidence: shownAs, around });
   }
   const withoutSecrets = (text: string) =>
     mask(secrets.reduce((rest, secret) => rest.replaceAll(secret, hiddenLength(secret)), text));

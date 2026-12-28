@@ -28,3 +28,5 @@ one as superseded.
 | [0020](0020-pictures-for-a-model.md) | A model may look at pictures, once Linie has redrawn them |
 | [0021](0021-npm-packages.md) | Each npm package has its own version, and the job that publishes installs nothing |
 | [0022](0022-reports-by-kind-and-work-lists.md) | Reports come in kinds, and what an agent answers in a work list is a claim |
+| [0023](0023-installers.md) | An installed Linie brings every engine, and downloads only models. |
+| [0024](0024-findings-known-by-the-code-around-them.md) | A finding is known by the code around it too, so a decision about one never hides another. Proposed. |

@@ -114,6 +114,104 @@ describe('a work list that comes back', () => {
     expect(findings.every(({ triage }) => triage === null)).toBe(true);
   });
 
+  it('does not take a problem that only looks different for a fixed one', async () => {
+    write('a.js', 'const f = (code) => {\n  return eval(code);\n};\n');
+    await engine.scan('app');
+    const id = idOf('a.js');
+    const list = answered(await listAs('md'), id, 'fixed', 'Trimmed it.');
+    write('a.js', 'const f = (code) => {\n\n  return eval(code.trim());\n};\n');
+    await engine.scan('app');
+    const back = read(list);
+    const now = idOf('a.js');
+    expect(now).not.toBe(id);
+    expect(back.answers).toMatchObject([
+      { standing: 'similar', fileChanged: true, current: { fingerprint: now, line: 3 } },
+    ]);
+    const [answer] = back.answers;
+    expect(answer && describeStanding(answer)).toContain(
+      'of the same kind in this file, in line 3',
+    );
+
+    engine.keepAnswers('app', back);
+    // Whoever works on it next hears of the attempt.
+    const { tasks } = await engine.workList('app');
+    expect(tasks.find((task) => task.id === now)?.answeredBefore).toEqual({
+      ...{ outcome: 'fixed', note: 'Trimmed it.', isAboutCodeNow: false },
+    });
+    expect(await listAs('md')).toContain('find out why that did not work');
+
+    // Once it is gone for good, nothing is held against the answer.
+    write('a.js', 'const f = (code) => {\n  return JSON.parse(code);\n};\n');
+    await engine.scan('app');
+    expect(engine.result('app').answers).toMatchObject([{ standing: 'gone', current: null }]);
+  });
+
+  it('does not blame a fix for the same problem in the lines next to it', async () => {
+    write('a.js', 'eval(one);\neval(two);\neval(three);\n');
+    await engine.scan('app');
+    const second = engine
+      .result('app')
+      .findings.find(({ line, path }) => path === 'a.js' && line === 2);
+    const list = answered(await listAs('md'), second?.fingerprint ?? '', 'fixed', 'Done');
+    write('a.js', 'eval(one);\nJSON.parse(two);\neval(three);\n');
+    await engine.scan('app');
+    expect(read(list).answers).toMatchObject([{ standing: 'gone', current: null }]);
+  });
+
+  it('knows the same line again when the code around it changed', async () => {
+    write('a.js', 'const f = (code) => {\n  return eval(code);\n};\n');
+    await engine.scan('app');
+    const id = idOf('a.js');
+    const text = await listAs('md');
+    write('a.js', 'const f = (code) => {\n  check(code);\n  return eval(code);\n};\n');
+    await engine.scan('app');
+    const now = idOf('a.js');
+    const found = { standing: 'found', fileChanged: true, current: { fingerprint: now, line: 3 } };
+
+    const fixed = read(answered(text, id, 'fixed', 'It is checked first'));
+    expect(fixed.answers).toMatchObject([found]);
+    expect(fixed.answers.map(describeStanding)).toEqual([
+      'Linie still finds it, although the file changed.',
+    ]);
+    // The reason was about other code, so it cannot dismiss what is there now.
+    const harmless = read(answered(text, id, 'not-a-problem', 'Nobody calls it'));
+    expect(harmless.answers).toMatchObject([found]);
+    expect(harmless.answers.map(describeStanding).join()).toContain('changed since this was said');
+    expect(() => engine.keepAnswers('app', harmless, [id])).toThrow('whose code is still the same');
+    engine.keepAnswers('app', harmless);
+    // It has to be looked at again, so it does not wait behind the others.
+    expect((await engine.workList('app')).tasks.map(({ id }) => id)[0]).toBe(now);
+  });
+
+  it('knows a finding that an update of Linie named anew', async () => {
+    const { store } = engine;
+    const { corpus, findings } = engine.result('app');
+    const file = findings.find(({ path }) => path === 'a.js')?.file as string;
+    const key = builtInKey({ path: 'a.js', hash: file });
+    // As older versions kept it, without what is around.
+    const value = store.getResult(key) as { findings: { around?: string }[] };
+    value.findings = value.findings.map(({ around: _, ...finding }) => finding);
+    store.discardResults(corpus.id, ['built-in']);
+    store.putResults([{ key, value }]);
+    await engine.close();
+    engine = new Engine({ home: join(scratch, 'home') });
+    const old = idOf('a.js');
+    const list = answered(await listAs('md'), old, 'not-a-problem', 'A constant');
+
+    engine.store.discardResults(corpus.id, ['built-in']);
+    await engine.scan('app');
+    const now = idOf('a.js');
+    expect(now).not.toBe(old);
+    const back = read(list);
+    expect(back.answers).toMatchObject([
+      { standing: 'found', fileChanged: false, current: { fingerprint: now } },
+    ]);
+    expect(back.answers.map(describeStanding)).toEqual(['Linie still finds it.']);
+    engine.keepAnswers('app', back, [old]);
+    expect(engine.result('app').answers).toMatchObject([{ standing: 'dismissed' }]);
+    expect((await engine.workList('app')).tasks.map(({ path }) => path)).toEqual(['b.js']);
+  });
+
   it('dismisses only what the user agrees to, one finding at a time', async () => {
     const [a, b] = [idOf('a.js'), idOf('b.js')];
     const text = answered(await listAs('md'), a, 'not-a-problem', '`one` is a constant, a.js:1');

@@ -17,13 +17,14 @@ credit, and the app shows them below it.
 this order:
 
 1. the file that `LINIE_SECURITY_REFERENCE` names,
-2. the newest one that was built in a knowledge checkout next to this one,
-3. none. The build says so, and the app works without: the links and the page are not there.
+2. the published one that `PUBLISHED` in `packages/desktop/scripts/unpack-catalogs.mjs` names. There is none yet,
+3. the newest one that was built in a knowledge checkout next to this one, unless the build is for a release,
+4. none. The build says so, and the app works without: the links and the page are not there.
 
 CI has neither, so it tests with a small catalog of its own.
 
-**Before the first installer:** publish the catalog, then make the build download one fixed version and compare its hash. A
-release must not depend on what happens to be on the computer that builds it.
+**For the installers:** publish the catalog, then set `PUBLISHED` to its address and SHA-256 hash. The build downloads
+that one file and compares it. A release must not depend on what happens to be on the computer that builds it.
 
 ## Updating it
 

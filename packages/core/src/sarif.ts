@@ -78,7 +78,7 @@ function toResult(finding: Finding): object {
         },
       ],
     }),
-    partialFingerprints: { 'linie/v1': finding.fingerprint },
+    partialFingerprints: { 'linie/v2': finding.fingerprint },
     properties: { confidence: finding.confidence, place: finding.place },
     ...(finding.triage && {
       suppressions: [{ kind: 'external', status: 'accepted', justification: finding.triage.note }],

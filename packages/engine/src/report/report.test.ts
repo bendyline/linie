@@ -259,6 +259,7 @@ describe('a report that quotes hostile text', () => {
 function answer(change: Partial<KeptAnswer> = {}): KeptAnswer {
   return {
     ...{ outcome: 'fixed', note: '', by: null, standing: 'found', fileChanged: false, keptAt: 0 },
+    current: { fingerprint: finding().fingerprint, line: finding().line },
     finding: handedOut(finding()),
     ...change,
   };
@@ -575,7 +576,7 @@ describe('SARIF', () => {
           },
         },
       ],
-      partialFingerprints: { 'linie/v1': 'f00d' },
+      partialFingerprints: { 'linie/v2': 'f00d' },
     });
     expect(runs[0].results[0]).not.toHaveProperty('relatedLocations');
     expect(runs[0].results[0]).not.toHaveProperty('suppressions');

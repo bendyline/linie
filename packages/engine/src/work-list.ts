@@ -4,8 +4,11 @@ import {
   type AnswerNow,
   type AnswerOutcome,
   AnswerOutcomeSchema,
+  type AnsweredBefore,
   type Confidence,
+  type Corpus,
   type Finding,
+  type HandedOut,
   LinieError,
   type Preventer,
   type ScanResult,
@@ -13,6 +16,7 @@ import {
   type Snapshot,
   WORK_LIST_FORMAT,
   WORK_LIST_LIMITS,
+  answeredBefore,
   isFromModel,
   isGitsOwn,
   printable,
@@ -21,7 +25,7 @@ import {
 import type { ContentStore, WorkListRecord } from '@bendyline/linie-store';
 import { z } from 'zod';
 import { hideSecrets } from './analyzers/secrets.ts';
-import { hasLooked } from './findings.ts';
+import { ALWAYS_LOOKING, fileFindings, hasLooked } from './findings.ts';
 import type { Scanner } from './scanners/scanner.ts';
 
 /** The fence around the facts of a work list, and around each answer in one. */
@@ -57,8 +61,8 @@ export interface WorkTask {
   /** Why there is no code, as a sentence, where that says something. */
   whyNoCode: string | null;
   perhapsPreventedBy: Preventer | null;
-  /** What was said about it when somebody worked on it before. */
-  answeredBefore: Pick<Answer, 'outcome' | 'note'> | null;
+  /** What was said when somebody worked on it before, or on what was there then. */
+  answeredBefore: AnsweredBefore | null;
 }
 
 /** Findings as separate tasks, for whoever fixes them. Linie itself never changes code. */
@@ -83,11 +87,10 @@ export async function makeWorkList(
   options: { now: number; codeAround(finding: Finding, lines: number): Promise<CodeAround | null> },
 ): Promise<{ list: WorkList; findings: Finding[] }> {
   const { corpus, snapshot, git } = result;
-  const before = new Map(result.answers.map((answer) => [answer.finding.fingerprint, answer]));
   /** Somebody has answered it, and the user has not decided yet. The rest comes first. */
   const isWaiting = ({ fingerprint }: Finding) => {
-    const outcome = before.get(fingerprint)?.outcome;
-    return outcome !== undefined && outcome !== 'fixed';
+    const before = answeredBefore(result.answers, fingerprint);
+    return before?.isAboutCodeNow === true && before.outcome !== 'fixed';
   };
   const open = result.findings.filter((finding) => !finding.triage);
   const all = open
@@ -99,7 +102,6 @@ export async function makeWorkList(
   for (const finding of findings) {
     const { fingerprint: id, severity, confidence, title, detail, rule, cwe } = finding;
     const { path, line, where = null, evidence, perhapsPreventedBy } = finding;
-    const answer = before.get(id);
     // The lines around something in git's settings can hold credentials.
     const isHidden = isGitsOwn(corpus.source, path);
     const code = isHidden ? null : await options.codeAround(finding, CONTEXT_LINES);
@@ -113,7 +115,7 @@ export async function makeWorkList(
           ? null
           : 'Linie cannot show the code around it: the file is not as it was when Linie scanned it, or is not there. The line may have moved.',
       perhapsPreventedBy,
-      answeredBefore: answer ? { outcome: answer.outcome, note: answer.note } : null,
+      answeredBefore: answeredBefore(result.answers, id),
     });
   }
 
@@ -312,24 +314,80 @@ function noteOf(text: string): string {
   return note.length > noteChars ? `${note.slice(0, noteChars - 1)}…` : note;
 }
 
+/** What a finding of before has become, in a file that may have changed. */
+interface FoundAgain {
+  finding: Finding;
+  /** The same problem, or another of its kind that was not there before. */
+  isSame: boolean;
+}
+
+/**
+ * Look for a finding among those of the same file as it is `now`. Its fingerprint is no help once
+ * somebody worked there, because it comes from the code. `before` is what was found in the file as
+ * it was when the finding was handed out.
+ */
+function findAgain(
+  { fingerprint, rule, analyzer, line }: HandedOut,
+  before: readonly Finding[],
+  now: readonly Finding[],
+): FoundAgain | null {
+  const isAlike = (finding: Finding) => finding.rule === rule && finding.analyzer === analyzer;
+  const old = before.filter(isAlike);
+  const left = now.filter(isAlike);
+  // An update of Linie can name a finding anew, but the old file still has it at the same line.
+  const was =
+    old.find((finding) => finding.fingerprint === fingerprint) ??
+    old.find((finding) => finding.line === line);
+  // These find a package or a site as a whole, and nothing is known about how it was.
+  if (!was && ALWAYS_LOOKING.has(analyzer)) return null;
+
+  // What was there before is not what became of this one. So each finding of before takes its own
+  // first: what is exactly as it was, and then what reads the same with other lines around it.
+  const again = new Map<Finding, Finding>();
+  for (const nameOf of [(item: Finding) => item.fingerprint, (item: Finding) => item.evidence]) {
+    for (const item of old) {
+      if (again.has(item)) continue;
+      const at = left.findIndex((other) => nameOf(other) === nameOf(item));
+      if (at !== -1) again.set(item, left.splice(at, 1)[0] as Finding);
+    }
+  }
+  const same = was && again.get(was);
+  if (same) return { finding: same, isSame: true };
+  const away = (finding: Finding) => Math.abs(finding.line - line);
+  const [similar] = left.filter(({ triage }) => !triage).sort((a, b) => away(a) - away(b));
+  return similar ? { finding: similar, isSame: false } : null;
+}
+
 /** Set answers beside what Linie knows now. */
 export function withStandings<Given extends Answer>(
   store: ContentStore,
+  { source }: Corpus,
   snapshot: Snapshot,
   findings: readonly Finding[],
   scanners: readonly Scanner[],
   answers: readonly Given[],
-): (Given & Pick<AnswerNow, 'standing' | 'fileChanged'>)[] {
+): (Given & Pick<AnswerNow, 'standing' | 'fileChanged' | 'current'>)[] {
   if (answers.length === 0) return [];
-  const current = new Map(findings.map((finding) => [finding.fingerprint, finding]));
+  const exact = new Map(findings.map((finding) => [finding.fingerprint, finding]));
   const files = new Map([...store.listFiles(snapshot.root)].map(({ path, hash }) => [path, hash]));
   const hashes = new Set(files.values());
+  const triage = store.listTriage(snapshot.corpusId);
+  const lookAgain = (finding: HandedOut): FoundAgain | null => {
+    const same = exact.get(finding.fingerprint);
+    if (same) return { finding: same, isSame: true };
+    const { path, file } = finding;
+    if (!files.has(path)) return null;
+    const before = fileFindings(store, source, { path, hash: file }, triage, scanners);
+    const now = findings.filter((other) => other.path === path);
+    return findAgain(finding, before, now);
+  };
   return answers.map((answer) => {
-    const { fingerprint, path, file, analyzer } = answer.finding;
-    const same = current.get(fingerprint);
-    if (same) {
-      const standing = same.triage ? 'dismissed' : 'found';
-      return { ...answer, standing, fileChanged: same.file !== file };
+    const { path, file, analyzer } = answer.finding;
+    const again = lookAgain(answer.finding);
+    const current = again && { fingerprint: again.finding.fingerprint, line: again.finding.line };
+    if (again?.isSame) {
+      const standing = again.finding.triage ? 'dismissed' : 'found';
+      return { ...answer, standing, fileChanged: again.finding.file !== file, current };
     }
     const now = files.get(path);
     // A file that only moved took the problem along, and it is a finding at its new place.
@@ -337,6 +395,8 @@ export function withStandings<Given extends Answer>(
       now === undefined
         ? !hashes.has(file)
         : hasLooked(store, analyzer, { path, hash: now }, snapshot, scanners, 'this version');
-    return { ...answer, standing: isSettled ? 'gone' : 'unchecked', fileChanged: now !== file };
+    const fileChanged = now !== file;
+    if (!isSettled) return { ...answer, standing: 'unchecked', fileChanged, current: null };
+    return { ...answer, standing: current ? 'similar' : 'gone', fileChanged, current };
   });
 }

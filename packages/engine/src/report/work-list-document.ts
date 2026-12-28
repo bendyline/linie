@@ -172,7 +172,9 @@ function describeTask(task: WorkTask, index: number): MarkdownBlockNode[] {
       ? [
           paragraph(
             strong('Said before:'),
-            ` somebody who worked on this answered ${before.outcome}. Linie still finds it.`,
+            before.isAboutCodeNow
+              ? ` somebody who worked on this answered ${before.outcome}. Linie still finds it.`
+              : ` somebody answered ${before.outcome} about a problem of this kind in this file. The file has changed since, and Linie still finds this one. If it was to be fixed, find out why that did not work.`,
           ),
           ...(before.note ? [quote(...proseBlocks(before.note))] : []),
         ]

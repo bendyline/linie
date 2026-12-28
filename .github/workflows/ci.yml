@@ -62,6 +62,25 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm check:packages
 
+  # The app as an installer would put it on a computer, opened and used there. Only for the Mac, whose
+  # engines are the smallest by far. release-desktop.yml makes all the installers, signs and tries them.
+  installed:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: pnpm installer --unpacked --unsigned
+      - run: pnpm test:installed
+
   secrets:
     runs-on: ubuntu-24.04
     timeout-minutes: 10

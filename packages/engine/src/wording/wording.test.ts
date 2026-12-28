@@ -217,7 +217,9 @@ describe('OK', () => {
 });
 
 it('changes nothing about security: no result, report or count knows of it', async () => {
-  const clean = 'export const run = (input) => eval(input);\n// a note, for later\n';
+  // The note is not next to the finding, because a finding is known by the lines around it too.
+  const clean =
+    'export const run = (input) => eval(input);\na();\nb();\nc();\n// a note, for later\n';
   const rude = clean.replace('a note', `${strong} greta.olsen@fjordbank.no dumb`);
   await scanned({ 'a.js': clean });
   await scanned({ 'a.js': rude }, 'rude');

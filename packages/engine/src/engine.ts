@@ -51,6 +51,7 @@ import {
   compareRemarks,
   describeSource,
   handedOut,
+  isAboutCodeNow,
   isComparison,
   isGitsOwn,
   isPartOf,
@@ -88,7 +89,7 @@ import {
   packagesIn,
   stageOfTree,
 } from './findings.ts';
-import { commitBehind, firstHolding, hasLine } from './git/origin.ts';
+import { commitBehind, firstHolding, lineIn } from './git/origin.ts';
 import { GIT_PLACES } from './git/places.ts';
 import { isGitName } from './git/source.ts';
 import {
@@ -188,6 +189,8 @@ export interface EngineOptions {
   home?: string | undefined;
   /** How to reach models. Defaults to a private Gezel host, started on first use. */
   ai?: AiPort | undefined;
+  /** The folder of the model engines that came with the app. Without it, Gezel downloads one. */
+  nativeEngines?: string | undefined;
   /** How to reach the network. Tests give their own. */
   fetch?: typeof fetch | undefined;
   /** How to run `gh`. Tests give their own, as they do for the network. */
@@ -336,7 +339,12 @@ export class Engine {
   constructor(options: EngineOptions = {}) {
     this.home = options.home ?? resolveLinieHome();
     this.store = new ContentStore(this.home);
-    this.ai = options.ai ?? createGezelPort(this.home, { usesGezel: () => this.settings.useGezel });
+    this.ai =
+      options.ai ??
+      createGezelPort(this.home, {
+        usesGezel: () => this.settings.useGezel,
+        nativeEngines: options.nativeEngines,
+      });
     this.downloader = new Downloader(this.home, options.fetch);
     this.programs = new Programs({
       home: this.home,
@@ -505,18 +513,24 @@ export class Engine {
    */
   async commitBehind(nameOrId: string, fingerprint: string): Promise<Commit | null> {
     const corpus = this.corpus(nameOrId);
-    const finding = this.#result(corpus).findings.find((item) => item.fingerprint === fingerprint);
+    const { findings, snapshot } = this.#result(corpus);
+    const finding = findings.find((item) => item.fingerprint === fingerprint);
     if (!finding) throw new LinieError(`"${corpus.name}" has no finding ${fingerprint}`);
-    const line = (await this.codeAround(corpus.id, finding, 0))?.text.trim();
     const { source } = corpus;
-    if (!line || line.length < 3) return null;
+    const hadLine = lineIn(this.store.getContent(finding.file), finding.line);
+    // What was there before all of the commits came with none of them.
+    const parent = snapshot.parentId === null ? null : this.store.getSnapshot(snapshot.parentId);
+    const earlier = [...(parent ? this.store.listFiles(parent.root) : [])].find(
+      ({ path }) => path === finding.path,
+    );
+    if (!hadLine || (earlier && hadLine(this.store.getContent(earlier.hash)))) return null;
     if (source.kind === 'git-range') {
       const repository = this.programs.openGit(source.path);
       try {
         const head = repository.resolve(source.head);
         const parted = repository.mergeBase(repository.resolve(source.base), head);
         if (!parted) return null;
-        return await commitBehind(repository, { from: parted, to: head }, finding.path, line);
+        return await commitBehind(repository, { from: parted, to: head }, finding.path, hadLine);
       } finally {
         repository.close();
       }
@@ -527,7 +541,7 @@ export class Engine {
     const commits = await github.commits(repository, source.number);
     return firstHolding(commits, async (commit) => {
       const file = await github.fileAt(repository, finding.path, commit.id);
-      return file.kind === 'file' && hasLine(file.content, line);
+      return file.kind === 'file' && hadLine(file.content);
     });
   }
 
@@ -1393,7 +1407,7 @@ export class Engine {
       snapshot,
       ...collected,
       changes: parent && compareFindings(this.store, corpus.source, parent, snapshot, scanners),
-      answers: withStandings(this.store, snapshot, collected.findings, scanners, answers),
+      answers: withStandings(this.store, corpus, snapshot, collected.findings, scanners, answers),
     };
     this.#results.set(corpus.id, { version, result });
     return result;
@@ -1518,7 +1532,14 @@ export class Engine {
     return {
       list: record.id,
       writtenAt: record.writtenAt,
-      answers: withStandings(this.store, snapshot, findings, this.#addedScanners(), answers),
+      answers: withStandings(
+        this.store,
+        corpus,
+        snapshot,
+        findings,
+        this.#addedScanners(),
+        answers,
+      ),
       open,
       problems,
     };
@@ -1532,20 +1553,25 @@ export class Engine {
     const corpus = this.corpus(nameOrId);
     const agreed = new Set(dismiss);
     const dismissed = answers.filter(({ finding }) => agreed.has(finding.fingerprint));
-    const isPossible = dismissed.every(({ outcome }) => outcome === 'not-a-problem');
+    // The reason may no longer hold once the code is another.
+    const isPossible = dismissed.every(
+      (answer) => answer.outcome === 'not-a-problem' && isAboutCodeNow(answer),
+    );
     if (dismissed.length !== agreed.size || !isPossible) {
       throw new LinieError(
-        'Only a finding that was answered as not a problem can be dismissed here',
+        'Only a finding that was answered as not a problem, and whose code is still the same, can be dismissed here',
       );
     }
-    for (const { finding, note, by } of dismissed) {
+    for (const { finding, current, note, by } of dismissed) {
       const why = `${by ?? 'From a work list'}: ${note || 'no reason given'}`;
-      this.triage(corpus.id, finding.fingerprint, {
+      this.triage(corpus.id, current?.fingerprint ?? finding.fingerprint, {
         state: 'false-positive',
         note: why.slice(0, WORK_LIST_LIMITS.noteChars),
       });
     }
-    const plain = answers.map(({ standing: _, fileChanged: __, ...answer }) => answer);
+    const plain = answers.map(
+      ({ standing: _, fileChanged: __, current: ___, ...answer }) => answer,
+    );
     this.store.putAnswers(corpus.id, plain, Date.now());
   }
 

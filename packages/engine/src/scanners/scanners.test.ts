@@ -109,6 +109,18 @@ describe('adding a scanner', () => {
 describe('scanning with a scanner of others', () => {
   beforeEach(() => engine.addScanner('gitleaks'));
 
+  it('does not take one secret for another that looks the same once it is hidden', async () => {
+    const [example, real] = ['fake_aaaaaa111111', 'fake_bbbbbb222222'];
+    write({ 'a.js': `example("${example}")\none()\ntwo()\nthree()\nfour()\nlogIn("${real}")\n` });
+    await engine.scan('app');
+    const [first, second] = engine.result('app').findings;
+    expect(first?.evidence).toBe(second?.evidence);
+    engine.triage('app', first?.fingerprint ?? '', { state: 'false-positive', note: 'Example' });
+    write({ 'a.js': `one()\ntwo()\nthree()\nfour()\nlogIn("${real}")\n` });
+    await engine.scan('app');
+    expect(engine.result('app').findings).toMatchObject([{ line: 5, triage: null }]);
+  });
+
   it('finds secrets and keeps them out of everything it stores', async () => {
     write({ 'src/a.js': `ok()\ntoken("${SECRET}")\n` });
     const stages: string[] = [];
