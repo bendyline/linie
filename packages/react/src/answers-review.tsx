@@ -1,4 +1,4 @@
-import { type FilledInList, locationOf, printable } from '@bendyline/linie';
+import { type FilledInList, isAboutCodeNow, locationOf, printable } from '@bendyline/linie';
 import { useState } from 'react';
 import { SeverityMark } from './finding-detail.tsx';
 import { SaidAbout } from './said-about.tsx';
@@ -53,7 +53,7 @@ export function AnswersReview({ read, onKeep, onCancel }: AnswersReviewProps) {
                 <code>{printable(locationOf(finding))}</code>
               </p>
               <SaidAbout answer={answer} />
-              {outcome === 'not-a-problem' && standing === 'found' && (
+              {outcome === 'not-a-problem' && standing === 'found' && isAboutCodeNow(answer) && (
                 <label>
                   <input
                     type="checkbox"

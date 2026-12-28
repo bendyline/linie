@@ -1,5 +1,5 @@
-import { type Commit, LinieError } from '@bendyline/linie';
-import { decode } from '../analyzers/analyze-content.ts';
+import type { Commit } from '@bendyline/linie';
+import { keptLines, linesOf } from '../kept-lines.ts';
 import type { CommitObject, GitSource } from './source.ts';
 
 /** Commits that a search for where a line came from may read. */
@@ -25,10 +25,17 @@ export async function firstHolding<Item>(
   return items[low] as Item;
 }
 
-/** Whether a file's text has a line that reads like this one, ignoring the space around it. */
-export function hasLine(content: Buffer | null, line: string): boolean {
-  const text = content ? decode(content) : null;
-  return text?.split('\n').some((item) => item.trim() === line) ?? false;
+/**
+ * Tells whether an earlier version of a file already had a line of the present one. Another that
+ * reads the same is not it, or Linie would name the wrong commit. Null when there is no such line.
+ */
+export function lineIn(
+  content: Buffer | null,
+  line: number,
+): ((earlier: Buffer | null) => boolean) | null {
+  const now = linesOf(content);
+  if (!now?.[line - 1]) return null;
+  return (earlier) => keptLines(linesOf(earlier) ?? [], now).has(line);
 }
 
 /** The commit in a repository's range that brought a line into a file, or null. */
@@ -36,13 +43,12 @@ export async function commitBehind(
   repository: GitSource,
   range: { from: string; to: string },
   path: string,
-  line: string,
+  hadLine: (earlier: Buffer | null) => boolean,
 ): Promise<Commit | null> {
-  if (line.length < 3) throw new LinieError('The line of this finding is too short to look for');
   const commits = repository.commits(range.from, range.to, MAX_SEARCHED_COMMITS);
   const found = await firstHolding(commits, (commit) => {
     const file = repository.fileAt(commit.id, path);
-    return file?.kind === 'file' && hasLine(repository.readFile(file.id), line);
+    return file?.kind === 'file' && hadLine(repository.readFile(file.id));
   });
   return found && toCommit(found);
 }

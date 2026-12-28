@@ -69,6 +69,7 @@ describe('reviewFile', () => {
         cwe: 'CWE-22',
         line: 2,
         evidence: 'res.sendFile(req.query.file);',
+        around: expect.stringMatching(/^[0-9a-f]{16}$/),
       },
     ]);
   });

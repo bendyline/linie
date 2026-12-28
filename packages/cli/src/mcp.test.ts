@@ -91,7 +91,9 @@ it('says what was answered about a finding before', async () => {
     JSON.stringify({ format: 'linie-work-list/1', list: list.id, answeredBy: 'Agent', tasks }),
   );
   engine.keepAnswers('app', engine.readWorkList('app', filledIn));
-  expect((await finding()).answeredBefore).toEqual({ outcome: 'needs-a-person', note: 'Ask' });
+  expect((await finding()).answeredBefore).toEqual({
+    ...{ outcome: 'needs-a-person', note: 'Ask', isAboutCodeNow: true },
+  });
 });
 
 it('does not show newer content than it scanned', async () => {

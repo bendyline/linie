@@ -118,6 +118,8 @@ export interface EngineMethods {
   findReferenceUpdate(): Promise<ReferenceUpdate | null>;
   updateReference(): Promise<void>;
   setOnBattery(onBattery: boolean): void;
+  /** Stop all work and the programs that run models. Nothing starts after this. */
+  close(): Promise<void>;
   listInvestigations(corpusId: string): InvestigationSummary[];
   getInvestigation(investigationId: string): Investigation;
   startInvestigation(corpusId: string, about: InvestigationStart | null): Investigation;

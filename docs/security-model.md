@@ -172,6 +172,9 @@ findings no more access than it needs.
 - An install fails if a package lost its provenance, comes from outside the registry, or wants to run an unapproved
   install script. Exceptions are listed, with reasons, in `pnpm-workspace.yaml`.
 - CI actions are pinned by commit. CI has read-only access, no secrets and no shared cache.
+- The installers for Mac and Windows are signed. All of them have hashes and a signed record of their build.
+- An installed Linie runs only the code it came with. It downloads models and no programs, and compares Gezel's engines with
+  their hashes at each start ([0023](decisions/0023-installers.md)).
 
 ## Not covered
 
@@ -192,4 +195,5 @@ findings no more access than it needs.
 - **A conversation can mislead.** A log written to steer the model, or a model that is wrong, can make a remediation report
   say false things. It cannot change a finding, and the report says who wrote it.
 - **A clean report is not proof of safety.** It means these checks, at these versions, found nothing in the files listed.
-- **Other programs running as you** can read Linie's data directory.
+- **Other programs running as you** can read Linie's data directory. They can also start Linie's own program as Node, with code of
+  theirs. The system then takes it for Linie, for example when it asks who may read a folder.

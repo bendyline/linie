@@ -56,6 +56,11 @@ export type AnswerStanding =
   | 'found'
   /** The same, and the user dismissed it. */
   | 'dismissed'
+  /**
+   * What found it has looked again. It is not as it was, but the file has a problem of the same kind
+   * that was not there before. So perhaps the fix only changed how it looks.
+   */
+  | 'similar'
   /** What found it has looked again, and does not find it. */
   | 'gone'
   /** It is not found, but what found it has not looked again. So nobody knows. */
@@ -65,6 +70,11 @@ export interface AnswerNow extends Answer {
   standing: AnswerStanding;
   /** Whether the file is another than when the list was written, or is gone. */
   fileChanged: boolean;
+  /**
+   * The finding that Linie has now: the same one, or the similar one. Its fingerprint is another
+   * than was handed out when the code around it changed. Null when there is none.
+   */
+  current: Pick<Finding, 'fingerprint' | 'line'> | null;
 }
 
 /** An answer that the user told Linie to keep. */
@@ -85,17 +95,59 @@ export interface FilledInList {
   problems: string[];
 }
 
+/**
+ * Whether somebody said it about the code as it is now. When that is not certain, such as after both
+ * the file and Linie changed, it counts as said about what was there before.
+ */
+export function isAboutCodeNow({ finding, standing, fileChanged, current }: AnswerNow): boolean {
+  if (standing !== 'found' && standing !== 'dismissed') return false;
+  // An update of Linie can name a finding anew although nothing in its file changed.
+  return !fileChanged || current?.fingerprint === finding.fingerprint;
+}
+
+/** What was said about a finding that Linie has now. The latest answer about that very code counts. */
+export function answerAbout<Given extends AnswerNow>(
+  answers: readonly Given[],
+  fingerprint: string,
+): Given | undefined {
+  const about = answers.filter(({ current }) => current?.fingerprint === fingerprint);
+  return about.find(isAboutCodeNow) ?? about[0];
+}
+
+/** What whoever works on a finding next should know about it. */
+export interface AnsweredBefore extends Pick<Answer, 'outcome' | 'note'> {
+  /** Whether it was about the code as it is now. If not, a fix may have failed. */
+  isAboutCodeNow: boolean;
+}
+
+export function answeredBefore(
+  answers: readonly AnswerNow[],
+  fingerprint: string,
+): AnsweredBefore | null {
+  const answer = answerAbout(answers, fingerprint);
+  if (!answer) return null;
+  const { outcome, note } = answer;
+  return { outcome, note, isAboutCodeNow: isAboutCodeNow(answer) };
+}
+
 /** What came of an answer, as far as Linie can tell. It never takes the answer's word for it. */
-export function describeStanding({ outcome, finding, standing, fileChanged }: AnswerNow): string {
+export function describeStanding(answer: AnswerNow): string {
+  const { outcome, finding, standing, fileChanged, current } = answer;
   const byModel = isFromModel(finding);
   switch (standing) {
     case 'dismissed':
       return 'You dismissed it.';
     case 'found':
-      if (outcome !== 'fixed') return 'Linie still finds it.';
+      if (outcome !== 'fixed') {
+        return isAboutCodeNow(answer)
+          ? 'Linie still finds it.'
+          : 'Linie still finds it, but the file changed since this was said, perhaps also the code around it.';
+      }
       return fileChanged
         ? 'Linie still finds it, although the file changed.'
         : 'The last scan still found it. The file had not changed by then, so scan again if it has now.';
+    case 'similar':
+      return `It is not as it was, but ${byModel ? 'a model looked again and finds' : 'Linie finds'} a problem of the same kind in this file, in line ${current?.line}. Check whether it is the same one.`;
     case 'gone':
       if (!byModel && !fileChanged) {
         return 'Linie no longer finds it, but the file has not changed. Its checks have.';

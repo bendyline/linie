@@ -1,6 +1,6 @@
 {
   "name": "linie-desktop",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Linie desktop application.",
   "license": "MIT",
   "author": "Bendyline",
@@ -15,8 +15,10 @@
   "scripts": {
     "bundle": "node scripts/unpack-catalogs.mjs && tsup && node --max-old-space-size=4096 node_modules/vite/bin/vite.js build",
     "dev": "node scripts/dev.mjs",
+    "installer": "node scripts/make-installers.mjs",
     "start": "electron .",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "test:installed": "playwright test --config playwright.installed.config.ts"
   },
   "dependencies": {
     "@bendyline/gezel-app-sdk": "1.2.15",
@@ -33,6 +35,7 @@
     "@types/react-dom": "18.3.7",
     "@vitejs/plugin-react": "4.7.0",
     "electron": "43.8.13",
+    "electron-builder": "26.16.1",
     "monaco-editor": "0.50.0",
     "react": "18.3.1",
     "react-dom": "18.3.1",

@@ -11,6 +11,7 @@ import {
 import type { ContentStore, ResultKey, SnapshotFile } from '@bendyline/linie-store';
 import { type FileAnalysis, decode } from '../analyzers/analyze-content.ts';
 import { type DocumentText, placeInDocument } from '../analyzers/document.ts';
+import { linesAround } from '../analyzers/source-text.ts';
 import { contentOf, contentRequest } from '../content.ts';
 import type { Documents } from '../documents.ts';
 import { builtInKey } from '../findings.ts';
@@ -213,7 +214,7 @@ async function runOnce(
   const mark = `linie-${randomBytes(16).toString('hex')}`;
   const config = join(settings, 'config');
   await writeFile(config, scanner.config(mark), { mode: 0o600 });
-  const copies = new Map<string, Job & Pick<DocumentText, 'sections'>>();
+  const copies = new Map<string, Job & DocumentText>();
   let bytes = 0;
   const makeCopy = async (job: Job, index: number) => {
     // Gone or changed since the snapshot. The next scan sees what it is by then.
@@ -222,7 +223,7 @@ async function runOnce(
     const name = `${index}-${job.name}`;
     const copy = scanner.copyOf(content.text, mark);
     await writeFile(join(files, name), copy, { mode: 0o600 });
-    copies.set(name, { ...job, sections: content.sections });
+    copies.set(name, { ...job, ...content });
     bytes += copy.length;
   };
   await inLanes([...batch.entries()], COPIES_AT_ONCE, ([index, job]) => makeCopy(job, index));
@@ -251,9 +252,12 @@ async function runOnce(
         const reason = `${scanner.name} did not read it to its end`;
         return { key: job.key, value: { status: 'skipped', reason } };
       }
-      const findings = (byFile.get(name) ?? []).map(({ finding }): FileFinding => {
+      const found = byFile.get(name) ?? [];
+      const lines = found.length > 0 ? job.text.split('\n') : [];
+      const findings = found.map(({ finding }): FileFinding => {
         const where = placeInDocument(job.sections, finding.line);
-        return where === undefined ? finding : { ...finding, where };
+        const around = linesAround(finding.line, (at) => lines[at - 1]);
+        return { ...finding, around, ...(where === undefined ? {} : { where }) };
       });
       return { key: job.key, value: { status: 'analyzed', findings: sift(findings, job.lines) } };
     });

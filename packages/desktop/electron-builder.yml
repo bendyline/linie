@@ -1,0 +1,166 @@
+# How the installers of Linie are made. `pnpm installer` makes the one for this computer, and
+# .github/workflows/release-desktop.yml those that people download. docs/decisions/0023-installers.md says why.
+appId: com.bendyline.linie
+productName: Linie
+copyright: Copyright © 2026 Bendyline, LLC
+
+directories:
+  output: dist/installers
+  buildResources: assets
+
+artifactName: ${productName}-${version}-${os}-${arch}.${ext}
+
+files:
+  - package.json
+  - assets/icon.{ico,png}
+  - dist/main/**/*
+  - dist/preload/**/*
+  - dist/renderer/**/*
+  - dist/catalogs/**/*
+  - '!**/*.map'
+  - '!**/*.d.{ts,mts,cts}'
+  - '!dist/{main,preload}/metafile-*.json'
+  # Only the tools of the whole Gezel use these, which Linie does not have.
+  - '!**/node_modules/{braces,fast-glob,micromatch}/**/*'
+  # For models that need Python. An installed Linie does not download programs, so it cannot run them.
+  - '!**/node_modules/@bendyline/gezel-inference/dist/providers/mlx/python/**'
+  - '!**/node_modules/zod/src/**'
+  # Only unpacks the engines while an installer is made. See pnpm-workspace.yaml.
+  - '!**/node_modules/adm-zip/**'
+
+# So that it is Linie to the system, while `pnpm app` keeps a profile of its own.
+extraMetadata:
+  productName: Linie
+  desktopName: com.bendyline.linie.desktop
+
+# The engines of models. The licenses of everything come beside them, from the hooks.
+extraResources:
+  - from: dist/engines/${os}-${arch}
+    to: gezel-native
+
+# Linie has no packages with compiled code of their own.
+npmRebuild: false
+
+beforePack: ./installer/hooks.mjs
+afterExtract: ./installer/hooks.mjs
+afterPack: ./installer/hooks.mjs
+
+electronFuses:
+  # Documents and pictures are read in processes that Linie starts as plain Node, with almost no
+  # rights (decision 0018). Off, every one of them would fail.
+  runAsNode: true
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  enableEmbeddedAsarIntegrityValidation: true
+  onlyLoadAppFromAsar: true
+  grantFileProtocolExtraPrivileges: false
+  # Linie has no cookies. On, this would ask for the password of the keychain.
+  enableCookieEncryption: false
+  # Needs a file that Electron does not come with, and ends the app without it.
+  loadBrowserProcessSpecificV8Snapshot: false
+  # Changing a fuse breaks Electron's signature, and Apple silicon runs nothing unsigned. A release
+  # is signed right after this.
+  resetAdHocDarwinSignature: true
+
+# Linie does not look for updates, so there is nothing to tell an updater.
+publish: null
+
+win:
+  target: nsis
+  icon: assets/icon.ico
+  extraResources:
+    - from: dist/vc-runtime/${arch}
+      to: vc-runtime
+  signtoolOptions:
+    publisherName: Bendyline LLC
+    signingHashAlgorithms: [sha256]
+    sign: ./installer/hooks.mjs
+
+nsis:
+  # For one user and without administrator rights.
+  oneClick: false
+  perMachine: false
+  allowElevation: false
+  packElevateHelper: false
+  allowToChangeInstallationDirectory: true
+  installerIcon: assets/icon.ico
+  uninstallerIcon: assets/icon.ico
+  differentialPackage: false
+
+mac:
+  target: dmg
+  icon: assets/icon-mac.png
+  category: public.app-category.developer-tools
+  # What Gezel's engines need.
+  minimumSystemVersion: '13.3'
+  hardenedRuntime: true
+  gatekeeperAssess: false
+  entitlements: installer/entitlements.mac.plist
+  entitlementsInherit: installer/entitlements.mac.plist
+  # Signed by Gezel already. Linie runs only the exact files that Gezel released.
+  signIgnore:
+    - /Contents/Resources/gezel-native/
+  # Linie uses none of these. Electron says it might.
+  extendInfo:
+    NSAudioCaptureUsageDescription: null
+    NSBluetoothAlwaysUsageDescription: null
+    NSBluetoothPeripheralUsageDescription: null
+    NSCameraUsageDescription: null
+    NSMicrophoneUsageDescription: null
+
+dmg:
+  sign: true
+  writeUpdateInfo: false
+
+linux:
+  target: [deb, rpm]
+  icon: assets/icons
+  # Not `linie`, which is the command line.
+  executableName: linie-desktop
+  syncDesktopName: true
+  category: Development
+  maintainer: Bendyline <support@bendyline.com>
+  vendor: Bendyline
+  synopsis: Security scanner that keeps track of your code
+  description: Checks your code for security problems on this computer, keeps track of it over time, and reports what needs defending.
+
+deb:
+  packageCategory: devel
+  recommends: []
+  # The files are large, and xz takes much longer to install. fpm passes the level on with a minus
+  # sign, so 0 is the only one that it cannot turn into another. It stands for the default, 3.
+  compression: zst
+  fpm:
+    - --deb-compression-level
+    - '0'
+    - installer/com.bendyline.linie.metainfo.xml=/usr/share/metainfo/com.bendyline.linie.metainfo.xml
+  # The first two are what Gezel's engines need.
+  depends:
+    - libc6 (>= 2.38)
+    - libstdc++6 (>= 14.1.0)
+    - libgtk-3-0
+    - libnotify4
+    - libnss3
+    - libxss1
+    - libxtst6
+    - xdg-utils
+    - libatspi2.0-0
+    - libuuid1
+    - libsecret-1-0
+
+rpm:
+  packageCategory: Development/Tools
+  fpm:
+    - installer/com.bendyline.linie.metainfo.xml=/usr/share/metainfo/com.bendyline.linie.metainfo.xml
+  depends:
+    - libc.so.6(GLIBC_2.38)(64bit)
+    - libstdc++.so.6(GLIBCXX_3.4.32)(64bit)
+    - libstdc++.so.6(CXXABI_1.3.15)(64bit)
+    - gtk3
+    - libnotify
+    - nss
+    - libXScrnSaver
+    - libXtst
+    - xdg-utils
+    - at-spi2-core
+    - libuuid

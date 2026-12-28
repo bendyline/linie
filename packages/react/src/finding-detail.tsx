@@ -4,6 +4,7 @@ import {
   type Finding,
   type KeptAnswer,
   type Severity,
+  isAboutCodeNow,
   isFromModel,
   locationOf,
   printable,
@@ -29,10 +30,9 @@ export interface FindingDetailProps {
 
 /** One finding with its evidence, and the buttons to dismiss it. */
 export function FindingDetail({ finding, answer, onForget, onDecide }: FindingDetailProps) {
-  // The reason somebody gave for it, to agree with or to change.
-  const [note, setNote] = useState(
-    answer?.outcome === 'not-a-problem' ? printable(answer.note.replace(/\s+/g, ' ')) : '',
-  );
+  // The reason somebody gave for it, to agree with or to change. One about other code is no reason.
+  const isReason = answer?.outcome === 'not-a-problem' && isAboutCodeNow(answer);
+  const [note, setNote] = useState(isReason ? printable(answer.note.replace(/\s+/g, ' ')) : '');
   const noteId = useId();
   const openReference = useContext(OpenReference);
   const investigate = useContext(InvestigateFrom)(finding.path);
@@ -117,7 +117,7 @@ export function FindingDetail({ finding, answer, onForget, onDecide }: FindingDe
         <section aria-label="What was said about it">
           <h3>What was said about it</h3>
           <SaidAbout answer={answer} />
-          <button type="button" onClick={() => onForget(finding.fingerprint)}>
+          <button type="button" onClick={() => onForget(answer.finding.fingerprint)}>
             Forget this
           </button>
         </section>

@@ -36,6 +36,7 @@ describe('AnswersReview', () => {
   const answer = (id: string, changes: Partial<AnswerNow> = {}): AnswerNow => ({
     ...{ outcome: 'not-a-problem', note: `Reason ${id}`, by: null, standing: 'found' },
     fileChanged: false,
+    current: { fingerprint: id, line: 1 },
     finding: {
       ...{ fingerprint: id, rule: 'code/eval', severity: 'high', title: `Finding ${id}` },
       ...{ path: 'a.js', line: 1, analyzer: 'code', file: 'f' },
@@ -58,6 +59,9 @@ describe('AnswersReview', () => {
         answer('two', { outcome: 'fixed' }),
         answer('three', { standing: 'gone' }),
         answer('four', { standing: 'dismissed' }),
+        // The code around it changed, so the reason may no longer hold.
+        answer('five', { fileChanged: true, current: { fingerprint: 'other', line: 1 } }),
+        answer('six', { standing: 'similar', fileChanged: true }),
       ],
       open: 1,
     });

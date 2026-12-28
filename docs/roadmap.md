@@ -28,7 +28,7 @@ Everything is built except parts of M5 and M8 that run other programs, in Gezel'
 | **M10** | Git and GitHub | A Git view: a branch compared with its base, work not committed yet, the commit behind a finding; pull requests through `gh`; `git` for repositories the reader cannot open | — |
 | **M11** | [Wording](scan-pipeline.md#wording) | Private details, security notes, language and leftovers of AI agents in the user's own files, in a tab of their own; "It's OK"; a check before a push; a model on this computer that looks at pictures ([0020](decisions/0020-pictures-for-a-model.md)) | G-3 helps |
 
-Installers wait for signing certificates. An unsigned installer is the wrong start for a security tool.
+A workflow makes and signs the [installers](decisions/0023-installers.md) of the desktop app. None is published yet.
 
 Later candidates: a project's GitHub releases as a part of the project, as its dependencies and comparisons are now; one
 tag against another; models of a server in the network without Gezel, signed scan results to ship with a release, an audit of a developer's own

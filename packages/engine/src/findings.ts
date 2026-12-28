@@ -29,9 +29,11 @@ import { isForReview, isReviewable } from './ai/priority.ts';
 import type { FileAnalysis } from './analyzers/analyze-content.ts';
 import { fileKind, placeOf } from './analyzers/file-kind.ts';
 import type { FoundInPlace } from './analyzers/git-places.ts';
+import { ABOUT_WHOLE_FILE, neighbours } from './analyzers/source-text.ts';
 import { BUILT_IN_VERSION } from './analyzers/version.ts';
 import { latestAssessment } from './assessment.ts';
 import { placesIn } from './git/places.ts';
+import { keptLines, linesOf } from './kept-lines.ts';
 import { notesOf } from './notes.ts';
 import { readRecord } from './npm/record.ts';
 import { packageOf, stageOfPackage } from './npm/stage.ts';
@@ -261,13 +263,9 @@ export function compareFindings(
       change.type === 'added' ? [] : fileFindings(store, source, before, triage, compared);
     const now =
       change.type === 'removed' ? [] : fileFindings(store, source, change, triage, compared);
-    const oldKeys = new Set(old.map(withoutPath));
-    const nowKeys = new Set(now.map(withoutPath));
-    for (const finding of now) {
-      if (!oldKeys.has(withoutPath(finding))) changes.added.push(finding.fingerprint);
-    }
-    for (const finding of old) {
-      if (nowKeys.has(withoutPath(finding))) continue;
+    const { added, gone } = compareFile(store, old, now, before.hash, change.hash);
+    changes.added.push(...added.map(({ fingerprint }) => fingerprint));
+    for (const finding of gone) {
       const isSettled =
         change.type === 'removed' ||
         hasLooked(store, finding.analyzer, change, to, scanners, 'any version');
@@ -308,8 +306,87 @@ export function compareFindings(
   return changes;
 }
 
+/** Half of the lines around a finding. */
+const LINES_THAT_MOVE_ALONG = 3;
+
+/**
+ * What a change of a file adds to its findings, and takes away. That one reads like another says
+ * little: a harmless call can go while the same call comes in elsewhere, where it is a hole. So a
+ * finding was there before only when it is exactly as it was, when the change left its line in
+ * place, or when it moved together with the code around it.
+ */
+function compareFile(
+  store: ContentStore,
+  old: readonly Finding[],
+  now: readonly Finding[],
+  before: string,
+  after: string,
+): { added: Finding[]; gone: Finding[] } {
+  const without = (list: readonly Finding[], others: readonly Finding[]) => {
+    const known = new Set(others.map(({ fingerprint }) => fingerprint));
+    return list.filter(({ fingerprint }) => !known.has(fingerprint));
+  };
+  const [added, gone] = [without(now, old), without(old, now)];
+  const goneAlike = Map.groupBy(gone, withoutPath);
+  const same = new Set<Finding>();
+  let lines: ChangedLines | null | undefined;
+  for (const [key, news] of Map.groupBy(added, withoutPath)) {
+    const olds = goneAlike.get(key);
+    // The line of some rules stays as it is while what they are about becomes something else.
+    const isOther = before !== after && ABOUT_WHOLE_FILE.has((news[0] as Finding).rule);
+    if (!olds || isOther) continue;
+    if (lines === undefined) lines = linesOfChange(store, before, after);
+    if (lines) {
+      for (const wasAt of [lines.isKept, lines.hasMoved]) {
+        for (const item of news) {
+          if (same.has(item)) continue;
+          const was = olds.find((other) => !same.has(other) && wasAt(other.line, item.line));
+          if (was) same.add(item).add(was);
+        }
+      }
+    } else {
+      // With one more than before, nothing tells which it is. So all of them have to be looked at.
+      if (news.length <= olds.length) for (const item of news) same.add(item);
+      for (const item of olds.slice(0, news.length)) same.add(item);
+    }
+  }
+  const isUnpaired = (finding: Finding) => !same.has(finding);
+  return { added: added.filter(isUnpaired), gone: gone.filter(isUnpaired) };
+}
+
+type IsSameLine = (was: number | null, is: number | null) => boolean;
+
+interface ChangedLines {
+  isKept: IsSameLine;
+  hasMoved: IsSameLine;
+}
+
+/**
+ * What became of the lines of a file, or null when Linie has only one of the two contents. It keeps
+ * both for a comparison in a repository. Of a folder, only the present one is on disk.
+ */
+function linesOfChange(store: ContentStore, before: string, after: string): ChangedLines | null {
+  const [old, now] = [before, after].map((hash) => linesOf(store.getContent(hash)));
+  if (!old || !now) return null;
+  const kept = keptLines(old, now);
+  return {
+    isKept: (was, is) => was !== null && is !== null && kept.get(is) === was,
+    // Its place in the file is another, so what is next to it has to be the same, and half of the rest.
+    hasMoved: (was, is) => {
+      if (was === null || is === null) return false;
+      const others = neighbours(was, (at) => old[at - 1]);
+      const alike = neighbours(is, (at) => now[at - 1]).map((side, index) => {
+        const end = side.findIndex((line, at) => line !== others[index]?.[at]);
+        return end === -1 ? side.length : end;
+      });
+      const [above = 0, below = 0] = alike;
+      return above > 0 && below > 0 && above + below >= LINES_THAT_MOVE_ALONG;
+    },
+  };
+}
+
 /** These work out what they find each time, from what Linie keeps about a corpus as a whole. */
-const ALWAYS_LOOKING = new Set(['npm', 'release', 'website']);
+export const ALWAYS_LOOKING = new Set(['npm', 'release', 'website']);
 
 /**
  * Whether what once found something has also looked at a file as it is now. If not, that it finds
@@ -384,7 +461,7 @@ export function reviewsOf(
 }
 
 /** Everything found in one file, by whichever version of the checks looked at it last. */
-function fileFindings(
+export function fileFindings(
   store: ContentStore,
   source: CorpusSource,
   file: { path: string; hash: string },
@@ -490,13 +567,20 @@ function placeFindings(
   triage: ReadonlyMap<string, Triage>,
 ): Finding[] {
   if (!result?.findings) return [];
+  // Not the line number, because lines move when code above them changes.
+  const contentOf = ({ rule, evidence, around }: FileFinding) =>
+    [rule, evidence, ...(around === undefined ? [] : [around])].join('\0');
+  const alike = Map.groupBy(result.findings, contentOf);
   const seen = new Map<string, number>();
-  return result.findings.map((finding) => {
-    // Lines move when code above changes, so identical findings are told apart by order.
-    const content = `${finding.rule}\0${finding.evidence}`;
+  return result.findings.map(({ around, ...finding }) => {
+    const content = contentOf({ around, ...finding });
     const occurrence = seen.get(content) ?? 0;
     seen.set(content, occurrence + 1);
-    const fingerprint = hash('sha256', `${path}\0${content}\0${occurrence}`).slice(0, 16);
+    // Only their order tells these apart. When one goes, nobody knows which, so all get new names.
+    // A decision about one would move to another otherwise, and hide it.
+    const amount = alike.get(content)?.length ?? 1;
+    const which = amount === 1 ? '0' : `${occurrence}/${amount}`;
+    const fingerprint = hash('sha256', `${path}\0${content}\0${which}`).slice(0, 16);
     return {
       ...finding,
       fingerprint,

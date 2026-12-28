@@ -87,7 +87,7 @@ it('shows what was said about a finding, which decides nothing', () => {
   const item = { ...finding('source', 'high'), detail: '', evidence: '', rule: 'a/b' };
   const answer = {
     ...{ outcome: 'not-a-problem', note: 'Only tests call it\u202e', by: 'Agent', keptAt: 0 },
-    ...{ finding: item, standing: 'found', fileChanged: false },
+    ...{ finding: item, standing: 'found', fileChanged: false, current: item },
   } as KeptAnswer;
   const html = renderToStaticMarkup(
     <FindingDetail finding={item} answer={answer} onForget={() => {}} onDecide={() => {}} />,
@@ -98,4 +98,12 @@ it('shows what was said about a finding, which decides nothing', () => {
   // The user still decides, and nothing says that they did.
   expect(html).toContain('Accept the risk');
   expect(html).not.toContain('Dismissed as');
+  // The note is there to agree with, as long as it is about this code.
+  expect(html).toContain('value="Only tests call it');
+  const old = { ...answer, fileChanged: true, finding: { ...answer.finding, fingerprint: 'old' } };
+  const later = renderToStaticMarkup(
+    <FindingDetail finding={item} answer={old} onForget={() => {}} onDecide={() => {}} />,
+  );
+  expect(later).toContain('changed since this was said');
+  expect(later).toContain('value=""');
 });

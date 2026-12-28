@@ -27,7 +27,8 @@ Linie never changes your files, so give the work list to whoever does.
    what came of each task: fixed, not a problem, or needs a person.
 3. Back in Linie, choose **Read answers…** and pick the file.
 4. Look at each answer, and at what Linie says below it. Tick the findings you agree are not a problem, and keep the answers.
-5. Scan again. Linie then says which problems it no longer finds.
+5. Scan again. Linie then says which problems it no longer finds. When the code changed but a problem of the same kind is there,
+   it says that too, and the next work list tells what was tried.
 
 **An answer is a claim.** The agent can be wrong, or a file it read can have misled it. So an answer never hides a finding.
 Only you dismiss one.

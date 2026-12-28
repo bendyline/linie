@@ -1,4 +1,4 @@
-import { readdir, rm } from 'node:fs/promises';
+import { readdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import react from '@vitejs/plugin-react';
 import { type Plugin, defaultClientConditions, defineConfig } from 'vite';
@@ -19,9 +19,31 @@ function deleteOldAssets(): Plugin {
   };
 }
 
+const used = new Set<string>();
+
+/**
+ * Lists every file that the page is made of, for the licenses in the installers. The workers of a
+ * page are bundled apart from it, and before it is done.
+ */
+function listUsedFiles(isWorker = false): Plugin {
+  return {
+    name: 'linie-list-used-files',
+    async generateBundle(_options, bundle) {
+      for (const file of [...this.getModuleIds(), ...this.getWatchFiles()]) used.add(file);
+      for (const item of Object.values(bundle)) {
+        if (item.type === 'asset') for (const file of item.originalFileNames) used.add(file);
+      }
+      if (isWorker) return;
+      const files = [...used].filter((file) => file.includes('node_modules')).sort();
+      await writeFile(join(import.meta.dirname, 'dist/renderer-files.json'), JSON.stringify(files));
+    },
+  };
+}
+
 export default defineConfig({
   root: 'src/renderer',
-  plugins: [react(), deleteOldAssets()],
+  plugins: [react(), deleteOldAssets(), listUsedFiles()],
+  worker: { plugins: () => [listUsedFiles(true)] },
   resolve: {
     conditions: ['@bendyline/source', ...defaultClientConditions],
     // One copy of each, whichever package asks.
