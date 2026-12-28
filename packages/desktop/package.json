@@ -13,7 +13,7 @@
   "type": "module",
   "main": "dist/main/main.js",
   "scripts": {
-    "bundle": "node scripts/unpack-catalogs.mjs && tsup && vite build",
+    "bundle": "node scripts/unpack-catalogs.mjs && tsup && node --max-old-space-size=4096 node_modules/vite/bin/vite.js build",
     "dev": "node scripts/dev.mjs",
     "start": "electron .",
     "test:e2e": "playwright test"
