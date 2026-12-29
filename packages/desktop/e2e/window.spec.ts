@@ -625,8 +625,11 @@ test('shows every file with what is known about it', async () => {
   await writeFile(join(project, 'data.bin'), Buffer.from([1, 0, 2]));
   await page.getByRole('button', { name: /^project/ }).click();
   await expect(page.getByRole('button', { name: 'Scan: Project' })).toBeVisible();
-  await page.getByRole('button', { name: 'Choose a scan' }).click();
-  await page.getByRole('menuitemradio', { name: /^Checks only/ }).click();
+  // Linie also notices the new files by itself. When it starts to check them, the open list goes away.
+  await expect(async () => {
+    await page.getByRole('button', { name: 'Choose a scan' }).click({ timeout: 10_000 });
+    await page.getByRole('menuitemradio', { name: /^Checks only/ }).click({ timeout: 2_000 });
+  }).toPass({ timeout: 60_000 });
   const stages = page.getByRole('list', { name: 'How far the files are' });
   await expect(stages.getByRole('listitem')).toHaveText(['4 checked', '1 not text']);
   const widthOf = async (part: typeof stages) => (await part.boundingBox())?.width;

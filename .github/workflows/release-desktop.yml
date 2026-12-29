@@ -288,8 +288,9 @@ jobs:
       - name: Use it
         run: ${{ runner.os == 'Linux' && 'xvfb-run -a pnpm test:installed' || 'pnpm test:installed' }}
 
+      # The rest also runs when a test failed, so that one run shows everything that is wrong.
       - name: Uninstall (Windows)
-        if: runner.os == 'Windows'
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
         shell: pwsh
         run: |
           $app = Split-Path $env:LINIE_INSTALLED
@@ -298,7 +299,7 @@ jobs:
           if (Test-Path $env:LINIE_INSTALLED) { throw 'Linie is still there' }
 
       - name: Uninstall, and try the other package on Fedora (Linux)
-        if: runner.os == 'Linux'
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
         run: |
           sudo apt-get remove --yes linie-desktop
           test ! -e /opt/Linie
@@ -307,7 +308,8 @@ jobs:
             bash -euc '
               dnf install --assumeyes /installers/Linie-*.rpm
               if ldd /opt/Linie/linie-desktop | grep "not found"; then exit 1; fi
-              /opt/Linie/resources/gezel-native/linux-*/gezel-llama-server --version
+              if rpm --query --list linie-desktop | grep build-id; then exit 1; fi
+              /opt/Linie/resources/gezel-native/linux-*-cpu/gezel-llama-server --version
               dnf remove --assumeyes linie-desktop
               test ! -e /opt/Linie/linie-desktop
             '
