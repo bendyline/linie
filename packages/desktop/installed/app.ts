@@ -1,7 +1,7 @@
-import { type ChildProcess, execFileSync, spawn } from 'node:child_process';
+import { type ChildProcess, type StdioOptions, execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { type Browser, type Page, chromium } from '@playwright/test';
@@ -27,6 +27,7 @@ export const program = resolve(
 if (!existsSync(program)) throw new Error(`There is no Linie at ${program}`);
 
 const isMac = process.platform === 'darwin';
+const isWindows = process.platform === 'win32';
 export const resources = resolve(dirname(program), isMac ? '../Resources' : 'resources');
 /** Where Electron keeps its fuses. */
 export const electron = isMac
@@ -67,19 +68,18 @@ export async function makeScratch(): Promise<{ scratch: string; home: string; pr
  * of Node, which is turned off in the installed app. A window can still be looked at as in Chrome.
  */
 export async function start(scratch: string, home: string): Promise<RunningApp> {
-  const child = spawn(
-    program,
-    ['--remote-debugging-port=0', `--user-data-dir=${join(scratch, 'profile')}`],
-    {
-      stdio: ['ignore', 'pipe', 'pipe'],
-      env: {
-        ...process.env,
-        LINIE_HOME: home,
-        // Not the models of whoever runs this.
-        GEZEL_HOME: join(scratch, 'gezel'),
-      },
-    },
-  );
+  const profile = join(scratch, 'profile');
+  const child = launch(['--remote-debugging-port=0', `--user-data-dir=${profile}`], {
+    ...process.env,
+    LINIE_HOME: home,
+    // Not the models of whoever runs this.
+    GEZEL_HOME: join(scratch, 'gezel'),
+  });
+  // Playwright may not notice that the app has crashed. It then waits forever, also to close.
+  const died = once(child, 'exit').then(([code]): never => {
+    throw new Error(`Linie ended with ${code} before it had a window`);
+  });
+  died.catch(() => {});
   let browser: Browser | undefined;
   let window: Page | undefined;
   const close = async () => {
@@ -88,18 +88,18 @@ export async function start(scratch: string, home: string): Promise<RunningApp> 
       // Its last window ends the app, but not on a Mac. There this asks it to quit, while on Windows
       // it would end the app by force.
       await window?.close().catch(() => {});
-      if (isMac || !window) child.kill();
-      const force = setTimeout(() => child.kill('SIGKILL'), 30_000);
+      if (isMac || !window) end(child);
+      const force = setTimeout(() => end(child, 'SIGKILL'), 30_000);
       await ended;
       clearTimeout(force);
+      await browser?.close().catch(() => {});
     }
-    await browser?.close().catch(() => {});
     await rm(scratch, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   };
   try {
-    browser = await chromium.connectOverCDP(await addressOf(child));
+    browser = await chromium.connectOverCDP(await addressOf(child, profile));
     const context = browser.contexts()[0];
-    window = context?.pages()[0] ?? (await context?.waitForEvent('page'));
+    window = context?.pages()[0] ?? (await Promise.race([context?.waitForEvent('page'), died]));
     if (!window) throw new Error('Linie has no window');
     return { page: window, close };
   } catch (error) {
@@ -108,10 +108,41 @@ export async function start(scratch: string, home: string): Promise<RunningApp> 
   }
 }
 
-/** Chromium says where it can be reached once it runs. */
-function addressOf(child: ChildProcess): Promise<string> {
+/**
+ * On Windows, starts the app as the Start menu does: with nowhere to write to. With a pipe, it would
+ * not show what goes wrong only then. PowerShell stays until the app ends, and ends with its code.
+ */
+function launch(args: string[], env: NodeJS.ProcessEnv): ChildProcess {
+  const stdio: StdioOptions = ['ignore', 'pipe', 'pipe'];
+  if (!isWindows) return spawn(program, args, { stdio, env });
+  const quote = (text: string) => `'${text.replaceAll("'", "''")}'`;
+  const list = args.map((argument) => quote(`"${argument}"`)).join(',');
+  const script = `$app = Start-Process ${quote(program)} ${list} -PassThru
+    $null = $app.Handle # Without this, there is no exit code.
+    $app.WaitForExit()
+    exit $app.ExitCode`;
+  return spawn('powershell', ['-NoProfile', '-Command', script], { stdio, env });
+}
+
+/** On Windows, the app is a child of the PowerShell that started it. */
+function end(child: ChildProcess, signal?: NodeJS.Signals): void {
+  if (isWindows) spawn('taskkill', ['/pid', String(child.pid), '/t', '/f'], { stdio: 'ignore' });
+  else child.kill(signal);
+}
+
+/** Chromium says where it can be reached once it runs, and also writes it to its profile. */
+function addressOf(child: ChildProcess, profile: string): Promise<string> {
   return new Promise((done, fail) => {
     let output = '';
+    if (isWindows) {
+      const poll = setInterval(async () => {
+        const file = await readFile(join(profile, 'DevToolsActivePort'), 'utf8').catch(() => '');
+        const [, port, path] = /^(\d+)\n(\/\S+)/.exec(file) ?? [];
+        if (port) done(`ws://127.0.0.1:${port}${path}`);
+        if (port || child.exitCode !== null) clearInterval(poll);
+      }, 100);
+      poll.unref();
+    }
     const listen = (text: Buffer) => {
       output += text;
       const address = /DevTools listening on (ws:\S+)/.exec(output)?.[1];
