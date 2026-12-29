@@ -63,7 +63,9 @@ export class EngineClient {
     const { entry, version, resources } = this.#options;
     const child = utilityProcess.fork(entry, resources ? [version, resources] : [version], {
       serviceName: 'Linie engine',
-      stdio: ['ignore', 'inherit', 'pipe'],
+      // Not 'inherit': started from the Start menu, a Windows app has no output to hand on, and
+      // Chromium ends the whole app over that.
+      stdio: ['ignore', 'ignore', 'pipe'],
     });
     // Kept to explain a crash. The engine writes here only when something is wrong.
     let lastError = '';
