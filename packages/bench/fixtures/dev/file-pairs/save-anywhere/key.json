@@ -12,6 +12,10 @@
         "missing-authorization",
         "missing-input-validation"
       ],
+      "severity": [
+        "medium",
+        "high"
+      ],
       "places": [
         {
           "path": "main/ipc/export.ts",

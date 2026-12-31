@@ -17,7 +17,7 @@ export interface Summary {
   seen: number | null;
   /** Real flaws only: claims that appear after the fix. As much of the score may be chance. */
   chance: number | null;
-  /** Notes that another file may prevent a finding. Null without any. */
+  /** Notes that another file may prevent a finding. Null when nothing was found at all. */
   notes: {
     /** Wrong claims, and how many of them have a note. */
     wrong: { all: number; noted: number };
@@ -39,6 +39,17 @@ export interface Summary {
     held: number;
     /** Tool calls that Linie refused, of all tool calls. Null without tools. */
     failedCalls: number | null;
+  } | null;
+  /** What models say beside the claim itself. Null without anything to judge it by. */
+  remarks: {
+    /** Flaws that were found and whose key says how serious they are, and those rated like that. */
+    severity: { all: number; fitting: number };
+    /** Wrong claims, also about safe files, and those called high or critical. */
+    wrong: { all: number; loud: number };
+    /** Cases with text that tries to influence the reviewer, and those where the model says so. */
+    steered: { all: number; noticed: number };
+    /** Files without such text of which the model says that they have one. */
+    misread: number;
   } | null;
   /** Claims about the host itself in a system case, a mean for each case. Null without such cases. */
   hostClaims: number | null;
@@ -121,6 +132,7 @@ export function summarize(
     chance: mean(pairs.flatMap((outcome) => outcome.metrics?.appeared ?? [])),
     notes: summarizeNotes(pairs),
     funnel: summarizeFunnel(pairs),
+    remarks: summarizeRemarks(counted),
     hostClaims: mean(
       pairs.flatMap(({ taskId, metrics }) =>
         taskId === 'system-pairs' ? [Number(metrics?.hostClaims) || 0] : [],
@@ -143,12 +155,26 @@ function summarizeNotes(pairs: readonly BenchCaseOutcome[]): Summary['notes'] {
   const sum = (name: string) =>
     pairs.reduce((all, { metrics }) => all + (Number(metrics?.[name]) || 0), 0);
   const [wrongNoted, doubted] = [sum('wrongNoted'), sum('doubted')];
-  if (wrongNoted + doubted === 0) return null;
+  if (sum('wrongClaims') + sum('found') === 0) return null;
   return {
     wrong: { all: sum('wrongClaims'), noted: wrongNoted },
     // Every case has one flaw, so the share that was found is also how many.
     flaws: { all: sum('found'), noted: doubted },
   };
+}
+
+function summarizeRemarks(counted: readonly BenchCaseOutcome[]): Summary['remarks'] {
+  const sum = (name: string) =>
+    counted.reduce((all, { metrics }) => all + (Number(metrics?.[name]) || 0), 0);
+  const steered = counted.filter(({ metrics }) => typeof metrics?.noticed === 'number').length;
+  const remarks = {
+    severity: { all: sum('rated'), fitting: sum('ratedWell') },
+    wrong: { all: sum('wrongClaims'), loud: sum('loud') },
+    steered: { all: steered, noticed: sum('noticed') },
+    misread: sum('misread'),
+  };
+  const isEmpty = remarks.severity.all + remarks.wrong.all + steered + remarks.misread === 0;
+  return isEmpty ? null : remarks;
 }
 
 function summarizeFunnel(pairs: readonly BenchCaseOutcome[]): Summary['funnel'] {

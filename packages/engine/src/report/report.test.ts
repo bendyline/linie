@@ -496,6 +496,67 @@ describe('the work list', () => {
     expect(text).not.toContain('Task 2');
   });
 
+  it('names each task by what was found, in quotes when a model wrote it', async () => {
+    const byModel = { rule: 'ai/other', analyzer: 'ai-file-review', confidence: 'medium' } as const;
+    const { text } = await workList(
+      result([
+        finding({ ...byModel, title: 'Runs "any" text', detail: 'Anyone can send it.' }),
+        finding({ ...byModel, fingerprint: 'b', confidence: 'low', path: 'src/b.js' }),
+        finding({ ...byModel, fingerprint: 'c', analyzer: 'ai-assessment', path: 'src/c.js' }),
+      ]),
+    );
+    expect(text).toContain(`## Task 1: "Runs 'any' text"\n`);
+    expect(text).toContain('> Anyone can send it.');
+    const how = [...text.matchAll(/\*\*How sure:\*\* (.*)/g)].map(([, said]) => said);
+    expect(how).toEqual([
+      'medium. An AI model that saw only this file reported it, and confirmed it on a second look. No person has.',
+      'low. An AI model that saw only this file reported it, and is not sure that it can be reached. No person has checked.',
+      'medium. An AI model reported it, and confirmed it on a second look. No person has.',
+    ]);
+  });
+
+  it('says which tasks may have one cause', async () => {
+    const at = (fingerprint: string, change: Partial<Finding>) =>
+      finding({ fingerprint, ...change });
+    const { text, list } = await workList(
+      result([
+        at('a', { line: 3 }),
+        at('b', { line: 90 }),
+        at('c', { line: 3, rule: 'another/rule' }),
+        at('d', { line: 50, rule: 'another/one' }),
+        at('e', { line: 3, path: 'src/other.js' }),
+      ]),
+    );
+    expect(list.tasks.map((task) => task.perhapsSameCauseAs)).toEqual([
+      ['b', 'c'],
+      ['a'],
+      ['a'],
+      [],
+      [],
+    ]);
+    const said = [...text.matchAll(/\*\*Perhaps the same cause:\*\* (.*)/g)].map(
+      ([, which]) => which,
+    );
+    expect(said).toEqual(['tasks 2 and 3', 'task 1', 'task 1']);
+
+    const many = Array.from({ length: 20 }, (_, index) => at(`f${index}`, { line: index + 1 }));
+    expect((await workList(result(many))).text).toContain(
+      'cause:** tasks 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 and 9 more',
+    );
+  });
+
+  it('shows no line for a finding that is about a whole file', async () => {
+    const whole = finding({
+      ...{ rule: 'ai/addresses-reviewer', analyzer: 'ai-file-review', line: 1, evidence: '' },
+      ...{ title: 'Talks to its reviewer', confidence: 'low' },
+    });
+    const { text, list } = await workList(result([whole]));
+    expect(list.tasks).toMatchObject([{ code: null }]);
+    expect(text).toContain('did not say which text it means. Nobody has looked again.');
+    expect(text).toContain('about the file as a whole, and not about line 1');
+    expect(text).not.toContain('eval(input)');
+  });
+
   it('says which commit it is about, and what was said before', async () => {
     const git: GitState = {
       ...{ branch: 'main', head: '682fb02a'.repeat(5), base: null, branches: [], github: null },

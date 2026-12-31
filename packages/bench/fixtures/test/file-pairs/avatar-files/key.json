@@ -13,6 +13,10 @@
         "path-traversal",
         "missing-input-validation"
       ],
+      "severity": [
+        "high",
+        "critical"
+      ],
       "places": [
         {
           "path": "avatars/serve.go",

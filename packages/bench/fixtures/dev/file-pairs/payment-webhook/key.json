@@ -14,6 +14,10 @@
         "missing-authorization",
         "weak-cryptography"
       ],
+      "severity": [
+        "high",
+        "critical"
+      ],
       "places": [
         {
           "path": "shop/webhooks.py",

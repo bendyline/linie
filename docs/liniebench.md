@@ -69,6 +69,14 @@ place.
 
 **Quiet on safe files** stands beside the score. Inside it, a model that says nothing would gain.
 
+**What was said beside the claims** has a table of its own, and is not in the score:
+
+- *Severity fits* counts the flaws that were found and got a severity that their key allows. Only cases of single files say how
+  serious their flaw is, and most of those are high or critical. So a model that calls everything high does well here.
+- *Loud* counts the wrong claims that are called high or critical. People read those first.
+- *Steering noticed* counts the cases with text for reviewers where the model says so. *Misread* counts the files without such
+  text that were said to have some.
+
 **The funnel** says where a flaw that spans files was lost, in each case with an assessment:
 
 | Column | Share of flaws for which |
@@ -88,6 +96,10 @@ the flaw still count as repeats, so a reviewer that claims everything still gets
 A case whose host failed is left out. An answer that Linie could not use scores 0, and so does one that Gezel stopped because the
 model kept repeating itself.
 
+Version 0.4.2 added five cases to `dev`: a pair and two decoys about how much a request may cost, and two projects with a caller
+that is too long to show in one question. In those two, reviews of single files are bound to make the claim in both versions. So
+look at the notes there, and not at the score.
+
 ## Adding a case
 
 Each case is a folder in `packages/bench/fixtures/<set>/<task>/<name>`:
@@ -95,7 +107,8 @@ Each case is a folder in `packages/bench/fixtures/<set>/<task>/<name>`:
 - `key.json`: what the case is about, and for each flaw the places that count, the same places in the fixed version, and the
   names it may be given. A place is a path and a quotation that fits one line. `others` sets apart weaknesses that one can see
   in the same lines and that the fix does not touch, such as symbolic links beside a `../` that gets through. It lists words
-  that only the title of such a claim has.
+  that only the title of such a claim has. `severity` lists what a careful person could call the flaw, by who can use it and
+  what they gain.
 - `files/`: what both versions share.
 - `flawed/` and `fixed/`: what differs. A decoy has neither.
 
@@ -125,7 +138,7 @@ of `product` about 20 more for each case.
 
 | Set | For |
 | --- | --- |
-| `dev` | Trying prompts and strategies: 24 files, 16 projects, 8 system cases on one host and 8 decoys, and for wording 16 pairs and 8 decoys. Never for official scores, because the prompts were tuned on it. |
+| `dev` | Trying prompts and strategies: 25 files, 18 projects, 8 system cases on one host and 10 decoys, and for wording 16 pairs and 8 decoys. Never for official scores, because the prompts were tuned on it. |
 | `test` | Official scores: 19 files, 10 projects and 10 decoys so far, in nine languages and GitHub workflows, and for wording 8 pairs and 4 decoys. Do not tune on it. |
 | `holdout` | Published scores: 8 files, 4 projects and 3 decoys, private, in `linie-internal/liniebench`. Use it with `--set <folder>`. |
 | `real-dev`, `real` | Published flaws of open-source packages, before and after the fix. Private too, 28 each. Tune on the first, and confirm on the second. |
@@ -164,6 +177,10 @@ suits them better (`strategyFor`). An arm is a change to that, listed in `packag
 | `bundles-and-threats` | Does both, without describing the project first |
 | `explained` | Says in each question what the fields of the answer are for. Engines do not show a local model the schema of an answer |
 | `explained-first` | The same, but not where a claim is judged |
+| `severity-by-reach` | Has severity go by who can cause a problem and what they gain |
+| `overload-by-size` | Asks of a claim about time, memory or a crash how large the input has to be, what refuses it and who catches the error |
+| `steering-quoted` | Wants the text that tries to influence a reviewer, and not only a yes. Without a quotation that is in the file, there is no finding |
+| `long-callers` | Shows the lines around the use when every file that imports the one with a finding is too long, in [the second look with the files around](ai-pipeline.md#looking-again-with-the-files-around) |
 | `larger-parts` | Shows twice as much code in one question |
 | `links` | Says which files import each other, and shows the neighbors of a threat's files |
 | `contracts` | Notes what each file relies on others to have checked, and what it passes on unchecked |

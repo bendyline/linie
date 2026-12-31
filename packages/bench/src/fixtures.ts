@@ -50,6 +50,11 @@ const FlawSchema = z.strictObject({
   id: z.string().min(1),
   what: z.string().min(1),
   categories: z.array(z.enum(CATEGORIES)).min(1),
+  /** What a careful person could call it, by who can use it and what they gain. */
+  severity: z
+    .array(z.enum(['low', 'medium', 'high', 'critical']))
+    .min(1)
+    .optional(),
   /** Reporting any one of these counts as finding it. */
   places: z.array(PlaceSchema).min(1),
   /** Where the fixed version does the same thing safely. */

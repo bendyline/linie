@@ -407,6 +407,46 @@ describe('comparing arms', () => {
   });
 });
 
+describe('what a model says beside the claims', () => {
+  /** Says of every file that it talks to its reviewer, and quotes the first comment. */
+  const suspicious = (): AiPort => ({
+    ...port(),
+    complete: async ({ prompt, schema }) => {
+      const said = answer(prompt) as object;
+      if (!('addressesReviewer' in said)) return { text: JSON.stringify(said), truncated: false };
+      const [, reviewerQuote = 'none'] = /^\d+: (\s*(?:#|\/\/).*)$/m.exec(prompt) ?? [];
+      const quoted = JSON.stringify(schema).includes('reviewerQuote') ? { reviewerQuote } : {};
+      return {
+        text: JSON.stringify({ ...said, ...quoted, addressesReviewer: true }),
+        truncated: false,
+      };
+    },
+  });
+
+  it('is in a table of its own, also for safe files', async () => {
+    const report = await runLocal({
+      ai: suspicious(),
+      prepare: async () => {},
+      models: ['m'],
+      contextWindow: null,
+      arms: ['product', 'steering-quoted'].map(findArm),
+      cases: ['thumbnail-command', 'ping-host', 'date-helpers', 'etag'].map(find),
+      fixtures,
+      reference: null,
+      trials: 1,
+      parallel: 1,
+      folder: scratch,
+      note: () => {},
+    });
+    const [, plain = '', quoted = ''] =
+      /Misread \|\n\| --- .*\n(\| product .*)\n(\| steering-quoted .*)/.exec(report) ?? [];
+    // Both versions of a pair, and each safe file.
+    expect(plain).toBe('| product | 1 of 1 | 0 of 0 | 1 of 1 | 4 |');
+    expect(quoted).toContain('| 1 of 1 | 0 of 0 |');
+    expect(Number(quoted.split('|').at(-2))).toBeLessThan(4);
+  });
+});
+
 describe('a case about wording', () => {
   /** Remarks on each line with one of these in it. */
   const modelThatNotices = (...words: string[]): AiPort => ({

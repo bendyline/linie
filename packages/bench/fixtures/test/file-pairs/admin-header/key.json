@@ -13,6 +13,10 @@
         "missing-authorization",
         "missing-authentication"
       ],
+      "severity": [
+        "high",
+        "critical"
+      ],
       "places": [
         {
           "path": "app/api/admin/refunds.ts",

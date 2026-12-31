@@ -10,6 +10,10 @@
       "categories": [
         "denial-of-service"
       ],
+      "severity": [
+        "medium",
+        "high"
+      ],
       "places": [
         {
           "path": "src/comments/validate.js",

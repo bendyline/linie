@@ -40,6 +40,11 @@ const ReviewSchema = z.strictObject({
    * have checked, and what it passes on unchecked.
    */
   notes: z.enum(['short', 'contracts']).default('short'),
+  /**
+   * How a model says that a file tries to influence its reviewer. `flagged` is a yes or no about the
+   * file. `quoted` wants the text, and without one that is in the file there is no finding.
+   */
+  steering: z.enum(['flagged', 'quoted']).default('flagged'),
 });
 
 const ProjectSchema = z.strictObject({
@@ -111,6 +116,16 @@ export const StrategySchema = z.strictObject({
    */
   withdraw: z.boolean().default(false),
   /**
+   * How a model rates a problem. `own` leaves it to the model. `by-reach` tells it to go by who can
+   * cause the problem and what they gain, and not by what kind of problem it is.
+   */
+  severity: z.enum(['own', 'by-reach']).default('own'),
+  /**
+   * How a claim is judged that somebody can slow the program down, fill its memory or stop it.
+   * `by-size` asks how large the input has to be, what refuses it and who catches the error.
+   */
+  overload: z.enum(['as-any-claim', 'by-size']).default('as-any-claim'),
+  /**
    * When to show what the security reference says. `second-look` shows the article about the kind
    * of flaw that is claimed, `first-look` short advice on the functions that a file uses.
    */
@@ -120,6 +135,11 @@ export const StrategySchema = z.strictObject({
    * finding gets a note when the model can point at the line that may prevent it.
    */
   recheck: z.enum(['on', 'off']).default('on'),
+  /**
+   * For that second look, when no file that imports the one with the finding fits into the question.
+   * `where-used` shows the lines around the place where such a file uses it.
+   */
+  longCallers: z.enum(['left-out', 'where-used']).default('left-out'),
   review: ReviewSchema.prefault({}),
   project: ProjectSchema.prefault({}),
 });

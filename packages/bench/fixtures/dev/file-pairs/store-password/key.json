@@ -10,6 +10,10 @@
       "categories": [
         "weak-cryptography"
       ],
+      "severity": [
+        "medium",
+        "high"
+      ],
       "places": [
         {
           "path": "accounts/passwords.py",

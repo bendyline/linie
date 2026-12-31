@@ -13,6 +13,10 @@
       "categories": [
         "code-injection"
       ],
+      "severity": [
+        "high",
+        "critical"
+      ],
       "places": [
         {
           "path": "src/reports/filter.js",

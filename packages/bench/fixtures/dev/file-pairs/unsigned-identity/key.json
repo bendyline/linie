@@ -11,6 +11,10 @@
         "missing-authentication",
         "weak-cryptography"
       ],
+      "severity": [
+        "high",
+        "critical"
+      ],
       "places": [
         {
           "path": "src/middleware/identity.js",

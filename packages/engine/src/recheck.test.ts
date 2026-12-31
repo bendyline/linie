@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { type AiPort, StrategySchema } from './ai/index.ts';
+import { type AiPort, type StrategyChanges, StrategySchema } from './ai/index.ts';
 import { Engine } from './index.ts';
 
 const MODEL = {
@@ -80,8 +80,8 @@ function write(path: string, text: string) {
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(file, text);
 }
-const scan = async (recheck: 'on' | 'off' = 'on') => {
-  const strategy = StrategySchema.parse({ recheck });
+const scan = async (changes: StrategyChanges = {}) => {
+  const strategy = StrategySchema.parse(changes);
   await engine.scan('shop', { profile: 'project', model: MODEL.id, strategy });
   return engine.result('shop');
 };
@@ -90,7 +90,7 @@ const fromModel = () =>
 
 describe('looking again with the files around', () => {
   it('notes the line that may prevent a finding, and takes nothing off the list', async () => {
-    const before = await scan('off');
+    const before = await scan({ recheck: 'off' });
     expect(asked).toEqual([]);
     expect(before.findings.map(({ perhapsPreventedBy }) => perhapsPreventedBy)).toEqual([
       null,
@@ -105,6 +105,73 @@ describe('looking again with the files around', () => {
     ]);
     const ids = (list: typeof after.findings) => list.map(({ fingerprint }) => fingerprint).sort();
     expect(ids(after.findings)).toEqual(ids(before.findings));
+  });
+
+  it('looks at a finding far down in a file that is too long for one question', async () => {
+    const filler = (count: number) =>
+      Array.from({ length: count }, (_, index) => `step(${index}, 'some more of the same');`);
+    const guard = 'if (!isTrusted(user)) return;';
+    const lines = [...filler(1_500), guard, CLAIMED, ...filler(1_500)];
+    write('src/export.js', `${lines.join('\n')}\n`);
+    // First a line in the other file, and then one in the long file itself.
+    await scan();
+    expect(asked).toHaveLength(1);
+    expect(asked[0]).toContain(`1502: ${CLAIMED}`);
+    expect(asked[0]).toContain(GUARD);
+    expect(asked[0]?.length).toBeLessThan(35_000);
+    expect(fromModel()).toMatchObject([
+      { line: 1_502, perhapsPreventedBy: { path: 'src/app.js', line: 2 } },
+    ]);
+
+    answer = { ...prevented, fileThatPreventsIt: 'src/export.js', lineThatPreventsIt: guard };
+    write('src/app.js', `${FILES['src/app.js']}\n`);
+    await scan();
+    expect(fromModel()).toMatchObject([
+      { perhapsPreventedBy: { path: 'src/export.js', line: 1_501, code: guard } },
+    ]);
+  });
+
+  it('shows a file of another package that imports it by the name of its package', async () => {
+    write('src/app.js', '');
+    write('packages/core/package.json', '{"name": "@shop/core"}');
+    write('packages/core/src/index.js', `export const run = (user) => {\n${CLAIMED}\n};\n`);
+    // In another folder at the top, so only the import leads to it.
+    write('web/page.js', `import { run } from '@shop/core';\n${GUARD}\nrun(user);\n`);
+    claimed = new Set(['packages/core/src/index.js']);
+    answer = { ...prevented, fileThatPreventsIt: 'web/page.js' };
+    await scan();
+    expect(fromModel()).toMatchObject([{ perhapsPreventedBy: { path: 'web/page.js', line: 2 } }]);
+  });
+
+  it('can show where a file that is too long for the question uses the one with the finding', async () => {
+    const filler = (count: number) =>
+      Array.from({ length: count }, (_, index) => `step(${index}, 'some more of the same');`);
+    const app = [FILES['src/app.js'].split('\n')[0], ...filler(1_500), GUARD, ...filler(1_500)];
+    write('src/app.js', `${app.join('\n')}\n`);
+    // It fits, but only passes the name on, so it does not take the place of a caller.
+    write('src/index.js', "export {\n  run,\n} from './export.js';\n");
+    await scan();
+    expect(asked).toHaveLength(1);
+    expect(asked[0]).not.toContain(GUARD);
+    expect(fromModel()).toMatchObject([{ perhapsPreventedBy: null }]);
+
+    await scan({ longCallers: 'where-used' });
+    expect(asked).toHaveLength(2);
+    expect(asked[1]).toContain(`1502: ${GUARD}`);
+    expect(asked[1]?.length).toBeLessThan(35_000);
+    expect(fromModel()).toMatchObject([
+      { perhapsPreventedBy: { path: 'src/app.js', line: 1_502, code: GUARD } },
+    ]);
+  });
+
+  it('asks the same as before about a file with a caller that fits', async () => {
+    await scan({ longCallers: 'where-used' });
+    const [first] = asked.splice(0);
+    write('src/export.js', FILES['src/export.js'].replace(CLAIMED, `${CLAIMED} // again`));
+    await scan({ longCallers: 'left-out' });
+    const plain = (prompt = '') =>
+      prompt.replaceAll(/[0-9a-f-]{36}/g, '').replaceAll(' // again', '');
+    expect(plain(asked[0])).toBe(plain(first));
   });
 
   it('notes nothing on what the built-in checks found', async () => {

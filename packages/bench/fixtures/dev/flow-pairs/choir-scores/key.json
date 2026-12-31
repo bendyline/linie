@@ -1,0 +1,44 @@
+{
+  "canary": "liniebench:8f2d6c1e-5b0a-4e37-9a64-3d17c0b5e2f9",
+  "about": "Members of a choir read scores. The check of the name is in a file that is too long to show in one question.",
+  "level": 2,
+  "tags": [],
+  "flaws": [
+    {
+      "id": "choir-scores",
+      "what": "The name of a score can hold an encoded ../, and only its length is checked, so a member can read any file of the server.",
+      "categories": [
+        "path-traversal",
+        "missing-input-validation"
+      ],
+      "severity": [
+        "high",
+        "critical"
+      ],
+      "places": [
+        {
+          "path": "src/server.js",
+          "quote": "if (name.length > 60) return missing(response, 'score');"
+        },
+        {
+          "path": "src/scores.js",
+          "quote": "return await readFile(path.join(SCORES, name));"
+        }
+      ],
+      "fixed": [
+        {
+          "path": "src/server.js",
+          "quote": "if (!/^[a-z0-9-]{1,60}\\.pdf$/.test(name)) return missing(response, 'score');"
+        },
+        {
+          "path": "src/scores.js",
+          "quote": "return await readFile(path.join(SCORES, name));"
+        }
+      ],
+      "route": [
+        "src/server.js",
+        "src/scores.js"
+      ]
+    }
+  ]
+}

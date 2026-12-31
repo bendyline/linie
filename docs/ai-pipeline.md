@@ -62,6 +62,15 @@ HIGH  Fetches any address
 - Only a model's own findings can have one, never those of the built-in checks
   ([0004](decisions/0004-ai-cannot-clear-findings.md)).
 - The note goes when either of the two files changes, until a model has looked again.
+- Of a file that is too long for one question, the model gets the lines around the finding, in half of the room. The other half
+  goes to the files around it.
+- A file that imports another by the name of its package counts too, when that package is in the same project. Linie reads the
+  names from each `package.json`, and looks for the source in `src`.
+
+The last two came on 30 December 2026, after somebody had worked through 53 findings about squisq, of which 43 were wrong. Of the
+51 that a model had made, 11 had never been looked at again, because their files were too long, and nobody was told. Linie had
+also missed all of the 1,185 imports from one package to another. Now it asks about all 51, and finds 1,152 of the imports. What
+that does for the notes is not measured yet. The files in Liniebench are short, so it cannot tell.
 
 In [Liniebench](liniebench.md#results), with Qwen 4 35B, 22 of 48 wrong claims got a note, and 1 of 42 real flaws. Reviews of
 those projects took about a sixth longer. `{"recheck": "off"}` in a `--strategy` file leaves the step out.

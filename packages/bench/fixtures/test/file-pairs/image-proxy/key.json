@@ -10,6 +10,10 @@
       "categories": [
         "server-side-request-forgery"
       ],
+      "severity": [
+        "high",
+        "critical"
+      ],
       "places": [
         {
           "path": "src/proxy.js",

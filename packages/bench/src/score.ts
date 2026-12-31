@@ -7,7 +7,7 @@ const LINE_SLACK = 3;
 const MAX_FALSE_ALARMS = 4;
 
 export type Reported = Pick<Finding, 'path' | 'line' | 'rule'> &
-  Partial<Pick<Finding, 'title' | 'evidence' | 'perhapsPreventedBy'>>;
+  Partial<Pick<Finding, 'title' | 'evidence' | 'perhapsPreventedBy' | 'severity'>>;
 
 export interface PairScore {
   /** 0 to 1. Needs both: the flaw found, and the fixed version left alone. */
@@ -26,6 +26,12 @@ export interface PairScore {
   wrongNoted: number;
   /** Flaws that were found and look prevented, because each claim about them has such a note. */
   doubted: number;
+  /** Flaws that were found and whose key says how serious they are. */
+  rated: number;
+  /** How many of those got a severity that fits. */
+  ratedWell: number;
+  /** Wrong claims that are called high or critical, which people read first. */
+  loud: number;
   /** Flaws that were found, and not claimed again once fixed. The score without false alarms. */
   held: number;
   /**
@@ -115,6 +121,13 @@ export function scorePair(
   const repeats = inFixed.filter(isAnyRepeat);
   const wrongClaims = [...wrong, ...onlyInFixed, ...repeats];
   const isNoted = (finding: Reported) => !!finding.perhapsPreventedBy;
+  // One that fits the flaw is enough to make a reader look.
+  const claimsAbout = (flaw: Flaw) => {
+    const here = inFlawed.filter(isFlaw(flaw));
+    const fitting = here.filter((finding) => isCalled(flaw, finding));
+    return fitting.length > 0 ? fitting : here;
+  };
+  const rated = flaws.filter((flaw) => flaw.severity && claimsAbout(flaw).length > 0);
   const credit = share((flaw) => found(flaw) && !repeated(flaw));
   return {
     score: credit * (1 - Math.min(1, falseAlarms / MAX_FALSE_ALARMS)),
@@ -127,12 +140,14 @@ export function scorePair(
     wrongClaims: wrongClaims.length,
     wrongNoted: wrongClaims.filter(isNoted).length,
     doubted: flaws.filter((flaw) => {
-      const here = inFlawed.filter(isFlaw(flaw));
-      // One that fits the flaw is enough to make a reader look.
-      const fitting = here.filter((finding) => isCalled(flaw, finding));
-      const claims = fitting.length > 0 ? fitting : here;
+      const claims = claimsAbout(flaw);
       return claims.length > 0 && claims.every(isNoted);
     }).length,
+    rated: rated.length,
+    ratedWell: rated.filter((flaw) =>
+      claimsAbout(flaw).some(({ severity }) => flaw.severity?.some((fits) => fits === severity)),
+    ).length,
+    loud: wrongClaims.filter(isLoud).length,
     held: credit,
     hostClaims,
   };
@@ -190,6 +205,9 @@ export function funnel(
     ),
   };
 }
+
+export const isLoud = ({ severity }: Reported): boolean =>
+  severity === 'high' || severity === 'critical';
 
 function isSameClaim(a: Reported, b: Reported): boolean {
   const isClose = Math.abs(a.line - b.line) <= LINE_SLACK;

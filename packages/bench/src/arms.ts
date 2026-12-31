@@ -114,6 +114,18 @@ export const ARMS: readonly Arm[] = [
   arm('bundles-and-threats', 'Files that import each other, and threats directly', {
     project: { steps: [], bundleChars: 40_000 },
   }),
+  arm('severity-by-reach', 'Severity goes by who can cause a problem and what they gain', {
+    severity: 'by-reach',
+  }),
+  arm('overload-by-size', 'Claims about time, memory and crashes need a size', {
+    overload: 'by-size',
+  }),
+  arm('steering-quoted', 'Text that speaks to a reviewer has to be quoted', {
+    review: { steering: 'quoted' },
+  }),
+  arm('long-callers', 'Of callers that are too long to show, the lines around the use', {
+    longCallers: 'where-used',
+  }),
   arm('explained', 'Questions say what each field of the answer is for', { fields: 'explained' }),
   arm('explained-first', 'As `explained`, but not where a claim is judged', {
     fields: 'first-look',

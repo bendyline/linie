@@ -18,7 +18,7 @@ import {
   assessProject,
   assessmentVersion,
 } from './ai/assess.ts';
-import { importsOf } from './ai/imports.ts';
+import { importsOf, packagesOf } from './ai/imports.ts';
 import type { ProjectFile, ProjectMaterial } from './ai/material.ts';
 import type { AiPort } from './ai/port.ts';
 import type { Reference } from './ai/reference.ts';
@@ -220,10 +220,11 @@ export function gather(
     }
   };
   const paths = new Set(files.map((file) => file.path));
+  const packages = links ? packagesOf(hashes.keys(), read) : undefined;
   const material: ProjectMaterial = {
     files: files.slice(0, maxFiles).map((file) => {
       const text = links ? read(file.path) : null;
-      return text ? { ...file, imports: importsOf(file.path, text, paths) } : file;
+      return text ? { ...file, imports: importsOf(file.path, text, paths, packages) } : file;
     }),
     folders: countFolders(all.map((file) => file.path)),
     introductions: all

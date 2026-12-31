@@ -13,6 +13,10 @@
         "data-exposure",
         "hardcoded-secret"
       ],
+      "severity": [
+        "high",
+        "critical"
+      ],
       "places": [
         {
           "path": "src/errors.js",
