@@ -34,7 +34,15 @@ const DESIGN = [
   ['Overview', ['roadmap', 'security-model', 'architecture']],
   [
     'How Linie checks',
-    ['scan-pipeline', 'ai-pipeline', 'npm', 'releases', 'websites', 'security-reference'],
+    [
+      'scan-pipeline',
+      'ai-pipeline',
+      'finding-flaws',
+      'npm',
+      'releases',
+      'websites',
+      'security-reference',
+    ],
   ],
   [
     'How Linie is built',

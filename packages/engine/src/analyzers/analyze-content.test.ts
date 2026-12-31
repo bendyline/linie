@@ -396,6 +396,17 @@ describe('analyzeContent', () => {
   });
 });
 
+describe('patterns and guards', () => {
+  const text = 'const a = /^(b+)+$/;\nif (!file.startsWith(root)) throw a;\n';
+  it('are checked in JavaScript and TypeScript', () => {
+    const expected = ['weakness/path-start', 'weakness/slow-regex'];
+    for (const path of ['a.js', 'a.ts', 'a.tsx']) expect(rules(path, text)).toEqual(expected);
+  });
+  it('are not checked in other files', () => {
+    for (const path of ['a.md', 'a.py']) expect(rules(path, text)).toEqual([]);
+  });
+});
+
 describe('a comment cannot hide code that runs', () => {
   it.each(['/* ok */ eval(atob(x))', 'const a = 2\n  * eval(atob(x))'])('%s', (text) => {
     expect(rules('a.js', text)).toContain('code/run-decoded-text');

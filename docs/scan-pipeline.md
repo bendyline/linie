@@ -38,6 +38,7 @@ keeps a check busy for 30 seconds is stopped and reported as not checked, so a c
 They look for:
 
 - risky code patterns and high-entropy strings
+- regular expressions in JavaScript and TypeScript that [can take far too long](#slow-regular-expressions)
 - secrets
 - hidden or misleading Unicode
 - text that tries to instruct an AI reviewer
@@ -67,7 +68,73 @@ decides whether [`git` may run](security-model.md#git-and-github) in a repositor
 
 The rules live in `packages/engine/src/analyzers`. When one changes, `version.test.ts` asks for a new version number, so
 old results are never mistaken for new ones. Try a change on several real projects before keeping it: a rule that is
-usually wrong teaches people to ignore the rest.
+usually wrong teaches people to ignore the rest. [Which flaws Linie looks for](finding-flaws.md) says what is covered, what is
+missing and how to add a check.
+
+### Slow regular expressions
+
+Some patterns can read the same text in several ways, and JavaScript tries them all before it gives up. There are two rules:
+
+| Rule | Example | What it takes |
+| --- | --- | --- |
+| `weakness/slow-regex` | `(a+)+$` | Each further character multiplies the time. Some 40 are enough for hours |
+| `weakness/slow-regex-long-text` | `^\s*(.+?)\s*:` | Three or more parts in a row can read the same character, so the time grows at least with the cube of the length. It takes thousands of characters. A search that can start anywhere counts as one part |
+
+`slow-regex.ts` finds them in two steps:
+
+1. It turns the pattern into a graph and looks for such loops.
+2. It writes a text for them, and counts the steps that a small matcher of our own takes on it as the text grows. Only if they
+   grow as fast as the rule says is it a finding, which then shows the text.
+
+It never runs a pattern from a scanned file. All limits are counts of steps and not times, so a file gets the same answer on
+every computer.
+
+It reads patterns between slashes and in calls of `RegExp`. There it puts texts together from their parts, such as a constant of the same
+file in a template. For a part that only running the program tells, it takes a letter, and then the finding has low confidence.
+
+Tried on 60,338 files of installed packages, it reports 50 patterns of the first kind, in 116 files, and 84 of the second, in 233 files. On
+the texts that it wrote, V8 confirms all but one of the 134. The time of that one grows with the cube only up to 700 characters. A file
+takes less than half a millisecond on average.
+
+It passes over patterns:
+
+- whose time grows with the square of the length, such as `\s+$` in a search. They are too common to list each one.
+- that are not in the file, or come from a call.
+- with the `v` flag, or longer than 5,000 characters.
+- that are left in a file once 50 million steps are spent.
+- in other languages.
+
+### Guards that are easy to get around
+
+A guard is a check or a cleaning step that should stop something from outside. `guards.ts` looks for those that let it through, in
+JavaScript and TypeScript:
+
+| Rule | Example | What gets past it |
+| --- | --- | --- |
+| `weakness/path-start` | `!file.startsWith(root)` | `/data/app-secret`, when the folder is `/data/app` |
+| `weakness/incomplete-escaping` | `.replace(/"/g, '\\"')` | `\"`, because the two backslashes cancel each other out. Also escaping that stops after the first match, or undoes `&amp;` before the rest |
+| `weakness/removed-once` | `.replace(/\.\.\//g, '')` | `....//a`, which becomes `../a` |
+| `weakness/address-part` | `origin.endsWith('example.com')` | `other-example.com` |
+| `weakness/script-address` | `/^javascript:/i.test(href)` | `java` and `script:` with a tab between them, which browsers skip |
+| `weakness/wide-range` | `[A-z]` | <code>[ \ ] ^ _ `</code>, which stand between the capitals and the small letters |
+
+Where the code says enough, the check tries it. It works out what a chain of `replace` calls makes of a tricky text, or whether a pattern
+finds it, and the finding shows that text. `replacements.ts` and the matcher for slow patterns do this. Nothing from the file runs. On
+41,904 texts for 1,987 chains, the result was the same as in V8.
+
+That proves what comes out, and not that it does harm. Whether the text can come from someone else is for a model or a person to say, so
+most of these findings have low confidence.
+
+On 135,879 files of installed packages, it reports 78 different lines in 199 files. 49 of them are about escaping. A file takes a few
+microseconds on average.
+
+It passes over:
+
+- a chain with a part that is not fixed in the same file, such as a function as the second argument.
+- a path check next to anything that looks like care for the separator, such as `root + sep` or `file[root.length]`.
+- a path check that lets something in instead of refusing it, unless the folder comes from a function such as `path.resolve`.
+- what is left in a file once 10 million steps are spent.
+- other languages.
 
 ## Documents
 

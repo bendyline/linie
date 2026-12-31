@@ -158,9 +158,10 @@ export class SourceText {
 
   /** The line at an offset, or the part near the match when the line is long. */
   #around(offset: number): string {
-    const start = this.text.lastIndexOf('\n', offset - 1) + 1;
-    const newline = this.text.indexOf('\n', offset);
-    const end = newline === -1 ? this.text.length : newline;
+    // Searching the text for the ends of the line would take a file of one long line too long.
+    const line = this.lineAt(offset);
+    const start = this.#lineStarts[line - 1] as number;
+    const end = (this.#lineStarts[line] ?? this.text.length + 1) - 1;
     if (end - start <= MAX_EVIDENCE) return this.text.slice(start, end);
     return this.text.slice(Math.max(start, offset - 40), Math.min(end, offset + MAX_EVIDENCE));
   }

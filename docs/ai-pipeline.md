@@ -79,7 +79,7 @@ those projects took about a sixth longer. `{"recheck": "off"}` in a `--strategy`
 ## Options that are off
 
 These came from the same 53 findings. Each is a setting for a `--strategy` file and an arm of Liniebench, and changes nothing until
-it is set. [The results](liniebench.md#results) do not settle yet whether one should be on.
+it is set. [The results](liniebench.md#results) are not strong enough to turn one on for everybody. `answers` comes closest.
 
 | Setting | What it does |
 | --- | --- |
@@ -105,6 +105,9 @@ files around uses that:
 - **What can come of it is a note, and nothing else.** The model still has to quote a line of code that is there. A wrong or hostile
   answer can at worst lead to a note that points at a line that prevents nothing.
 - A new answer has the model look again at the findings it could help with, in the next scan with a model.
+
+On squisq, 11 of 40 wrong findings got a note this way, where 2 had one before, and none of the 10 real ones did. On three small
+projects made for this, one of three real flaws got a note too. So read the line that a note names before you set a finding aside.
 
 ## Reading the wording
 

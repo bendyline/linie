@@ -146,7 +146,7 @@ of `product` about 20 more for each case.
 | `dev` | Trying prompts and strategies: 25 files, 18 projects, 8 system cases on one host and 10 decoys, and for wording 16 pairs and 8 decoys. Never for official scores, because the prompts were tuned on it. |
 | `test` | Official scores: 19 files, 10 projects and 10 decoys so far, in nine languages and GitHub workflows, and for wording 8 pairs and 4 decoys. Do not tune on it. |
 | `holdout` | Published scores: 8 files, 4 projects and 3 decoys, private, in `linie-internal/liniebench`. Use it with `--set <folder>`. |
-| `real-dev`, `real` | Published flaws of open-source packages, before and after the fix. Private too, 28 each. Tune on the first, and confirm on the second. |
+| `real-dev`, `real` | Published flaws of open-source packages, before and after the fix. Private too, 29 and 28. Tune on the first, and confirm on the second. The results below are from when both had 28. |
 
 **The fixtures contain working flaws.** Never run them or install their packages.
 
@@ -353,6 +353,20 @@ Then the model judged the 50 findings about the code of squisq again: 40 wrong o
 On `choir-scores` and `choir-badges`, which were made for it, `long-callers` puts a note on 4 of 4 wrong claims and on neither
 flaw. `product` has no note there.
 
+**What the user answered about similar findings**, on the same day and with the same model, one trial. For squisq, each finding was
+shown the answers about the others, and never its own. How many get a note:
+
+| Cases | Arm | Wrong claims | Real flaws |
+| --- | --- | --- | --- |
+| The 50 findings about squisq | `product` | 2 of 40 | 0 of 10 |
+| | `similar-answers`, with only three answers kept | 8 of 40 | 0 of 10 |
+| | `similar-answers`, with all of them | 11 of 40 | 0 of 10 |
+| `stable-forms`, `race-posters` and `garden-links`, made for it | `files-only` | 0 of 10 | 0 of 3 |
+| | `similar-answers` | 7 of 10 | 1 of 3 |
+
+With all answers, 10 claims about squisq gained a note and 1 lost it (p = 0.01). In 9 of the 11 notes, the line is the one that
+settles the claim. The other two name a limit that the data does not pass.
+
 What this says:
 
 - **Qwen 3.8 has to think.** Told to answer at once, it often repeats its instructions and reports nothing, with any build of the
@@ -393,6 +407,10 @@ What this says:
   answer. Of the 40 wrong claims, 14 come down to two facts that are far from the code in question: the parser and the
   converters refuse input beyond a limit, and one place catches the errors of every template. Others depend on who writes the
   data. No file that calls the code shows either.
+- **Answers about similar findings help, and they can mislead.** They bring the first clear gain in notes on squisq. But squisq gave the
+  idea, and many of its answers say nearly the same, so another project may gain less. In `stable-forms`, the model put a note on the
+  real flaw. It was shown that the route comes before the check, and still went by the answer, which says that no such name gets
+  through.
 - **Try an idea on a real project too.** Squisq showed that `long-callers` took a list of imports for a use. The cases made for
   it have short lists, and all had passed.
 

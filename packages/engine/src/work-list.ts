@@ -291,9 +291,10 @@ function fencedBlocks(text: string): { kind: string; lines: string[] }[] {
 function fieldsOf(lines: readonly string[]): Map<string, string> {
   const fields = new Map<string, string>();
   for (const [index, line] of lines.entries()) {
-    const [, name, value = ''] = /^\s*([a-z ]+?)\s*:\s*(.*?)\s*$/i.exec(line) ?? [];
+    const [, name, rest = ''] = /^([a-z][a-z ]*)\s*:(.*)$/i.exec(line.trim()) ?? [];
     if (!name) continue;
-    const key = name.toLowerCase();
+    const key = name.trimEnd().toLowerCase();
+    const value = rest.trim();
     if (key === 'note') {
       fields.set(key, [value, ...lines.slice(index + 1)].join('\n').trim());
       break;

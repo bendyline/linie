@@ -107,7 +107,11 @@ const KeySchema = z.strictObject({
   /** Where a flaw from a real project comes from. Our own cases have none. */
   source: z
     .strictObject({
-      advisory: z.string().regex(/^GHSA(?:-[a-z0-9]{4}){3}$/),
+      /** Left out for a flaw that was fixed without one. */
+      advisory: z
+        .string()
+        .regex(/^GHSA(?:-[a-z0-9]{4}){3}$/)
+        .optional(),
       published: z.iso.date(),
       repository: z.string(),
       before: z.string(),

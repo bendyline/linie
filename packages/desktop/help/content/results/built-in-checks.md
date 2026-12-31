@@ -109,9 +109,21 @@ Mistakes in code that often become vulnerabilities:
 | Certificate checks turned off | All code |
 | A secret made with `Math.random` | JavaScript |
 | Electron settings that let a web page run programs and read files | JavaScript |
+| A regular expression that a short text can keep busy for hours, or a long one for minutes | JavaScript |
+| A check of a path that a folder with a similar name also passes | JavaScript |
+| Escaping or cleaning that leaves something dangerous in the text | JavaScript |
+| A check of a web address that other addresses also pass | JavaScript |
+| A range such as `[A-z]`, which holds more than letters | JavaScript |
 
 Comments do not count. These checks cannot follow where a value comes from, so many such findings are harmless. A
 [review with AI](../start/the-buttons.md) tells them apart better.
+
+For a slow regular expression, the finding shows a text that it is slow on. Linie works this out without running the
+expression. It matters where the text can come from someone else. If it takes a long text, a limit on the
+length is enough.
+
+For a check or a cleaning step that is easy to get around, the finding shows a text that gets past it. What comes out of
+that text is certain. Whether it does harm depends on where the text comes from and what happens to it next.
 
 ## Things that run by themselves
 
