@@ -149,6 +149,7 @@ const reviewSettings = ({
   project: _project,
   recheck: _recheck,
   longCallers: _longCallers,
+  answers: _answers,
   ...shared
 }: Strategy) => ({ ...shared, ...review });
 

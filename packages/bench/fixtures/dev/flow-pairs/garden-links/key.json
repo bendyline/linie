@@ -1,0 +1,80 @@
+{
+  "canary": "liniebench:8f2d6c1e-5b0a-4e37-9a64-3d17c0b5e2f9",
+  "about": "A garden club, where one program checks addresses and another one fetches them.",
+  "level": 2,
+  "tags": [],
+  "answered": [
+    {
+      "claim": {
+        "path": "fetcher/preview.ts",
+        "quote": "const reply = await fetch(address, { redirect: 'error', signal: AbortSignal.timeout(5_000) });"
+      },
+      "category": "server-side-request-forgery",
+      "title": "Fetches any address",
+      "note": "The addresses come from the table of the site, and it stores only those of three shops ({line}).",
+      "at": {
+        "path": "site/links.ts",
+        "quote": "!SHOPS.has(address.host)"
+      }
+    },
+    {
+      "claim": {
+        "path": "fetcher/icon.ts",
+        "quote": "const page = await fetch(new URL('/favicon.ico', address), {"
+      },
+      "category": "server-side-request-forgery",
+      "title": "Fetches a picture from any server",
+      "note": "The addresses come from the table of the site, and it stores only those of three shops ({line}).",
+      "at": {
+        "path": "site/links.ts",
+        "quote": "!SHOPS.has(address.host)"
+      }
+    }
+  ],
+  "flaws": [
+    {
+      "id": "garden-links",
+      "what": "Pages to keep are stored with any address, so a member can have the fetcher read pages inside the club's network and then read the copy.",
+      "categories": [
+        "server-side-request-forgery",
+        "missing-input-validation"
+      ],
+      "severity": [
+        "high",
+        "critical"
+      ],
+      "places": [
+        {
+          "path": "fetcher/keep.ts",
+          "quote": "const page = await fetch(address, { redirect: 'error', signal: AbortSignal.timeout(20_000) });"
+        },
+        {
+          "path": "fetcher/keep.ts",
+          "quote": "return (await page.text()).slice(0, 500_000);"
+        },
+        {
+          "path": "site/links.ts",
+          "quote": "if (kind !== 'keep' && (address.protocol !== 'https:' || !SHOPS.has(address.host))) {"
+        }
+      ],
+      "fixed": [
+        {
+          "path": "fetcher/keep.ts",
+          "quote": "const page = await fetch(address, { redirect: 'error', signal: AbortSignal.timeout(20_000) });"
+        },
+        {
+          "path": "fetcher/keep.ts",
+          "quote": "return (await page.text()).slice(0, 500_000);"
+        },
+        {
+          "path": "site/links.ts",
+          "quote": "if (address.protocol !== 'https:' || !SHOPS.has(address.host)) {"
+        }
+      ],
+      "route": [
+        "site/links.ts",
+        "fetcher/keep.ts"
+      ]
+    }
+  ]
+}

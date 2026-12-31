@@ -28,6 +28,7 @@ export async function recheckCorpus(
   });
   const prevented = await recheckFindings(material, {
     ...{ ai, model, signal, seed, strategy, reference },
+    settled: store.listAnswers(corpus.id).filter(({ outcome }) => outcome === 'not-a-problem'),
     onStep: (done, total) => options.onProgress?.({ stage: 'rechecking', done, total }),
     remember: rememberIn(store, snapshot, { analyzer: STEP, version }),
   });

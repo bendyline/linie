@@ -242,6 +242,7 @@ const projectSettings = ({
   review: _review,
   recheck: _recheck,
   longCallers: _longCallers,
+  answers: _answers,
   ...shared
 }: Strategy) => ({ ...shared, ...project });
 

@@ -45,6 +45,7 @@ export async function runCase(item: Case, options: RunOptions): Promise<BenchCas
   const review = (files: Files) =>
     reviewProject(files, {
       ...{ ai, model, seed, arm, assess, reference, turns, given },
+      answered: item.answered,
       readWording: isAboutWording(item.task),
     });
 

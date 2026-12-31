@@ -1,0 +1,14 @@
+{
+  "label": "similar-answers-qwen38",
+  "about": "Does it help the second look with the files around to see what the user kept about similar findings, with Qwen 3.8 27B thinking? Three projects in which one program checks what another one uses. Look at the notes: wrong claims should get one, and the flaw should not, although the answers sound as if they fit it.",
+  "runs": [
+    {
+      "name": "answers",
+      "set": "dev",
+      "cases": ["stable-forms", "race-posters", "garden-links"],
+      "models": ["mlx:qwen3.8-27b-q4"],
+      "arms": ["files-only", "similar-answers"],
+      "trials": 1
+    }
+  ]
+}

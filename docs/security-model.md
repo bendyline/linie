@@ -121,6 +121,8 @@ A work list also comes back, from an agent that read hostile code and may have o
 - Each answer is shown beside what Linie sees itself, before anything is kept. A kept answer hides no finding and changes no
   severity, count or exit code.
 - The user dismisses findings one at a time. Nothing is chosen for them.
+- A model sees kept answers only with [a setting that is off](ai-pipeline.md#answers-about-similar-findings), fenced like the code. They
+  can lead to a note on a model's own finding, with a line of code that Linie looked up. They cannot take a finding away.
 
 ## Showing hostile files
 

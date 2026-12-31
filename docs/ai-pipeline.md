@@ -69,11 +69,42 @@ HIGH  Fetches any address
 
 The last two came on 30 December 2026, after somebody had worked through 53 findings about squisq, of which 43 were wrong. Of the
 51 that a model had made, 11 had never been looked at again, because their files were too long, and nobody was told. Linie had
-also missed all of the 1,185 imports from one package to another. Now it asks about all 51, and finds 1,152 of the imports. What
-that does for the notes is not measured yet. The files in Liniebench are short, so it cannot tell.
+also missed all of the 1,185 imports from one package to another. Now it asks about all 51, and finds 1,152 of the imports. That
+did not add notes: Qwen 3.8 27B puts one on 2 of the 40 wrong findings about code, before and after. Most of the others depend on
+a limit in a distant file, or on who writes the data, and the files around do not show it.
 
 In [Liniebench](liniebench.md#results), with Qwen 4 35B, 22 of 48 wrong claims got a note, and 1 of 42 real flaws. Reviews of
 those projects took about a sixth longer. `{"recheck": "off"}` in a `--strategy` file leaves the step out.
+
+## Options that are off
+
+These came from the same 53 findings. Each is a setting for a `--strategy` file and an arm of Liniebench, and changes nothing until
+it is set. [The results](liniebench.md#results) do not settle yet whether one should be on.
+
+| Setting | What it does |
+| --- | --- |
+| `{"severity": "by-reach"}` | Severity goes by who can cause the problem and what they gain |
+| `{"overload": "by-size"}` | The second look at a claim about time, memory or a crash asks how large the input has to be, what refuses it, and who catches the error |
+| `{"review": {"steering": "quoted"}}` | A model that says a file tries to influence its reviewer has to quote the text. The finding is at that line, and there is none if the text is not in the file |
+| `{"longCallers": "where-used"}` | When every file that uses the one with a finding is too long to show, the look with the files around gets the lines around the use, from up to three of them |
+| `{"answers": "similar"}` | The same look also gets what the user kept about similar findings, and the code that it points at |
+
+### Answers about similar findings
+
+Often one fact settles many findings: a parser refuses input beyond a limit, or one place catches the errors of all plugins. Linie
+asks about each finding by itself, and the file with that fact may be far away. Somebody who works through a
+[work list](architecture.md#reports) finds it, and names it with file and line. With `{"answers": "similar"}`, the look with the
+files around uses that:
+
+- **Only answers that the user kept count**, and of those only *not a problem*, about another finding of the same kind.
+- **An answer is a hint at where to look.** Linie finds the lines that it names, as `path:line`, and shows the code around up to four
+  of them, in a quarter of the room. Lines that several answers name come first, and answers about files nearby weigh more. An
+  answer that names no line of a file that is there is left out.
+- **The answer itself is shown as data**, like the code, with at most three of them in one question. The model is told that it is
+  about another claim and can be wrong.
+- **What can come of it is a note, and nothing else.** The model still has to quote a line of code that is there. A wrong or hostile
+  answer can at worst lead to a note that points at a line that prevents nothing.
+- A new answer has the model look again at the findings it could help with, in the next scan with a model.
 
 ## Reading the wording
 

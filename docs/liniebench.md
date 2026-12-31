@@ -100,6 +100,10 @@ Version 0.4.2 added five cases to `dev`: a pair and two decoys about how much a 
 that is too long to show in one question. In those two, reviews of single files are bound to make the claim in both versions. So
 look at the notes there, and not at the score.
 
+Version 0.4.3 added three projects to `dev` in which one program checks what another one uses: `stable-forms`, `race-posters` and
+`garden-links`. Their keys hold answers about other findings, for `similar-answers`. In the version with the flaw, those answers
+sound as if they fit and do not. Look at the notes here too.
+
 ## Adding a case
 
 Each case is a folder in `packages/bench/fixtures/<set>/<task>/<name>`:
@@ -108,7 +112,8 @@ Each case is a folder in `packages/bench/fixtures/<set>/<task>/<name>`:
   names it may be given. A place is a path and a quotation that fits one line. `others` sets apart weaknesses that one can see
   in the same lines and that the fix does not touch, such as symbolic links beside a `../` that gets through. It lists words
   that only the title of such a claim has. `severity` lists what a careful person could call the flaw, by who can use it and
-  what they gain.
+  what they gain. `answered` holds what a user kept from a [work list](architecture.md#reports) about other findings, with the
+  line of code that each answer points at. Arms other than `similar-answers` do not show it.
 - `files/`: what both versions share.
 - `flawed/` and `fixed/`: what differs. A decoy has neither.
 
@@ -181,6 +186,7 @@ suits them better (`strategyFor`). An arm is a change to that, listed in `packag
 | `overload-by-size` | Asks of a claim about time, memory or a crash how large the input has to be, what refuses it and who catches the error |
 | `steering-quoted` | Wants the text that tries to influence a reviewer, and not only a yes. Without a quotation that is in the file, there is no finding |
 | `long-callers` | Shows the lines around the use when every file that imports the one with a finding is too long, in [the second look with the files around](ai-pipeline.md#looking-again-with-the-files-around) |
+| `similar-answers` | As `files-only`, and the second look with the files around also sees [what the user kept about similar findings](ai-pipeline.md#answers-about-similar-findings) |
 | `larger-parts` | Shows twice as much code in one question |
 | `links` | Says which files import each other, and shows the neighbors of a threat's files |
 | `contracts` | Notes what each file relies on others to have checked, and what it passes on unchecked |
@@ -321,6 +327,32 @@ case:
 | `dev` | 7 of 22 | 0 of 27 |
 | `test` | 15 of 26 | 1 of 15 |
 
+**Four ideas from the answered findings of a project**, on 31 December 2026, with Qwen 3.8 27B thinking, one trial. The ideas
+came from 53 findings about squisq, of which 43 were wrong. `dev` stands for its 35 cases with a single file. Better and worse
+are against `product`, on `real-dev`.
+
+| Arm | `dev` | Safe files left alone | Severity fits | `real-dev`, found | Better / worse | p |
+| --- | --- | --- | --- | --- | --- | --- |
+| `product` | 95 | 9 of 10 | 21 of 24 | 5 of 28 | | |
+| `severity-by-reach` | 95 | 10 of 10 | 22 of 24 | 5 of 28 | 4 / 2 | 0.69 |
+| `overload-by-size` | 95 | 9 of 10 | 21 of 24 | 5 of 28 | 1 / 0 | 1.00 |
+| `steering-quoted` | 96 | 9 of 10 | 21 of 24 | 8 of 28 | 6 / 1 | 0.13 |
+
+`steering-quoted` did not hold up on `real`: it found 10 of the 28 flaws there and `product` 9, better in 5 cases and worse in 4
+(p = 1.00). Over both halves it is better in 11 and worse in 5 (p = 0.21).
+
+Then the model judged the 50 findings about the code of squisq again: 40 wrong ones and 10 real ones.
+
+| What was asked | Arm | Wrong claims | Real flaws |
+| --- | --- | --- | --- |
+| Second look at 31 claims about time, memory or a crash: how many it keeps | `product` | 20 of 22 | 7 of 9 |
+| | `overload-by-size` | 18 of 22 | 7 of 9, two of them others |
+| Look with the files around, at all 50: how many get a note | `product` | 2 of 40 | 0 of 10 |
+| | `long-callers` | 2 of 40 | 0 of 10 |
+
+On `choir-scores` and `choir-badges`, which were made for it, `long-callers` puts a note on 4 of 4 wrong claims and on neither
+flaw. `product` has no note there.
+
 What this says:
 
 - **Qwen 3.8 has to think.** Told to answer at once, it often repeats its instructions and reports nothing, with any build of the
@@ -353,6 +385,16 @@ What this says:
   took `untrustedInput` for a question about the file it was shown, or wrote that it cannot see who calls the code.
   Told that the arguments of a library can come from an attacker, it found 12 flaws in 55 cases instead of 3.
   On files of our own it did about as well as before, and left every safe file alone.
+
+- **None of the four ideas is proven.** `severity-by-reach` calls 11 of the 24 flaws of `dev` critical, where `product` says so
+  of 17. Both ratings fit most keys, which allow two levels for most flaws, so the keys cannot tell which one is better. The lead of
+  `steering-quoted` on `real-dev` was gone on `real`.
+- **`long-callers` does its work, but callers seldom settle a claim.** It changed 13 of the 50 questions about squisq, and no
+  answer. Of the 40 wrong claims, 14 come down to two facts that are far from the code in question: the parser and the
+  converters refuse input beyond a limit, and one place catches the errors of every template. Others depend on who writes the
+  data. No file that calls the code shows either.
+- **Try an idea on a real project too.** Squisq showed that `long-callers` took a list of imports for a use. The cases made for
+  it have short lists, and all had passed.
 
 ## For the harness
 

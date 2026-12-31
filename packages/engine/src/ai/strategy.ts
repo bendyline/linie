@@ -140,6 +140,11 @@ export const StrategySchema = z.strictObject({
    * `where-used` shows the lines around the place where such a file uses it.
    */
   longCallers: z.enum(['left-out', 'where-used']).default('left-out'),
+  /**
+   * For the same second look, what to do with answers from work lists that the user kept. `similar`
+   * shows those that call another finding of the same kind no problem, and the lines they point at.
+   */
+  answers: z.enum(['left-out', 'similar']).default('left-out'),
   review: ReviewSchema.prefault({}),
   project: ProjectSchema.prefault({}),
 });

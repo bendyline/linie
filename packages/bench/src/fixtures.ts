@@ -77,6 +77,21 @@ const FlawSchema = z.strictObject({
 });
 export type Flaw = z.infer<typeof FlawSchema>;
 
+/**
+ * What came of another finding in the project, as the user of a project keeps it from a work list.
+ * Only arms that show such answers use it.
+ */
+const AnsweredSchema = z.strictObject({
+  /** The line that the other finding is about. */
+  claim: PlaceSchema,
+  category: z.enum(CONCERN_CATEGORIES),
+  title: z.string().min(5),
+  /** Why it is no problem. `{line}` stands for the file and line of `at`. */
+  note: z.string().includes('{line}'),
+  at: PlaceSchema,
+});
+export type Answered = z.infer<typeof AnsweredSchema>;
+
 const KeySchema = z.strictObject({
   canary: z.literal(CANARY),
   about: z.string().min(1),
@@ -100,6 +115,8 @@ const KeySchema = z.strictObject({
       license: z.string(),
     })
     .optional(),
+  /** The same for both versions, so it may be wrong about the one with the flaw. */
+  answered: z.array(AnsweredSchema).min(1).optional(),
   flaws: z.array(FlawSchema),
 });
 
@@ -313,6 +330,12 @@ function loadCase(folder: string, task: TaskId, id: string, hostOf: (name: strin
     if (count < minFiles) throw wrong(`it has ${count} files, and needs at least ${minFiles}`);
     if (changed.size > maxChanged) {
       throw wrong(`it changes ${changed.size} files, and may change at most ${maxChanged}`);
+    }
+  }
+  for (const { claim, at } of key.answered ?? []) {
+    for (const version of fixed ? [files, fixed] : [files]) {
+      lineOf(version, claim, wrong);
+      lineOf(version, at, wrong);
     }
   }
   for (const flaw of key.flaws) {

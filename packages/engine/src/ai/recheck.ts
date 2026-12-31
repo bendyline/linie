@@ -1,6 +1,15 @@
 import { hash } from 'node:crypto';
 import { HashSchema, PreventerSchema } from '@bendyline/linie';
 import { z } from 'zod';
+import {
+  ANSWERED_TASK,
+  type Hint,
+  type Settled,
+  type Similar,
+  hintsIn,
+  showAnswers,
+  similarTo,
+} from './answered.ts';
 import { type Asker, SYSTEM, ask, fence } from './ask.ts';
 import { judgingParts, optionalParts } from './concerns.ts';
 import { usesOf } from './imports.ts';
@@ -67,6 +76,7 @@ export function recheckVersion(strategy: Strategy, reference: Reference | null =
       ...[SYSTEM, RECHECK_TASK, RECHECK_JSON_SCHEMA, DEFAULT_STRATEGY.project.materialChars],
       DEFAULT_STRATEGY.thinking,
       ...optionalParts({ strategy, reference }),
+      ...(strategy.answers === 'similar' ? [ANSWERED_TASK] : []),
     ],
     settings(strategy),
     settings(DEFAULT_STRATEGY),
@@ -81,6 +91,16 @@ export interface RecheckOptions extends Asker {
     work: () => Promise<Answer>,
     isUsable: (answer: Answer) => boolean,
   ): Promise<Answer>;
+  /** Answers that call a finding no problem. Only used by strategies that show them. */
+  settled?: readonly Settled[] | undefined;
+}
+
+/** What is worked out once for all files. */
+interface Around {
+  links: Links;
+  sizeOf: SizeOf;
+  /** From answers about other findings. Empty unless the strategy shows them. */
+  hints: readonly Hint[];
 }
 
 /**
@@ -92,14 +112,21 @@ export async function recheckFindings(
   material: ProjectMaterial,
   options: RecheckOptions,
 ): Promise<Prevented[]> {
-  const links = linksOf(material.files);
-  const sizeOf = sizesIn(material);
+  const settled = options.strategy.answers === 'similar' ? (options.settled ?? []) : [];
+  const around: Around = {
+    links: linksOf(material.files),
+    sizeOf: sizesIn(material),
+    hints: hintsIn(
+      settled,
+      material.files.map(({ path }) => path),
+    ),
+  };
   const files = material.files.filter(({ findings }) => findings.length > 0);
   const prevented: Prevented[] = [];
   options.onStep?.(0, files.length);
   for (const [index, file] of files.entries()) {
     options.signal?.throwIfAborted();
-    prevented.push(...(await recheckFile(material, { links, sizeOf }, file, options)));
+    prevented.push(...(await recheckFile(material, around, file, options)));
     options.onStep?.(index + 1, files.length);
   }
   return prevented;
@@ -107,11 +134,15 @@ export async function recheckFindings(
 
 async function recheckFile(
   material: ProjectMaterial,
-  { links, sizeOf }: { links: Links; sizeOf: SizeOf },
+  { links, sizeOf, hints }: Around,
   file: ProjectFile,
   options: RecheckOptions,
 ): Promise<Prevented[]> {
   const { model, strategy } = options;
+  const claims = file.findings.map((finding) => ({
+    finding,
+    similar: similarTo({ ...finding, path: file.path }, hints),
+  }));
   const arrange = (room: number) => {
     // Of a file that is too long for one question, half the room goes to the lines around the claim.
     const isLong = sizeOf(file.path) > room;
@@ -122,7 +153,10 @@ async function recheckFile(
     return { room, isLong, own, paths };
   };
   const all = strategy.project.materialChars;
-  const usual = arrange(all);
+  const quarter = all / 4;
+  // All claims about a file are shown the same files, so that the model reads them only once.
+  const hasAnswers = claims.some(({ similar }) => similar.places.length > 0);
+  const usual = arrange(hasAnswers ? all - quarter : all);
   // A file that only passes its names on, such as an index, shows nothing about how it is used.
   const callers = (links.get(file.path)?.importedBy ?? []).filter(
     (path) =>
@@ -130,26 +164,40 @@ async function recheckFile(
   );
   const isCallerShown = callers.some((path) => usual.paths.includes(path));
   const longCallers = isCallerShown ? [] : callers.slice(0, MAX_LONG_CALLERS);
-  const { room, isLong, own, paths } = longCallers.length > 0 ? arrange(all * 0.75) : usual;
-  if (paths.length + longCallers.length === 1) return [];
+  const { room, isLong, own, paths } =
+    longCallers.length > 0 ? arrange(usual.room - quarter) : usual;
+  const isAlone = paths.length + longCallers.length === 1;
+  if (isAlone && !hasAnswers) return [];
   const together = showFiles(material, isLong ? paths.slice(1) : paths, isLong ? room - own : room);
-  const showFor = (line: number) => {
+  const showFor = (line: number, { answers, places }: Similar) => {
     const uses = longCallers.length > 0 ? usesIn(material, file.path, line, longCallers) : [];
+    // A file that is shown anyway needs no lines of its own.
+    const shown = new Set([...paths, ...uses.map((use) => use.path)]);
+    const elsewhere = places.filter(({ path }) => !shown.has(path));
+    // Of a long file, only the lines around the claim are shown, and what an answer names if it fits.
+    const here = [{ path: file.path, line }, ...places.filter(({ path }) => path === file.path)];
     const parts = [
-      showAround(material.read, uses, all - room),
-      ...(isLong ? [showAround(material.read, [{ path: file.path, line }], own)] : []),
+      showAround(material.read, uses, quarter),
+      showAround(material.read, elsewhere, quarter),
+      ...(isLong ? [showAround(material.read, here, own)] : []),
     ];
     // What does not change comes first, so that the model reads it only once.
     return {
-      blocks: [...together.blocks, ...parts.flatMap((part) => part.blocks)],
+      blocks: [
+        ...together.blocks,
+        ...parts.flatMap((part) => part.blocks),
+        ...(answers.length > 0 ? [showAnswers(answers)] : []),
+      ],
       lines: new Map([...parts.flatMap((part) => [...part.byFile]), ...together.lines]),
     };
   };
   const hashes = new Map(material.files.map((other) => [other.path, other.hash]));
 
   const prevented: Prevented[] = [];
-  for (const { line, rule, title, detail, evidence } of file.findings) {
-    const shown = showFor(line);
+  for (const { finding, similar } of claims) {
+    if (isAlone && similar.places.length === 0) continue;
+    const { line, rule, title, detail, evidence } = finding;
+    const shown = showFor(line, similar);
     // The file is not there any more, or not as it was.
     if (line > (shown.lines.get(file.path)?.length ?? 0)) continue;
     const task = [
@@ -157,6 +205,7 @@ async function recheckFile(
       `The claim is about line ${line} of ${JSON.stringify(file.path)}: ${JSON.stringify(evidence)}`,
       `Claim: ${JSON.stringify(`${title}. ${detail}`)}`,
       ...judgingParts(strategy, { rule }),
+      ...(similar.answers.length > 0 ? [ANSWERED_TASK] : []),
     ].join('\n\n');
     const answer = await options.remember(
       hash('sha256', JSON.stringify([model, task, shown.blocks])),

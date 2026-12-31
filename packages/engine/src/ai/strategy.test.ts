@@ -273,8 +273,11 @@ describe('a strategy', () => {
     expect(assessmentVersion(quoted)).toBe(assessmentVersion(DEFAULT_STRATEGY));
   });
 
-  it('leaves the reviews and the assessment alone when only long callers are shown', () => {
-    const shown = strategy({ longCallers: 'where-used' });
+  it.each([
+    ['long callers', { longCallers: 'where-used' }],
+    ['answers', { answers: 'similar' }],
+  ] as const)('leaves reviews and assessment alone when only %s are shown', (_name, changes) => {
+    const shown = strategy(changes);
     expect(fileReviewVersion(shown)).toBe(fileReviewVersion());
     expect(assessmentVersion(shown)).toBe(assessmentVersion(DEFAULT_STRATEGY));
     expect(recheckVersion(shown)).not.toBe(recheckVersion(DEFAULT_STRATEGY));

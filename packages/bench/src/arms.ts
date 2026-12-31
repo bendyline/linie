@@ -126,6 +126,12 @@ export const ARMS: readonly Arm[] = [
   arm('long-callers', 'Of callers that are too long to show, the lines around the use', {
     longCallers: 'where-used',
   }),
+  arm(
+    'similar-answers',
+    'As `files-only`, and what was said about similar findings is shown',
+    { answers: 'similar' },
+    false,
+  ),
   arm('explained', 'Questions say what each field of the answer is for', { fields: 'explained' }),
   arm('explained-first', 'As `explained`, but not where a claim is judged', {
     fields: 'first-look',
