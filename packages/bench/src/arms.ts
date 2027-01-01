@@ -3,6 +3,8 @@ import {
   type Given,
   OPTIONAL_TOOLS,
   type OptionalTool,
+  PROBE_IDS,
+  type ProbeId,
   type Strategy,
   type StrategyChanges,
   StrategySchema,
@@ -53,6 +55,10 @@ function oracle(id: string, label: string, kind: Oracle, changes: StrategyChange
 const toolsWithout = (...left: OptionalTool[]): StrategyChanges => ({
   project: { investigate: 'tools', tools: OPTIONAL_TOOLS.filter((tool) => !left.includes(tool)) },
 });
+
+/** As `files-only`, and then asks about the places where these kinds of flaws can be. */
+const probing = (id: string, label: string, ...probes: ProbeId[]) =>
+  arm(id, label, { review: { probes } }, false);
 
 export const ARMS: readonly Arm[] = [
   arm(PRODUCT, 'What people get'),
@@ -123,6 +129,12 @@ export const ARMS: readonly Arm[] = [
   arm('steering-quoted', 'Text that speaks to a reviewer has to be quoted', {
     review: { steering: 'quoted' },
   }),
+  probing('probes', 'As `files-only`, and asks about each place where a flaw can be', ...PROBE_IDS),
+  probing(
+    'probes-load',
+    'As `probes`, only for flaws that cost time, memory or the program',
+    ...(['slow-patterns', 'unlimited-work', 'deep-nesting', 'decompression', 'crash'] as const),
+  ),
   arm('long-callers', 'Of callers that are too long to show, the lines around the use', {
     longCallers: 'where-used',
   }),

@@ -17,6 +17,7 @@ export type {
   TurnToolCall,
   TurnToolResult,
 } from './port.ts';
+export { PROBE_IDS, PROBES, type Probe, type ProbeId } from './probes/catalog.ts';
 export { openReference, type Reference, type ReferenceHit } from './reference.ts';
 export type { KeptTurns, TurnLog } from './research/turns.ts';
 export {

@@ -67,6 +67,19 @@ describe('a strategy', () => {
     expect(assessmentVersion(project)).not.toBe(assessmentVersion(DEFAULT_STRATEGY));
   });
 
+  it('can ask about kinds of flaws that Linie knows, and about no others', () => {
+    const probes = (...ids: string[]) =>
+      StrategySchema.safeParse({ review: { probes: ids } }).data ?? null;
+    expect(DEFAULT_STRATEGY.review.probes).toEqual([]);
+    const [one, two] = [probes('decompression'), probes('decompression', 'passwords')];
+    if (!one || !two) throw new Error('They are known');
+    expect(new Set([DEFAULT_STRATEGY, one, two].map((each) => fileReviewVersion(each))).size).toBe(
+      3,
+    );
+    expect(assessmentVersion(one)).toBe(assessmentVersion(DEFAULT_STRATEGY));
+    expect(probes('all')).toBeNull();
+  });
+
   it('can look into threats with tools, and only with Linie’s own', () => {
     const tools = strategy({ project: { investigate: 'tools' } });
     expect(tools.project).toMatchObject({ toolCalls: 32 });

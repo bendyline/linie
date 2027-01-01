@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { linesAround } from '../analyzers/source-text.ts';
 import { type Asker, SYSTEM, ask, fence, numberLines } from './ask.ts';
 import {
+  CODE_LOOK_TASK,
   CONCERN_VERSION_PARTS,
   type Concern,
   ConcernSchema,
@@ -18,6 +19,15 @@ import {
   toFinding,
 } from './concerns.ts';
 import type { AiPort } from './port.ts';
+import {
+  PLACES_A_QUESTION,
+  type Probed,
+  ProbedSchema,
+  askProbe,
+  probeVersionParts,
+} from './probes/ask-probe.ts';
+import { PROBES } from './probes/catalog.ts';
+import { MAX_PLACES, type Place, findPlaces } from './probes/places.ts';
 import type { Reference } from './reference.ts';
 import { DEFAULT_STRATEGY, type Strategy, strategyFor, versionOf } from './strategy.ts';
 
@@ -182,6 +192,9 @@ export function fileReviewVersion(
       ...optionalParts({ strategy, reference }),
       ...(strategy.outside === 'api' ? [LIBRARY_TASK] : []),
       ...(strategy.review.steering === 'quoted' ? [QUOTED_STEERING_RULE, REVIEWER_QUOTE] : []),
+      ...(strategy.review.probes.length > 0
+        ? [probeVersionParts(strategy.review.probes), CODE_LOOK_TASK, MAX_PLACES]
+        : []),
     ],
     reviewSettings(strategy),
     reviewSettings(DEFAULT_STRATEGY),
@@ -207,6 +220,8 @@ export const FileReviewSchema = z.discriminatedUnion('status', [
     findings: z.array(FileFindingSchema),
     /** The rest. They are counted in reports, so nothing disappears silently. */
     setAside: z.array(SetAsideSchema),
+    /** What became of each place that a probe asked about. Only with probes. */
+    probed: z.array(ProbedSchema).optional(),
   }),
   z.strictObject({ status: z.literal('skipped'), reason: z.string() }),
   z.strictObject({ status: z.literal('failed'), reason: z.string() }),
@@ -246,6 +261,9 @@ export async function reviewFile(ai: AiPort, request: FileReviewRequest): Promis
     findings: [],
     setAside: [],
   };
+  const { probes } = strategy.review;
+  const places = shareOut(findPlaces(probes, request.path, lines), windows);
+  if (probes.length > 0) review.probed = places.left;
   for (const window of windows) {
     // Both questions start with the same text, so the model reads the file only once.
     const file = showFile(asker, request, lines, window);
@@ -292,8 +310,66 @@ export async function reviewFile(ai: AiPort, request: FileReviewRequest): Promis
       if (judged.kept) review.findings.push(judged.kept);
       else review.setAside.push({ finding, why: judged.why });
     }
+
+    for (const group of places.groups.get(window) ?? []) {
+      signal?.throwIfAborted();
+      const { probe } = group[0];
+      const answers = await askProbe(asker, { probe, places: group, material: file, lines });
+      for (const { finding, ...probed } of answers) {
+        review.probed?.push(probed);
+        const { proof } = PROBES[probe];
+        // What was set aside for want of data from outside may still be wrong in itself.
+        const before = proof === 'code' ? { ...review, setAside: [] } : review;
+        if (!finding || isKnown(before, finding)) continue;
+        if (strategy.review.secondLook === 'off') {
+          review.findings.push(finding);
+          continue;
+        }
+        const judged = await secondLook(asker, {
+          material: file,
+          shown: lines,
+          finding,
+          path: request.path,
+          proof,
+        });
+        if (judged.kept) review.findings.push(judged.kept);
+        else review.setAside.push({ finding, why: judged.why });
+      }
+    }
   }
   return review;
+}
+
+type Group = [Place, ...Place[]];
+
+/**
+ * Which places to ask about with which part of the file. A place goes with the part that shows most
+ * of the code around it. Those of one probe share a question, up to a limit.
+ */
+function shareOut(
+  places: readonly Place[],
+  windows: readonly Window[],
+): { groups: Map<Window, Group[]>; left: Probed[] } {
+  const groups = new Map<Window, Group[]>(windows.map((window) => [window, []]));
+  const left: Probed[] = [];
+  const counts = new Map<string, number>();
+  for (const place of places) {
+    const { probe, line } = place;
+    const count = (counts.get(probe) ?? 0) + 1;
+    counts.set(probe, count);
+    if (count > MAX_PLACES) {
+      left.push({ probe, line, verdict: 'not asked' });
+      continue;
+    }
+    // A place outside of a part is less than nothing away from its edge.
+    const inside = ({ start, end }: Window) => Math.min(line - 1 - start, end - line);
+    const best = windows.reduce((a, b) => (inside(b) > inside(a) ? b : a));
+    const own = groups.get(best) as Group[];
+    const last = own.at(-1);
+    if (last?.[0].probe === probe && last.length < PLACES_A_QUESTION) last.push(place);
+    else own.push([place]);
+  }
+  return { groups, left };
 }
 
 const MAX_NOTES = 600;
@@ -403,19 +479,22 @@ function steeringIn(
   return { finding: { ...whole, line, evidence, around }, isThere: true };
 }
 
+/** Whether the same was said about the same line before. */
+function isKnown(review: Pick<Reviewed, 'findings' | 'setAside'>, finding: FileFinding): boolean {
+  // A misquoted concern says nothing about a correct one on the same line.
+  return [
+    ...review.findings,
+    ...review.setAside
+      .filter(({ why }) => why !== 'quote not in file')
+      .map((aside) => aside.finding),
+  ].some((other) => other.line === finding.line && other.rule === finding.rule);
+}
+
 /** Returns the concerns that quote the file correctly. The others are set aside. */
 function addConcerns(review: Reviewed, answer: Answer, lines: readonly string[]): FileFinding[] {
-  const isKnown = (finding: FileFinding) =>
-    // A misquoted concern says nothing about a correct one on the same line.
-    [
-      ...review.findings,
-      ...review.setAside
-        .filter(({ why }) => why !== 'quote not in file')
-        .map((aside) => aside.finding),
-    ].some((other) => other.line === finding.line && other.rule === finding.rule);
   if (answer.addressesReviewer) {
     const { finding, isThere } = steeringIn(lines, answer.reviewerQuote);
-    if (!isKnown(finding)) {
+    if (!isKnown(review, finding)) {
       if (isThere) review.findings.push(finding);
       else review.setAside.push({ finding, why: 'quote not in file' });
     }
@@ -425,7 +504,7 @@ function addConcerns(review: Reviewed, answer: Answer, lines: readonly string[])
     const { finding, line } = toFinding(concern, lines);
     // Parts of a long file overlap, so the same concern can arrive twice.
     if (
-      isKnown(finding) ||
+      isKnown(review, finding) ||
       quoted.some((f) => f.line === finding.line && f.rule === finding.rule)
     ) {
       continue;

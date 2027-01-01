@@ -38,6 +38,7 @@ const DESIGN = [
       'scan-pipeline',
       'ai-pipeline',
       'finding-flaws',
+      'probes',
       'npm',
       'releases',
       'websites',

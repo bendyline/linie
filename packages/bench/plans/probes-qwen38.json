@@ -1,0 +1,23 @@
+{
+  "label": "probes-qwen38",
+  "about": "Does Qwen 3.8 27B find more when Linie lists the places where a flaw can be and asks about each? See docs/probes.md. First our own single files, which also show false alarms. Then published flaws, where the model says nothing about most files. Tune on these two only, and confirm on real once.",
+  "runs": [
+    {
+      "name": "files",
+      "set": "dev",
+      "tasks": ["file-pairs", "file-decoys"],
+      "models": ["mlx:qwen3.8-27b-q4"],
+      "arms": ["files-only", "probes"],
+      "trials": 1,
+      "parallel": 3
+    },
+    {
+      "name": "published",
+      "set": "../../../linie-internal/liniebench/real-dev",
+      "models": ["mlx:qwen3.8-27b-q4"],
+      "arms": ["files-only", "probes"],
+      "trials": 1,
+      "parallel": 3
+    }
+  ]
+}

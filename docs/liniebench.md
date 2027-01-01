@@ -185,6 +185,8 @@ suits them better (`strategyFor`). An arm is a change to that, listed in `packag
 | `severity-by-reach` | Has severity go by who can cause a problem and what they gain |
 | `overload-by-size` | Asks of a claim about time, memory or a crash how large the input has to be, what refuses it and who catches the error |
 | `steering-quoted` | Wants the text that tries to influence a reviewer, and not only a yes. Without a quotation that is in the file, there is no finding |
+| `probes` | As `files-only`, and asks about [one weakness at a time](probes.md), at each place where it can be |
+| `probes-load` | The same, only for flaws that cost time, memory or the program |
 | `long-callers` | Shows the lines around the use when every file that imports the one with a finding is too long, in [the second look with the files around](ai-pipeline.md#looking-again-with-the-files-around) |
 | `similar-answers` | As `files-only`, and the second look with the files around also sees [what the user kept about similar findings](ai-pipeline.md#answers-about-similar-findings) |
 | `larger-parts` | Shows twice as much code in one question |

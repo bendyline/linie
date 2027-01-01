@@ -78,8 +78,9 @@ those projects took about a sixth longer. `{"recheck": "off"}` in a `--strategy`
 
 ## Options that are off
 
-These came from the same 53 findings. Each is a setting for a `--strategy` file and an arm of Liniebench, and changes nothing until
-it is set. [The results](liniebench.md#results) are not strong enough to turn one on for everybody. `answers` comes closest.
+All but the last came from the same 53 findings. Each is a setting for a `--strategy` file and an arm of Liniebench, and changes nothing until
+it is set. [The results](liniebench.md#results) are not strong enough to turn one on for everybody. `answers` comes closest. `probes` has not
+been measured.
 
 | Setting | What it does |
 | --- | --- |
@@ -88,6 +89,7 @@ it is set. [The results](liniebench.md#results) are not strong enough to turn on
 | `{"review": {"steering": "quoted"}}` | A model that says a file tries to influence its reviewer has to quote the text. The finding is at that line, and there is none if the text is not in the file |
 | `{"longCallers": "where-used"}` | When every file that uses the one with a finding is too long to show, the look with the files around gets the lines around the use, from up to three of them |
 | `{"answers": "similar"}` | The same look also gets what the user kept about similar findings, and the code that it points at |
+| `{"review": {"probes": ["passwords"]}}` | After reading a file, the model is asked about one weakness at a time, and has to answer for each place where Linie sees that it can be ([probes](probes.md)) |
 
 ### Answers about similar findings
 

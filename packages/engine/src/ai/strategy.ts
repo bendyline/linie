@@ -1,6 +1,7 @@
 import { hash } from 'node:crypto';
 import { modelLabel } from '@bendyline/linie';
 import { z } from 'zod';
+import { PROBE_IDS } from './probes/catalog.ts';
 
 /**
  * How Linie puts questions to a model: how much it shows at once, how often it
@@ -45,6 +46,11 @@ const ReviewSchema = z.strictObject({
    * file. `quoted` wants the text, and without one that is in the file there is no finding.
    */
   steering: z.enum(['flagged', 'quoted']).default('flagged'),
+  /**
+   * Kinds of flaws to ask about once more, each at the places in the file where it can be. Linie
+   * finds the places, and the model has to answer for every one of them.
+   */
+  probes: z.array(z.enum(PROBE_IDS)).default([]),
 });
 
 const ProjectSchema = z.strictObject({

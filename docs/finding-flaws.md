@@ -53,6 +53,8 @@ use. How often it finds a flaw is what the benchmark says.
 
 - **Slow regular expressions in other languages.** Python, Java, PHP and others have the same problem. In JavaScript,
   [some patterns are passed over](scan-pipeline.md#slow-regular-expressions), above all those that only take the square of the length.
+  Of 18 advisories about slow patterns, 12 are about a square or another power. The probe `slow-patterns` lists those, also in Python,
+  and has a model find out what gets there ([probes](probes.md)).
 - **Most guards that fail do so in their logic**, which no fixed check sees. We read the 42 advisories behind the 9%. Many are ways out of
   one sandbox. We tried [our checks](scan-pipeline.md#guards-that-are-easy-to-get-around) on nine packages with a published flaw, and they
   find it in four. We had those nine in view while we wrote them, so expect less of new ones. One thing that they miss is a path check
@@ -112,7 +114,8 @@ support them:
 - What helped Qwen 3.8 on flaws of real packages was one sentence about who controls the arguments of a library (`library`): 22 against 5.
   On the files of `test` it did not help.
 
-So a list belongs in fixed checks, and in this file for us. Whoever changes what a model is asked adds a setting that is off, an arm in
+So a list belongs in fixed checks, and in this file for us. What we have not measured yet is asking about one weakness at the places where
+it can be, with an answer for each place. That is what [probes](probes.md) do, and they are off until we have. Whoever changes what a model is asked adds a setting that is off, an arm in
 the benchmark, and a measurement ([how](liniebench.md#strategies-and-arms)).
 
 ## When Linie missed something

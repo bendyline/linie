@@ -171,6 +171,16 @@ const SECOND_LOOK_TASK = `Task: check a claim that another reviewer made about t
 - "handled": the code already prevents the attack. Quote the part that does.
 - "speculative": the claim depends on something that is not shown, or no outside data reaches the line.`;
 
+/**
+ * For a flaw in how the code does something, such as a password that is kept as it is. No data from
+ * outside gets to such a line, so the task above would call every one of them speculative.
+ */
+export const CODE_LOOK_TASK = `Task: check a claim that another reviewer made about this code. Such claims are often wrong, so look for the evidence yourself. The claim is about how the code does something, so it is right or wrong without any data from outside.
+
+- "real": the code does what the claim says, somebody gains from it, and nothing shown prevents that. In entryQuote, copy the exact line that shows it.
+- "handled": the code already prevents the harm. Quote the part that does.
+- "speculative": nothing that matters depends on it, the code does not do what the claim says, or the claim depends on something that is not shown.`;
+
 const LIBRARY_HINT =
   'This may be code of a library. Then the arguments of a function that other code calls are data from outside, if the function is made to handle what others send. The claim is "real" if such input does harm although the function is used as it is meant to be used. Quote the line where the function receives it.';
 /**
@@ -272,13 +282,16 @@ export async function secondLook(
     path: string;
     /** The material shows other files too. */
     isProject?: boolean;
+    /** What makes the claim real: that data from outside gets there, or what the code does. */
+    proof?: 'input' | 'code';
   },
 ): Promise<Judgement> {
-  const { finding, path, isProject = false } = request;
+  const { finding, path, isProject = false, proof = 'input' } = request;
   const where = `line ${finding.line}${isProject ? ` of ${JSON.stringify(path)}` : ''}`;
   const { strategy, reference } = asker;
   const about = /second-look|both/.test(strategy.reference) && reference?.about(path, finding);
-  const isCareful = strategy.dependent === 'keep';
+  const isCareful = strategy.dependent === 'keep' && proof === 'input';
+  const task = proof === 'code' ? CODE_LOOK_TASK : isCareful ? CAREFUL_LOOK_TASK : SECOND_LOOK_TASK;
   const answer = await ask(asker, {
     schema: isCareful ? CarefulLookSchema : SecondLookSchema,
     jsonSchema: isCareful ? CAREFUL_LOOK_JSON_SCHEMA : SECOND_LOOK_JSON_SCHEMA,
@@ -287,8 +300,8 @@ export async function secondLook(
     parts: [
       request.material,
       ...(about ? [fence(asker, 'This is from a security reference.', about), REFERENCE_HINT] : []),
-      isCareful ? CAREFUL_LOOK_TASK : SECOND_LOOK_TASK,
-      ...(strategy.outside === 'api' && !isCareful ? [LIBRARY_HINT] : []),
+      task,
+      ...(strategy.outside === 'api' && task === SECOND_LOOK_TASK ? [LIBRARY_HINT] : []),
       ...judgingParts(strategy, finding),
       `The claim is about ${where}: ${JSON.stringify(finding.evidence)}`,
       `Claim: ${JSON.stringify(`${finding.title}. ${finding.detail}`)}`,
