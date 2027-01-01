@@ -151,6 +151,47 @@ describe('a review with probes', () => {
     });
   });
 
+  describe('of a slow pattern', () => {
+    const SLOW = 'export const isTag = (text) => /^(a+)+$/.test(text);\n';
+    const CERTAIN = 'That is certain, so do not judge the pattern';
+
+    it('tells the second look what Linie worked out', async () => {
+      const { ai, about } = fake({ places: [place(1, 'flaw')] });
+      const result = await probe(ai, SLOW, ['slow-patterns']);
+      expect(result.findings).toMatchObject([{ cwe: 'CWE-1333', line: 1 }]);
+      const [asked] = about('check a claim');
+      expect(asked?.prompt).toContain(CERTAIN);
+      expect(asked?.prompt).toContain('Here it is exponential: each further character');
+    });
+
+    it('is looked at again when somebody who did not know that set it aside', async () => {
+      const quote = SLOW.trim();
+      const concern = { line: 1, quote, category: 'denial-of-service', attack: 'Slow.' };
+      const first = { ...NOTHING, concerns: [{ ...concern, severity: 'high', title: 'Slow' }] };
+      const { ai, about } = fake({ places: [place(1, 'flaw')] }, 'speculative', first);
+      await probe(ai, SLOW, ['slow-patterns']);
+      const told = about('check a claim').map(({ prompt }) => prompt.includes(CERTAIN));
+      expect(told).toEqual([false, true]);
+    });
+
+    it('says nothing of the kind about other places', async () => {
+      const { ai, about } = fake({ places: [place(1, 'flaw')] });
+      await probe(ai, FILE, ['decompression']);
+      expect(about('check a claim')[0]?.prompt).not.toContain('certain');
+    });
+  });
+
+  it('puts what it says about one function into one finding', async () => {
+    const text =
+      'function save(name) {\n  mkdirSync(join(a, name));\n  writeFileSync(join(a, name));\n}\n';
+    const { ai, about } = fake({ places: [place(2, 'flaw'), place(3, 'flaw')] });
+    const result = await probe(ai, text, ['file-paths']);
+    expect(result.findings).toMatchObject([{ line: 2, alsoAt: [3] }]);
+    expect(result.probed?.map(({ verdict }) => verdict)).toEqual(['flaw', 'flaw']);
+    // Each line had a second look of its own.
+    expect(about('check a claim')).toHaveLength(2);
+  });
+
   it('does not raise again what the first question found', async () => {
     const concern = {
       ...{ line: 1, quote: 'const a = gunzipSync(body);', category: 'denial-of-service' },

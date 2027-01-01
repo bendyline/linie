@@ -26,8 +26,9 @@ import {
   askProbe,
   probeVersionParts,
 } from './probes/ask-probe.ts';
-import { PROBES } from './probes/catalog.ts';
+import { PROBES, type ProbeId } from './probes/catalog.ts';
 import { MAX_PLACES, type Place, findPlaces } from './probes/places.ts';
+import { mergeRepeats } from './probes/repeats.ts';
 import type { Reference } from './reference.ts';
 import { DEFAULT_STRATEGY, type Strategy, strategyFor, versionOf } from './strategy.ts';
 
@@ -264,6 +265,11 @@ export async function reviewFile(ai: AiPort, request: FileReviewRequest): Promis
   const { probes } = strategy.review;
   const places = shareOut(findPlaces(probes, request.path, lines), windows);
   if (probes.length > 0) review.probed = places.left;
+  const probeOf = new Map<FileFinding, ProbeId>();
+  const keep = (finding: FileFinding, probe: ProbeId) => {
+    review.findings.push(finding);
+    probeOf.set(finding, probe);
+  };
   for (const window of windows) {
     // Both questions start with the same text, so the model reads the file only once.
     const file = showFile(asker, request, lines, window);
@@ -318,11 +324,13 @@ export async function reviewFile(ai: AiPort, request: FileReviewRequest): Promis
       for (const { finding, ...probed } of answers) {
         review.probed?.push(probed);
         const { proof } = PROBES[probe];
-        // What was set aside for want of data from outside may still be wrong in itself.
-        const before = proof === 'code' ? { ...review, setAside: [] } : review;
+        const certain = certainOf(group.find(({ line }) => line === probed.line));
+        // What was set aside for want of data from outside may still be wrong in itself, and who set
+        // it aside did not know what Linie worked out.
+        const before = proof === 'code' || certain ? { ...review, setAside: [] } : review;
         if (!finding || isKnown(before, finding)) continue;
         if (strategy.review.secondLook === 'off') {
-          review.findings.push(finding);
+          keep(finding, probe);
           continue;
         }
         const judged = await secondLook(asker, {
@@ -330,14 +338,20 @@ export async function reviewFile(ai: AiPort, request: FileReviewRequest): Promis
           shown: lines,
           finding,
           path: request.path,
-          proof,
+          ...{ proof, certain },
         });
-        if (judged.kept) review.findings.push(judged.kept);
+        if (judged.kept) keep(judged.kept, probe);
         else review.setAside.push({ finding, why: judged.why });
       }
     }
   }
-  return review;
+  return { ...review, findings: mergeRepeats(review.findings, probeOf, lines) };
+}
+
+/** What to tell a second look about a place, if Linie worked something out about it. */
+function certainOf(place: Place | undefined): string | undefined {
+  const certain = place && PROBES[place.probe].certain;
+  return certain && place.known ? `${certain} Here it is ${place.known}.` : undefined;
 }
 
 type Group = [Place, ...Place[]];

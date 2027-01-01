@@ -17,6 +17,8 @@ A probe takes the noticing away from the model:
 3. **It answers for every line**: what comes in, what stops it, and then a verdict. Linie keeps the verdict for each place, also when there
    is no answer.
 4. **What it calls a flaw gets a second look**, like any other concern, and becomes a finding if it holds.
+5. **Repeats become one finding.** The same weakness in the same function is one finding that lists every line. Under a broad name, such as
+   denial of service, only claims of one probe are put together, and slow patterns never are.
 
 This differs from [handing the model a list](finding-flaws.md#do-not-hand-the-model-a-list), which we measured and which did not help. There,
 the model still had to find the place.
@@ -68,7 +70,8 @@ gains from it.
 
 The fixed check `slow-regex` reports patterns that a few dozen characters can stall, and passes over those that take the square of the
 length. A long text is slow for them too, but every project is full of them, and most only ever see a short line. So the probe lists them
-with how fast the time grows, and the model finds out what gets there. Of 18 advisories about slow patterns, 12 are about a square or
+with how fast the time grows, and the model finds out what gets there. The second look is told too that the growth is certain. Before, it
+argued that the pattern in squisq is fast, and threw out a claim that was right. Of 18 advisories about slow patterns, 12 are about a square or
 another power, and 2 about more than that.
 
 ## What we know so far
@@ -99,21 +102,21 @@ Qwen 3.8 27B, one trial, all 27 probes against `files-only`:
 | Cases | Arm | Score | Found | Chance | Safe files left alone | Questions |
 | --- | --- | --- | --- | --- | --- | --- |
 | `dev`, 35 files | `files-only` | 92 | 23 of 25 | – | 9 of 10 | 87 |
-| | `probes` | 90 | 24 of 25 | – | 8 of 10 | 221 |
+| | `probes` | 94 | 24 of 25 | – | 8 of 10 | 221 |
 | `real-dev`, 29 files | `files-only` | 17 | 5 of 29 | 3% | – | 88 |
-| | `probes` | 38 | 11 of 29 | 7% | – | 350 |
+| | `probes` | 41 | 12 of 29 | 7% | – | 350 |
 
-- **It probably helps on real code, and that is not proven.** On `real-dev` it is better in 6 cases and worse in 1 (p = 0.13). Read by hand, 2
-  of the 6 name another weakness at the same place. That leaves 9 flaws against 5.
-- **Our own cases are too easy to show a gain.** It is better in 1 and worse in 4 (p = 0.38). The flaw that only `probes` found was reported by
+These are the numbers after two changes that the first run led to: what the second look is told about slow patterns, and putting repeats
+together. Before, `probes` had 90 and 38. Only 7 answers are new, so this is no second measurement.
+
+- **It probably helps on real code, and that is not proven.** On `real-dev` it is better in 7 cases and worse in 1 (p = 0.07). Read by hand, 2
+  of the 7 name another weakness at the same place, and one is the squisq case that led to a change. `real` has to confirm it.
+- **Our own cases are too easy to show a gain.** It is better in 1 and worse in 2. The flaw that only `probes` found was reported by
   `files-only` too, five lines away, which is too far to count.
-- **It says more.** There are 8 wrong claims on `dev` instead of 2. Of the 8, 4 are the real flaw once more, at another line. On `real-dev` there
-  are 52 claims instead of 16, over both versions. Nobody has judged the ones that are not about the published flaw.
-- **Of the 18 flaws that it missed, 8 had no fitting question.** In 8 more, the model did not call the place a flaw. One was called a
-  flaw for the wrong reason and dropped, and one was called a flaw for the right reason and dropped by the second look.
-- **That one is the slow pattern in squisq.** The probe tells the model that Linie worked out the growth, and that this is certain. The model
-  then found the way in. The second look is not told, and argued wrongly that the pattern is fast. The fixed check `slow-regex` reports
-  this pattern whatever a model says.
+- **It says more.** There are 4 wrong claims on `dev` instead of 2. On `real-dev` there are 46 claims instead of 16, over both versions.
+  Nobody has judged the ones that are not about the published flaw.
+- **Of the 17 flaws that it missed, 8 had no fitting question.** In 8 more, the model did not call the place a flaw. One was called a
+  flaw for the wrong reason and dropped.
 
 ## Trying it
 

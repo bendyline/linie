@@ -284,9 +284,11 @@ export async function secondLook(
     isProject?: boolean;
     /** What makes the claim real: that data from outside gets there, or what the code does. */
     proof?: 'input' | 'code';
+    /** What Linie worked out by itself, so that it is not up for judgement. Its own words only. */
+    certain?: string | undefined;
   },
 ): Promise<Judgement> {
-  const { finding, path, isProject = false, proof = 'input' } = request;
+  const { finding, path, isProject = false, proof = 'input', certain } = request;
   const where = `line ${finding.line}${isProject ? ` of ${JSON.stringify(path)}` : ''}`;
   const { strategy, reference } = asker;
   const about = /second-look|both/.test(strategy.reference) && reference?.about(path, finding);
@@ -305,6 +307,7 @@ export async function secondLook(
       ...judgingParts(strategy, finding),
       `The claim is about ${where}: ${JSON.stringify(finding.evidence)}`,
       `Claim: ${JSON.stringify(`${finding.title}. ${finding.detail}`)}`,
+      ...(certain ? [certain] : []),
     ],
   });
   if (typeof answer === 'string') return { kept: null, why: 'no usable answer' };

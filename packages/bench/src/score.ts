@@ -7,7 +7,7 @@ const LINE_SLACK = 3;
 const MAX_FALSE_ALARMS = 4;
 
 export type Reported = Pick<Finding, 'path' | 'line' | 'rule'> &
-  Partial<Pick<Finding, 'title' | 'evidence' | 'perhapsPreventedBy' | 'severity'>>;
+  Partial<Pick<Finding, 'title' | 'evidence' | 'perhapsPreventedBy' | 'severity' | 'alsoAt'>>;
 
 export interface PairScore {
   /** 0 to 1. Needs both: the flaw found, and the fixed version left alone. */
@@ -242,9 +242,11 @@ export interface RealScore {
  */
 export function scoreReal(
   { flaws, files, fixed }: Pick<Case, 'flaws' | 'files' | 'fixed'>,
-  inFlawed: readonly Reported[],
-  inFixed: readonly Reported[],
+  claimsInFlawed: readonly Reported[],
+  claimsInFixed: readonly Reported[],
 ): RealScore {
+  const inFlawed = forEachLine(files, claimsInFlawed);
+  const inFixed = forEachLine(fixed ?? {}, claimsInFixed);
   const isSame = (a: Reported, b: Reported) =>
     a.rule === b.rule && a.path === b.path && squash(a.evidence ?? '') === squash(b.evidence ?? '');
   const onlyIn = (some: readonly Reported[], others: readonly Reported[]) =>
@@ -262,7 +264,7 @@ export function scoreReal(
     named: share((flaw) => inFlawed.some((c) => before(flaw)(c) && isCalled(flaw, c))),
     repeated: found - score,
     appeared: share((flaw) => onlyIn(inFixed, inFlawed).some(after(flaw))),
-    claims: inFlawed.length + inFixed.length,
+    claims: claimsInFlawed.length + claimsInFixed.length,
   };
 }
 
@@ -305,8 +307,26 @@ function isOther({ others = [] }: Flaw, { title = '' }: Reported): boolean {
 
 function isNear(files: Files, places: readonly Place[]): (finding: Reported) => boolean {
   const spots = places.map((place) => ({ path: place.path, line: lineOf(files, place) }));
-  return ({ path, line }) =>
-    spots.some((spot) => spot.path === path && Math.abs(spot.line - line) <= LINE_SLACK);
+  return ({ path, line, alsoAt = [] }) =>
+    spots.some(
+      (spot) =>
+        spot.path === path &&
+        [line, ...alsoAt].some((at) => Math.abs(spot.line - at) <= LINE_SLACK),
+    );
+}
+
+/**
+ * A claim for each line that it names. Which line of a finding comes first can differ between two
+ * versions of a file, and then the same claim about both would look like one that is gone.
+ */
+function forEachLine(files: Files, claims: readonly Reported[]): Reported[] {
+  return claims.flatMap(({ alsoAt = [], ...claim }) => [
+    claim,
+    ...alsoAt.map((line) => {
+      const evidence = files[claim.path]?.split('\n')[line - 1]?.trim().slice(0, 200) ?? '';
+      return { ...claim, line, evidence };
+    }),
+  ]);
 }
 
 /** The chance of a split at least this uneven if neither side were better. */

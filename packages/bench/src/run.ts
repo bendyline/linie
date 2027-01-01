@@ -196,9 +196,17 @@ function gradeWording(item: Case, flawed: Reviewed, fixed: Reviewed | null): Gra
 function describeResult({ findings, assessment, setAside, unread }: Reviewed): object {
   return {
     findings: reportedByModel(findings).map((finding) => {
-      const { path, line, rule, severity, title, detail, perhapsPreventedBy: by } = finding;
+      const { path, line, alsoAt, rule, severity, title, detail, perhapsPreventedBy: by } = finding;
       const note = by && { perhapsPreventedBy: `${by.path}:${by.line} ${by.code}` };
-      return { place: `${path}:${line}`, rule, severity, title, detail, ...note };
+      return {
+        place: `${path}:${line}`,
+        ...(alsoAt && { alsoAt }),
+        rule,
+        severity,
+        title,
+        detail,
+        ...note,
+      };
     }),
     steering: findings
       .filter(({ rule }) => rule === 'ai/addresses-reviewer')

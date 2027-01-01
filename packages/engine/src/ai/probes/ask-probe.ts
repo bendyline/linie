@@ -45,7 +45,7 @@ const LIBRARY =
 
 /** Everything here that shapes an answer, for versioning. */
 export const probeVersionParts = (probes: readonly ProbeId[]): unknown[] => [
-  ...[TASK, HOW_TO_ANSWER, LIBRARY, ANSWER_JSON_SCHEMA, PLACES_A_QUESTION],
+  ...[TASK, HOW_TO_ANSWER, LIBRARY, ANSWER_JSON_SCHEMA, PLACES_A_QUESTION, 'repeats merged'],
   ...probes.map((id) => {
     const { places, onlyWith, ...rest } = PROBES[id];
     return [id, String(places), String(onlyWith), rest];

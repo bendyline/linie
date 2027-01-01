@@ -177,6 +177,14 @@ describe('a flaw from a real project', () => {
     expect(scoreReal(item, [], [])).toMatchObject({ score: 0 });
   });
 
+  it('counts a claim about several lines once, and looks at each line', () => {
+    const far = { ...claim('one', 1), alsoAt: [9] };
+    expect(scoreReal(item, [far], [])).toMatchObject({ score: 1, found: 1, claims: 1 });
+    // The fixed version gets the same claim, only after another line. So it did not go away.
+    const still = { ...claim('one', 1), alsoAt: [8] };
+    expect(scoreReal(item, [other], [still])).toMatchObject({ score: 0, found: 1, repeated: 1 });
+  });
+
   it('shows how much is luck, from claims that appear with the fix', () => {
     const result = scoreReal(item, [], [claim('mergeSafely(input)')]);
     expect(result).toMatchObject({ score: 0, appeared: 1 });

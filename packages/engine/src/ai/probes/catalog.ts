@@ -27,6 +27,11 @@ export interface Probe {
   /** What settles that a place is fine. */
   fine: readonly string[];
   /**
+   * What Linie worked out about every place by itself. A second look is told, with what Linie knows
+   * about the one place. Otherwise it argues about that again, and can get it wrong.
+   */
+  certain?: string;
+  /**
    * What makes a claim real. With `input`, data from outside has to get to the place. With `code`,
    * the way the code does it is the flaw, such as a password that is stored as it is.
    */
@@ -69,6 +74,8 @@ export const PROBES = defined({
       'The text comes from the program, its settings or its developer.',
       'The text is one short line of something that the program itself wrote.',
     ],
+    certain:
+      'Linie itself worked out how the time of this regular expression grows with the text. That is certain, so do not judge the pattern, and do not reject the claim for how it explains the pattern. Judge only whether a long text from outside can reach it.',
     proof: 'input',
   },
   'unlimited-work': {
