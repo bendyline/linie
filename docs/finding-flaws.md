@@ -115,8 +115,8 @@ support them:
   On the files of `test` it did not help.
 
 So a list belongs in fixed checks, and in this file for us. Asking about one weakness at the places where it can be, with an
-answer for each place, is something else. That is what [probes](probes.md) do. In their first measurement they found more published flaws and
-made more wrong claims, so they are still off. Whoever changes what a model is asked adds a setting that is off, an arm in
+answer for each place, is something else. That is what [probes](probes.md) do. They found more of the published flaws that
+they were tuned on, and hardly any more of the others, so they are still off. Whoever changes what a model is asked adds a setting that is off, an arm in
 the benchmark, and a measurement ([how](liniebench.md#strategies-and-arms)).
 
 ## When Linie missed something

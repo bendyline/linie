@@ -86,8 +86,8 @@ export function parseCommit(id: string, data: Buffer): CommitObject {
   const header = end === -1 ? text : text.slice(0, end);
   const tree = /^tree ([0-9a-f]{40,64})$/m.exec(header)?.[1];
   if (!tree) throw new LinieError(`Commit ${id} is damaged`);
-  const author = /^author (.*) <[^>]*> (\d+) [+-]\d{4}$/m.exec(header);
-  const committer = /^committer .* <[^>]*> (\d+) [+-]\d{4}$/m.exec(header);
+  const author = whoAndWhen(header, 'author');
+  const committer = whoAndWhen(header, 'committer');
   const message = end === -1 ? '' : text.slice(end + 2);
   return {
     id,
@@ -95,12 +95,31 @@ export function parseCommit(id: string, data: Buffer): CommitObject {
     parents: [...header.matchAll(/^parent ([0-9a-f]{40,64})$/gm)]
       .slice(0, MAX_PARENTS)
       .map((match) => match[1] as string),
-    author: (author?.[1] ?? '').trim().slice(0, GIT_TEXT_CHARS),
-    time: Number(committer?.[1] ?? author?.[2] ?? 0),
-    authored: Number(author?.[2] ?? committer?.[1] ?? 0),
+    author: (author?.name ?? '').trim().slice(0, GIT_TEXT_CHARS),
+    time: committer?.time ?? author?.time ?? 0,
+    authored: author?.time ?? committer?.time ?? 0,
     subject: subjectOf(message),
     message: message.slice(0, MESSAGE_CHARS),
   };
+}
+
+/**
+ * Reads a line such as `author Ada <ada@example.com> 1700000000 +0000`, or null when it is damaged.
+ *
+ * The line can be as long as a whole object. One pattern for all of it would try every ` <` as the
+ * start of the address and read on from each, which takes hours for a line of some megabytes. So
+ * this reads it from the end, where the time is, and passes over each part once.
+ */
+function whoAndWhen(header: string, field: 'author' | 'committer') {
+  const start = `\n${header}`.indexOf(`\n${field} `);
+  if (start === -1) return null;
+  const end = header.indexOf('\n', start);
+  const line = header.slice(start + field.length + 1, end === -1 ? undefined : end);
+  const when = /> (\d+) [+-]\d{4}$/.exec(line);
+  if (!when) return null;
+  const address = line.lastIndexOf(' <', when.index);
+  if (address === -1 || line.slice(address, when.index).includes('>')) return null;
+  return { name: line.slice(0, address), time: Number(when[1]) };
 }
 
 /** The first line of what a commit says. */

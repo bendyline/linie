@@ -1,8 +1,8 @@
 # Asking about one weakness at a time
 
 How Linie can go through the [CWE list](https://cwe.mitre.org) with a model: it finds the places in the code where a weakness can be,
-and has the model answer for each of them. This is off: in its [first measurement](#what-a-model-makes-of-it) it found
-more published flaws and made more wrong claims, and the gain is not certain. Written on 31 December 2026, measured on 1 January 2027.
+and has the model answer for each of them. This is off: it found more flaws in the cases it was tuned on, and
+[hardly any more in others](#what-a-model-makes-of-it), for three times the questions. Written on 31 December 2026, measured on 1 January 2027.
 
 ## Why
 
@@ -105,18 +105,45 @@ Qwen 3.8 27B, one trial, all 27 probes against `files-only`:
 | | `probes` | 94 | 24 of 25 | – | 8 of 10 | 221 |
 | `real-dev`, 29 files | `files-only` | 17 | 5 of 29 | 3% | – | 88 |
 | | `probes` | 41 | 12 of 29 | 7% | – | 350 |
+| `real`, 28 files | `files-only` | 39 | 11 of 28 | 18% | – | 82 |
+| | `probes` | 43 | 12 of 28 | 18% | – | 260 |
 
-These are the numbers after two changes that the first run led to: what the second look is told about slow patterns, and putting repeats
-together. Before, `probes` had 90 and 38. Only 7 answers are new, so this is no second measurement.
+The numbers on `dev` and `real-dev` are from after two changes that the first run led to: what the second look is told about slow
+patterns, and putting repeats together. Before, `probes` had 90 and 38. `real` was run once, after the changes, and nothing was tuned on it.
 
-- **It probably helps on real code, and that is not proven.** On `real-dev` it is better in 7 cases and worse in 1 (p = 0.07). Read by hand, 2
-  of the 7 name another weakness at the same place, and one is the squisq case that led to a change. `real` has to confirm it.
+- **The gain on `real-dev` did not hold up on `real`.** On `real-dev` it is better in 7 cases and worse in 1 (p = 0.07). On `real` it is better
+  in 1 and worse in none (p = 1.00), and that one names another weakness at the same place. Both name 9 of the 28 published flaws there.
+- **Both sets together do not settle it.** It is better in 8 and worse in 1 (p = 0.04), but the probes were tuned on half of these cases.
+  Without the 3 that name another weakness, it is 5 and 1 (p = 0.22).
+- **Asking at a place is often not enough.** On `real`, 7 of the flaws that `files-only` missed had a fitting question, and 1 was found. On
+  `real-dev` it was 7 of 16. The other 10 on `real` had no fitting question.
 - **Our own cases are too easy to show a gain.** It is better in 1 and worse in 2. The flaw that only `probes` found was reported by
   `files-only` too, five lines away, which is too far to count.
-- **It says more.** There are 4 wrong claims on `dev` instead of 2. On `real-dev` there are 46 claims instead of 16, over both versions.
-  Nobody has judged the ones that are not about the published flaw.
-- **Of the 17 flaws that it missed, 8 had no fitting question.** In 8 more, the model did not call the place a flaw. One was called a
+- **It says more.** There are 4 wrong claims on `dev` instead of 2. Over both versions, there are 46 claims
+  instead of 16 on `real-dev`, and 48 instead of 25 on `real`. Nobody has judged the ones that are not about the published flaw.
+- **Of the 17 flaws that it missed on `real-dev`, 8 had no fitting question.** In 8 more, the model did not call the place a flaw. One was called a
   flaw for the wrong reason and dropped.
+
+### Slow patterns alone
+
+With `slow-patterns` as the only probe, `dev` stays at 23 flaws and 26 claims, for 1 more question. On `real-dev` it finds 6 flaws instead of
+5, for 11 more questions and 6 more claims. The sixth is the squisq case, whose pattern the fixed check reports too. Only 5 of the 118 files
+there hold a slow pattern, so they say little about false alarms.
+
+So we took 30 files of squisq and Linie at random, out of 110 that hold squares and nothing faster. A reader judged their 54 places before the
+model did, from the code and the limits around it:
+
+| Can a long text from outside get there? | Places | Reported | Left alone |
+| --- | --- | --- | --- |
+| Yes | 35 | 32 | 3 |
+| Only in theory, or for about a second | 7 | 4 | 3 |
+| No | 12 | 5 | 7 |
+
+- **The model judges this well.** Of the 41 that it reported, 32 can be reached. In a plain list of all 54, it would be 35.
+- **It does not say which ones matter.** It called 37 of the 41 medium. Most clean up spaces at the end of a text, and need tens of thousands
+  of spaces in one place.
+- **It costs too much to be on for everybody.** The 30 files took 76 questions and 74 minutes. All 110 would take four to five hours and bring
+  about 150 findings. So it is for somebody who wants to look for this on purpose.
 
 ## Trying it
 

@@ -413,8 +413,8 @@ What this says:
   idea, and many of its answers say nearly the same, so another project may gain less. In `stable-forms`, the model put a note on the
   real flaw. It was shown that the route comes before the check, and still went by the answer, which says that no such name gets
   through.
-- **Asking place by place looks promising.** With Qwen 3.8, `probes` scores 41 on `real-dev`, and `files-only` 17 (p = 0.07). It asks four times
-  as much and makes more wrong claims ([details](probes.md#what-a-model-makes-of-it)).
+- **Asking place by place did not hold up.** With Qwen 3.8, `probes` scores 41 on `real-dev`, and `files-only` 17 (p = 0.07). On `real` it is
+  43 and 39 (p = 1.00). It asks three to four times as much and makes more claims ([details](probes.md#what-a-model-makes-of-it)).
 - **Try an idea on a real project too.** Squisq showed that `long-callers` took a list of imports for a use. The cases made for
   it have short lists, and all had passed.
 
