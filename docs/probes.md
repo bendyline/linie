@@ -1,7 +1,8 @@
 # Asking about one weakness at a time
 
 How Linie can go through the [CWE list](https://cwe.mitre.org) with a model: it finds the places in the code where a weakness can be,
-and has the model answer for each of them. This is off, because no model has been measured with it yet. Written on 31 December 2026.
+and has the model answer for each of them. This is off: in its [first measurement](#what-a-model-makes-of-it) it found
+more published flaws and made more wrong claims, and the gain is not certain. Written on 31 December 2026, measured on 1 January 2027.
 
 ## Why
 
@@ -72,8 +73,10 @@ another power, and 2 about more than that.
 
 ## What we know so far
 
-**No model has been asked yet.** These numbers say whether Linie would ask at the right place, and nothing about the answers. A flaw counts
-as reached when a probe with a fitting category asks within three lines of it, as the [benchmark](liniebench.md) counts a finding.
+### Where Linie asks
+
+These numbers say whether Linie asks at the right place, and nothing about the answers. A flaw counts as reached when
+a probe with a fitting category asks within three lines of it, as the [benchmark](liniebench.md) counts a finding.
 
 | Cases | Flaws | Reached |
 | --- | --- | --- |
@@ -88,6 +91,29 @@ as reached when a probe with a fitting category asks within three lines of it, a
 - **It roughly doubles the questions.** Without test files, that is 429 more for the 303 files of Linie and 1,566 more for the 1,402 files of
   squisq, before the second looks. About half of the files have no such place.
 - **Places without an answer are kept.** Beyond 40 of one kind in a file, the rest are marked as not asked. The app does not show this yet.
+
+### What a model makes of it
+
+Qwen 3.8 27B, one trial, all 27 probes against `files-only`:
+
+| Cases | Arm | Score | Found | Chance | Safe files left alone | Questions |
+| --- | --- | --- | --- | --- | --- | --- |
+| `dev`, 35 files | `files-only` | 92 | 23 of 25 | – | 9 of 10 | 87 |
+| | `probes` | 90 | 24 of 25 | – | 8 of 10 | 221 |
+| `real-dev`, 29 files | `files-only` | 17 | 5 of 29 | 3% | – | 88 |
+| | `probes` | 38 | 11 of 29 | 7% | – | 350 |
+
+- **It probably helps on real code, and that is not proven.** On `real-dev` it is better in 6 cases and worse in 1 (p = 0.13). Read by hand, 2
+  of the 6 name another weakness at the same place. That leaves 9 flaws against 5.
+- **Our own cases are too easy to show a gain.** It is better in 1 and worse in 4 (p = 0.38). The flaw that only `probes` found was reported by
+  `files-only` too, five lines away, which is too far to count.
+- **It says more.** There are 8 wrong claims on `dev` instead of 2. Of the 8, 4 are the real flaw once more, at another line. On `real-dev` there
+  are 52 claims instead of 16, over both versions. Nobody has judged the ones that are not about the published flaw.
+- **Of the 18 flaws that it missed, 8 had no fitting question.** In 8 more, the model did not call the place a flaw. One was called a
+  flaw for the wrong reason and dropped, and one was called a flaw for the right reason and dropped by the second look.
+- **That one is the slow pattern in squisq.** The probe tells the model that Linie worked out the growth, and that this is certain. The model
+  then found the way in. The second look is not told, and argued wrongly that the pattern is fast. The fixed check `slow-regex` reports
+  this pattern whatever a model says.
 
 ## Trying it
 

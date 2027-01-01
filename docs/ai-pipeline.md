@@ -79,8 +79,8 @@ those projects took about a sixth longer. `{"recheck": "off"}` in a `--strategy`
 ## Options that are off
 
 All but the last came from the same 53 findings. Each is a setting for a `--strategy` file and an arm of Liniebench, and changes nothing until
-it is set. [The results](liniebench.md#results) are not strong enough to turn one on for everybody. `answers` comes closest. `probes` has not
-been measured.
+it is set. [The results](liniebench.md#results) are not strong enough to turn one on for everybody. `answers` comes closest. `probes` found more
+published flaws in [its first measurement](probes.md#what-a-model-makes-of-it), and made more wrong claims.
 
 | Setting | What it does |
 | --- | --- |
