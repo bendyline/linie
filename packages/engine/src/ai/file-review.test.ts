@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import { findQuote, findSentence } from './concerns.ts';
-import { reviewFile, splitIntoWindows } from './file-review.ts';
+import { askAboutLines, reviewFile, splitIntoWindows } from './file-review.ts';
 import type { AiPort, AiRequest } from './port.ts';
+import { DEFAULT_STRATEGY } from './strategy.ts';
 
 const CONCERN = {
   line: 2,
@@ -242,5 +244,24 @@ describe('findQuote', () => {
   });
   it('refuses a quotation too short to prove anything', () => {
     expect(findQuote(lines, '}', 4)).toBeNull();
+  });
+});
+
+describe('askAboutLines', () => {
+  it('shows the part of a long file that holds most of the lines', async () => {
+    const ai = fake({ ok: true });
+    const schema = z.object({ ok: z.boolean() });
+    const text = Array.from({ length: 2_000 }, (_, index) => `const value${index} = 1;`).join('\n');
+    const answer = await askAboutLines(
+      { ai, model: 'm', strategy: DEFAULT_STRATEGY },
+      { path: 'long.js', text, at: [3, 1_500, 1_510] },
+      { schema, jsonSchema: z.toJSONSchema(schema), maxTokens: 50, parts: ['Task: look.'] },
+    );
+    expect(answer).toEqual({ ok: true });
+    const prompt = ai.requests[0]?.prompt ?? '';
+    expect(prompt).toContain('1500: const value1499 = 1;');
+    expect(prompt).toContain('1510: ');
+    expect(prompt).not.toContain('\n3: ');
+    expect(prompt.endsWith('Task: look.')).toBe(true);
   });
 });

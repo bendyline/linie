@@ -211,6 +211,8 @@ what they need, the same for both versions of a case, and never reach the harnes
 | `oracle-threat-depends`, `oracle-files-depends` | The same, and the second look keeps a weakness when code that is not shown decides whether an attacker reaches it (`depends`) |
 | `oracle-hypothesis` | The true threat, and finds the files with tools |
 | `gold-architecture` | How the host is built, and thinks of threats itself |
+| `oracle-place` | The lines around the fix of a flaw in a single file, and its kind. It is asked before and after the fix whether the flaw is there, and told that both are equally likely. That leaves little to notice, and much to judge |
+| `oracle-guard` | The same. When it answers that a check prevents the flaw, it is asked once more, to get around that check with real values |
 
 To try an idea: add a setting whose default is what happens today, add an arm that changes only that, and compare it with
 `product`. Look at cases won and lost, not only at the averages. Then:
@@ -369,6 +371,24 @@ shown the answers about the others, and never its own. How many get a note:
 With all answers, 10 claims about squisq gained a note and 1 lost it (p = 0.01). In 9 of the 11 notes, the line is the one that
 settles the claim. The other two name a limit that the data does not pass.
 
+**Pointing at the flaw**, with `oracle-place` on the 29 cases of `real-dev`, on 1 January 2027, one trial. Right means that the
+model called it a flaw before the fix and not after. Guessing gets a quarter of the cases right, and always giving the same
+answer none.
+
+| Model | Right | Wrong way round | Flaw in neither | Flaw in both | Right, and explains the published flaw | Seconds a question |
+| --- | --- | --- | --- | --- | --- | --- |
+| Qwen 3.8 27B | 9 of 29 | 0 | 17 | 3 | 7 | 212 |
+| Qwen 4 35B | 10 of 29 | 1 | 16 | 2 | 9 | 111 |
+
+Three cases ran at once, so the seconds include waiting. Each model is better in 4 cases (p = 1.00), and 6 are right with both.
+
+**Having it attack the check**, with `oracle-guard` on the same cases and first answers, on the same day, one trial:
+
+| Model | Right | Better / worse | p | Checks it got around before the fix | After the fix | Seconds a second question |
+| --- | --- | --- | --- | --- | --- | --- |
+| Qwen 3.8 27B | 13 of 29, from 9 | 4 / 0 | 0.13 | 4 of 13 | 2 of 22 | 321 |
+| Qwen 4 35B | 10 of 29, from 10 | 0 / 0 | 1.00 | 0 of 12 | 0 of 20 | 140 |
+
 What this says:
 
 - **Qwen 3.8 has to think.** Told to answer at once, it often repeats its instructions and reports nothing, with any build of the
@@ -415,6 +435,17 @@ What this says:
   through.
 - **Asking place by place did not hold up.** With Qwen 3.8, `probes` scores 41 on `real-dev`, and `files-only` 17 (p = 0.07). On `real` it is
   43 and 39 (p = 1.00). It asks three to four times as much and makes more claims ([details](probes.md#what-a-model-makes-of-it)).
+- **Judging is the limit for the local models, more than noticing.** Pointed at the lines and told the kind of flaw, both get about a
+  third of `real-dev` right, where 60% was set beforehand as the sign that noticing is the limit. Of the 24 flaws that Qwen 3.8 misses with
+  `files-only`, pointing gets it 6, and its explanation fits the published flaw in 4. `probes` had found those 4 too.
+- **They trust a check because it is there.** Before the fix, Qwen 3.8 answered "prevented" 13 times and Qwen 4 12 times. In 12 cases
+  each, they name a real check that does not cover the published attack. Ten of these cases are the same.
+- **Having a model attack the check is not proven, and slow.** Qwen 3.8 gains 4 cases. In 2 of them it names the published attack, in one
+  a part of it, and in one something else. Qwen 4 got around no check at all. In 3 cases each, they tried the published way in
+  and then argued that it does no harm or is not theirs to judge. In one of these, both agreed with a comment in the file that
+  says the code is safe. The question was written with the misses on `real-dev` in view, and was not tried on `real`.
+- **`oracle-place` is a little too strict.** Its lines stand around each change, and a few are only types or constants. Qwen 3.8 judged
+  such lines and not the code around them in 3 cases, and Qwen 4 in 5. Had all of those been right, they would have 12 and 15 of 29.
 - **Try an idea on a real project too.** Squisq showed that `long-callers` took a list of imports for a use. The cases made for
   it have short lists, and all had passed.
 

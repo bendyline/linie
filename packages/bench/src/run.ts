@@ -2,9 +2,10 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { BENCH_EVENT_PREFIX, type BenchCaseOutcome, type BenchEvent } from '@bendyline/gezel/eval';
 import type { AiPort, Reference } from '@bendyline/linie-engine/ai';
-import { type Arm, givenFor } from './arms.ts';
+import { type Arm, givenFor, isPointed, strategyOf } from './arms.ts';
 import { type Case, type Files, isAboutWording } from './fixtures.ts';
 import { PACK_SCHEMA_VERSION, PACK_VERSION } from './pack.ts';
+import { pointAtFlaw } from './point.ts';
 import { type Call, keepTurns, recordCalls } from './recording-port.ts';
 import { type Reviewed, reviewProject } from './review-project.ts';
 import {
@@ -52,8 +53,14 @@ export async function runCase(item: Case, options: RunOptions): Promise<BenchCas
   let graded: Graded | null = null;
   let crash: string | null = null;
   try {
-    const flawed = await review(item.files);
-    graded = grade(item, flawed, item.fixed && (await review(item.fixed)));
+    if (isPointed(arm)) {
+      const triesChecks = arm.oracle === 'guard';
+      const strategy = strategyOf(arm, model);
+      graded = await pointAtFlaw(item, { ai, model, seed, strategy, triesChecks });
+    } else {
+      const flawed = await review(item.files);
+      graded = grade(item, flawed, item.fixed && (await review(item.fixed)));
+    }
   } catch (error) {
     crash = (error as Error).message || 'It failed without saying why';
   }

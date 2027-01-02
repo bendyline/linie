@@ -1,7 +1,8 @@
 export { type Given, GivenSchema } from './assess.ts';
 export { CONCERN_CATEGORIES, type ConcernCategory, findQuote } from './concerns.ts';
 export { chatRequest, readChatReply } from './chat.ts';
-export { type FileReview, reviewFile } from './file-review.ts';
+export { fence } from './ask.ts';
+export { type FileReview, askAboutLines, reviewFile } from './file-review.ts';
 export { createGezelPort } from './gezel.ts';
 export { fromWireEvent, readTurnResult, runTurnAt, turnInput, turnOptions } from './turn.ts';
 export type {

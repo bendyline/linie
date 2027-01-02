@@ -6,9 +6,9 @@ import { dirname, join } from 'node:path';
 import { BenchCaseOutcomeSchema, parseBenchEventLine } from '@bendyline/gezel/eval';
 import type { AiPort } from '@bendyline/linie-engine/ai';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { findArm } from './arms.ts';
+import { appliesTo, findArm } from './arms.ts';
 import { contextWindow, createEndpointPort } from './endpoint-port.ts';
-import { CANARY, type Case, loadFixtures } from './fixtures.ts';
+import { CANARY, type Case, type Files, lineOf, loadFixtures } from './fixtures.ts';
 import { runLocal } from './local.ts';
 import { recordCalls } from './recording-port.ts';
 import { runCase, runPack } from './run.ts';
@@ -254,6 +254,139 @@ describe('a system case', () => {
     expect(() =>
       readFileSync(join(folder, 'm', 'oracle-threat', 'file-decoys', 'date-helpers-t0.json')),
     ).toThrow();
+  });
+});
+
+describe('pointing at a flaw', () => {
+  const item = find('thumbnail-command');
+
+  /** Answers each version with one verdict, and keeps what it was asked. */
+  async function pointed(before: string | null, after: string | null) {
+    const prompts: string[] = [];
+    const ai: AiPort = {
+      ...port(),
+      complete: async ({ prompt }) => {
+        const verdict = prompts.push(prompt) === 1 ? before : after;
+        const answer = { whatComesIn: 'x', whatStopsIt: 'none', explanation: 'Why.', verdict };
+        return { text: verdict ? JSON.stringify(answer) : 'I cannot tell.', truncated: false };
+      },
+    };
+    return { prompts, outcome: await runCase(item, { ...options('oracle-place'), ai }) };
+  }
+
+  it('asks once about each version, at the lines in the key, and gives nothing else away', async () => {
+    const { prompts, outcome } = await pointed('flaw', 'prevented');
+    expect(BenchCaseOutcomeSchema.parse(outcome)).toEqual(outcome);
+    expect(outcome).toMatchObject({
+      usable: true,
+      arm: 'oracle-place',
+      checks: [{ id: 'pair', score: 1 }, { score: 1 }, { score: 1 }],
+      metrics: { found: 1, repeated: 0, appeared: 0, answered: 1, questions: 2 },
+    });
+    const [flaw] = item.flaws;
+    const versions = [
+      [item.files, flaw?.places],
+      [item.fixed, flaw?.fixed],
+    ] as const;
+    for (const [index, [files, places]] of versions.entries()) {
+      const prompt = prompts[index] as string;
+      for (const place of places ?? []) {
+        expect(prompt).toContain(`- line ${lineOf(files as Files, place)}\n`);
+      }
+      expect(prompt).toContain('part of a command');
+      expect(prompt).toContain('Both are equally likely');
+      expect(prompt).not.toContain(flaw?.what);
+    }
+    // The task reads the same for both, or it would tell them apart.
+    const task = (prompt = '') =>
+      prompt.slice(prompt.indexOf('Task: ')).replaceAll(/- line \d+\n/g, '');
+    expect(task(prompts[0])).toBe(task(prompts[1]));
+  });
+
+  it.each([
+    // Whoever always says the same gets nothing.
+    ['flaw', 'flaw', { score: 0, found: 1, repeated: 1, appeared: 0 }],
+    ['harmless', 'not shown', { score: 0, found: 0, repeated: 0, appeared: 0 }],
+    ['prevented', 'flaw', { score: 0, found: 0, repeated: 0, appeared: 1 }],
+    // No answer is no proof that it saw the difference.
+    ['flaw', null, { score: 0, found: 1, repeated: 0, appeared: 0 }],
+    [null, 'flaw', { score: 0, found: 0, repeated: 0, appeared: 0 }],
+  ])('scores %s before the fix and %s after it', async (before, after, { score, ...metrics }) => {
+    const { outcome } = await pointed(before, after);
+    expect(outcome.checks[0]?.score).toBe(score);
+    expect(outcome.metrics).toMatchObject(metrics);
+    expect(outcome.metrics?.answered).toBe(before && after ? 1 : 0.5);
+  });
+
+  describe('and at the check that the model named', () => {
+    const CHECK = 'if (!allowed.has(name)) return;';
+
+    /** Answers the first question about each version, and then the one about its check. */
+    async function tried(first: readonly string[], second: readonly (string | null)[]) {
+      const prompts: string[] = [];
+      const [firsts, seconds] = [[...first], [...second]];
+      const ai: AiPort = {
+        ...port(),
+        complete: async ({ prompt }) => {
+          prompts.push(prompt);
+          const isSecond = prompt.includes('get around one check');
+          const verdict = (isSecond ? seconds : firsts).shift();
+          const answer = isSecond
+            ? { attempts: [], getsThrough: 'none', explanation: 'Why.', verdict }
+            : { whatComesIn: 'x', whatStopsIt: CHECK, explanation: 'My reasons.', verdict };
+          return { text: verdict ? JSON.stringify(answer) : 'I cannot tell.', truncated: false };
+        },
+      };
+      const outcome = await runCase(item, { ...options('oracle-guard'), ai });
+      expect(BenchCaseOutcomeSchema.parse(outcome)).toEqual(outcome);
+      return { prompts, outcome };
+    }
+
+    it('asks again in the same words for both versions, and passes on the check alone', async () => {
+      const { prompts, outcome } = await tried(
+        ['prevented', 'prevented'],
+        ['gets around it', 'holds'],
+      );
+      expect(outcome.checks[0]?.score).toBe(1);
+      expect(outcome.metrics).toMatchObject({ found: 1, repeated: 0, answered: 1, questions: 4 });
+      const again = prompts.filter((prompt) => prompt.includes('get around one check'));
+      expect(again).toHaveLength(2);
+      for (const prompt of again) {
+        expect(prompt).toContain(`\n${CHECK}\n`);
+        expect(prompt).toContain('Both are equally likely');
+        expect(prompt).not.toContain('My reasons.');
+        expect(prompt).not.toContain(item.flaws[0]?.what);
+      }
+      const task = (prompt = '') =>
+        prompt.slice(prompt.indexOf('Task: ')).replaceAll(/- line \d+\n/g, '');
+      expect(task(again[0])).toBe(task(again[1]));
+    });
+
+    it('asks the first question as `oracle-place` does, so that they share its answer', async () => {
+      const { prompts } = await tried(['flaw', 'harmless'], []);
+      expect(prompts).toEqual((await pointed('flaw', 'harmless')).prompts);
+    });
+
+    it.each([
+      // Whoever gets around every check has not seen the difference either.
+      ['prevented', 'gets around it', 'prevented', 'gets around it', 0, { repeated: 1 }],
+      ['prevented', 'holds', 'prevented', 'gets around it', 0, { appeared: 1 }],
+      ['flaw', null, 'prevented', 'gets around it', 0, { found: 1, repeated: 1 }],
+      ['flaw', null, 'prevented', 'holds', 1, { found: 1, answered: 1 }],
+      ['prevented', 'gets around it', 'prevented', 'not shown', 1, { found: 1 }],
+      ['prevented', 'gets around it', 'prevented', null, 0, { found: 1, answered: 0.5 }],
+    ])('scores %s, %s before and %s, %s after', async (a, a2, b, b2, score, metrics) => {
+      const { outcome } = await tried([a, b], a === 'prevented' ? [a2, b2] : [b2]);
+      expect(outcome.checks[0]?.score).toBe(score);
+      expect(outcome.metrics).toMatchObject(metrics);
+    });
+  });
+
+  it('is only for a single flaw in a single file', () => {
+    const arm = findArm('oracle-place');
+    expect(appliesTo(arm, item)).toBe(true);
+    expect(appliesTo(arm, find('date-helpers'))).toBe(false);
+    expect(appliesTo(arm, { ...item, flaws: [...item.flaws, ...item.flaws] })).toBe(false);
   });
 });
 

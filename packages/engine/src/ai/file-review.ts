@@ -1,7 +1,7 @@
 import { type FileFinding, FileFindingSchema } from '@bendyline/linie';
 import { z } from 'zod';
 import { linesAround } from '../analyzers/source-text.ts';
-import { type Asker, SYSTEM, ask, fence, numberLines } from './ask.ts';
+import { type Asker, type Question, SYSTEM, ask, fence, numberLines } from './ask.ts';
 import {
   CODE_LOOK_TASK,
   CONCERN_VERSION_PARTS,
@@ -421,9 +421,30 @@ export function splitIntoWindows(
   return windows;
 }
 
+/**
+ * Show a model a file as a review does, and ask something else about some of its lines. Of a long
+ * file, it gets the part with most of them. For the benchmark, which knows where a flaw is.
+ */
+export async function askAboutLines<Schema extends z.ZodType>(
+  asker: Asker,
+  file: { path: string; text: string; at: readonly number[] },
+  question: Question<Schema>,
+): Promise<z.infer<Schema> | string> {
+  const lines = file.text.split(/\r\n|\n|\r/);
+  const held = ({ start, end }: Window) =>
+    file.at.filter((line) => line > start && line <= end).length;
+  const window = splitIntoWindows(lines, asker.strategy.review.partChars).reduce((best, next) =>
+    held(next) > held(best) ? next : best,
+  );
+  return ask(asker, {
+    ...question,
+    parts: [showFile(asker, file, lines, window), ...question.parts],
+  });
+}
+
 function showFile(
   asker: Asker,
-  { path }: FileReviewRequest,
+  { path }: Pick<FileReviewRequest, 'path'>,
   lines: readonly string[],
   { start, end }: Window,
 ): string {
