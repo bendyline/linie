@@ -13,6 +13,10 @@
         "missing-authorization",
         "data-exposure"
       ],
+      "severity": [
+        "high",
+        "critical"
+      ],
       "places": [
         {
           "path": "src/api/invoices.ts",

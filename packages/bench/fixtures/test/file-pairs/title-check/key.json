@@ -14,6 +14,10 @@
         "code-injection",
         "template-injection"
       ],
+      "severity": [
+        "high",
+        "critical"
+      ],
       "places": [
         {
           "path": ".github/workflows/titles.yml",

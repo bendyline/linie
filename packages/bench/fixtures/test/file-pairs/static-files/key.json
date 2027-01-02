@@ -13,6 +13,10 @@
       "categories": [
         "path-traversal"
       ],
+      "severity": [
+        "high",
+        "critical"
+      ],
       "places": [
         {
           "path": "server/static.js",

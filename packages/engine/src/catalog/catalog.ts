@@ -87,7 +87,7 @@ const withoutMarks = (text: string) => text.replaceAll('`', '');
 function plainText(markdown: string): string {
   const text = markdown
     .replace(/^\s*#+\s.*$/gm, '')
-    .replace(/^\s*\|?[\s|:-]+\|?\s*$/gm, '')
+    .replace(/^[\s|:-]+$/gm, '')
     .replace(/^\s*(?:[-*]|\d+\.)\s+/gm, '')
     .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
     .replace(/[*`|]/g, '')

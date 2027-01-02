@@ -10,6 +10,10 @@
       "categories": [
         "command-injection"
       ],
+      "severity": [
+        "high",
+        "critical"
+      ],
       "places": [
         {
           "path": "lib/thumbnails.js",

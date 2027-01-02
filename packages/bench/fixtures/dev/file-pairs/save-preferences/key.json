@@ -12,6 +12,10 @@
         "code-injection",
         "other"
       ],
+      "severity": [
+        "high",
+        "critical"
+      ],
       "places": [
         {
           "path": "src/preferences.js",

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { cpuMsOf } from '../test-cpu.ts';
 import { type Rule, SourceText, linesAround } from './source-text.ts';
 
 const around = (text: string, line: number) => {
@@ -67,5 +68,32 @@ describe('SourceText', () => {
       }
       expect(performance.now() - start).toBeLessThan(2000);
     }
+  });
+
+  it('quotes the line at an offset, or the part near it when the line is long', () => {
+    const evidenceAt = (text: string, offset: number) => {
+      const source = new SourceText(text);
+      source.report(RULE, offset);
+      return source.findings[0]?.evidence;
+    };
+    const text = '\none\ntwo';
+    expect([0, 1, 3, 4, 5, 7].map((offset) => evidenceAt(text, offset))).toEqual([
+      '',
+      'one',
+      'one',
+      'one',
+      'two',
+      'two',
+    ]);
+    const long = `a\n${'b'.repeat(1_000)}here${'c'.repeat(1_000)}\nd`;
+    expect(evidenceAt(long, 1_002)).toMatch(/^b{40}herec+…?$/);
+  });
+
+  it('stays quick when a check goes on reporting on one long line', () => {
+    const source = new SourceText('x'.repeat(4 * 1024 * 1024));
+    const spent = cpuMsOf(() => {
+      for (let i = 0; i < 100_000; i++) source.report(RULE, i * 40);
+    });
+    expect(spent).toBeLessThan(5_000);
   });
 });

@@ -87,6 +87,10 @@ To add one, add a row there and a function in `packages/engine/src/report` that 
 A sentence that somebody else may have written goes through `prose()`: plain words stay text, and everything that could be more
 than a word becomes code. So a model's explanation can be read, and nothing in it can act.
 
+A task says how carefully the finding was made, and names other tasks that perhaps have the same cause: those about the same line, or
+about the same kind of problem in the same file. How to judge a finding (`HOW_TO_JUDGE`) stands in every work list, and the MCP
+server says the same to an agent that asks for findings one at a time.
+
 Somebody fills in a work list, and Linie reads the answers back. It compares them with what it handed out (`work_lists` in the
 store), shows them, and keeps them (`answers`) only when the user says so. In the app, the engine process holds the answers it
 read. The page names the list and which findings to dismiss, and cannot send answers of its own.

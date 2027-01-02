@@ -13,6 +13,10 @@
         "unsafe-deserialization",
         "code-injection"
       ],
+      "severity": [
+        "high",
+        "critical"
+      ],
       "places": [
         {
           "path": "app/session.py",

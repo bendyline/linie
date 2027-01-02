@@ -115,7 +115,7 @@ test('needs only a model to review a file with AI', async () => {
     process.env.LINIE_WITH_MODEL !== '1',
     'LINIE_WITH_MODEL is not 1. It downloads 690 MB.',
   );
-  test.setTimeout(25 * 60_000);
+  test.setTimeout(35 * 60_000);
   const { scratch, home, project } = await makeScratch();
   // More than it reads before the test quits the app.
   for (let port = 8000; port < 8040; port++) {
@@ -153,7 +153,9 @@ app.listen(${port});
     await page.getByRole('button', { name: 'Scan: Project' }).click();
     // What it finds is not the question here, only that it answers.
     const files = page.getByRole('list', { name: 'How far the files are' });
-    await expect(files).toContainText(/[1-9]\d* read by AI/, { timeout: 15 * 60_000 });
+    // About one answer in six repeats itself until it is cut off. It then takes minutes without a
+    // graphics card, and the other files wait for it.
+    await expect(files).toContainText(/[1-9]\d* read by AI/, { timeout: 25 * 60_000 });
     // The engine has the model in memory and is busy, and still must not outlive the app.
     await expect(page.getByRole('button', { name: 'Stop' })).toBeVisible();
     expect(programsWith(basename(scratch)).join()).toContain('gezel-llama-server');
@@ -162,6 +164,13 @@ app.listen(${port});
     const shown = page.locator('body').innerText({ timeout: 5_000 });
     console.log(await shown.catch(String));
     console.log(programsWith(basename(scratch)).join('\n'));
+    // How long each answer was, and how fast.
+    const logs = join(home, 'gezel', 'logs');
+    for (const name of await readdir(logs).catch(() => [])) {
+      const lines = (await readFile(join(logs, name), 'utf8')).trim().split('\n');
+      const answers = lines.filter((line) => !line.includes('n_gen ='));
+      console.log([...answers.slice(-150), lines.at(-1)].join('\n'));
+    }
     throw error;
   } finally {
     await close();

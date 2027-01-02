@@ -10,6 +10,10 @@
       "categories": [
         "race-condition"
       ],
+      "severity": [
+        "medium",
+        "high"
+      ],
       "places": [
         {
           "path": "src/main/java/com/example/shop/points/PointsService.java",

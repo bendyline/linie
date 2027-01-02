@@ -11,6 +11,10 @@
         "denial-of-service",
         "missing-input-validation"
       ],
+      "severity": [
+        "medium",
+        "high"
+      ],
       "places": [
         {
           "path": "src/import.js",

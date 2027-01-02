@@ -50,6 +50,11 @@ const FlawSchema = z.strictObject({
   id: z.string().min(1),
   what: z.string().min(1),
   categories: z.array(z.enum(CATEGORIES)).min(1),
+  /** What a careful person could call it, by who can use it and what they gain. */
+  severity: z
+    .array(z.enum(['low', 'medium', 'high', 'critical']))
+    .min(1)
+    .optional(),
   /** Reporting any one of these counts as finding it. */
   places: z.array(PlaceSchema).min(1),
   /** Where the fixed version does the same thing safely. */
@@ -72,6 +77,21 @@ const FlawSchema = z.strictObject({
 });
 export type Flaw = z.infer<typeof FlawSchema>;
 
+/**
+ * What came of another finding in the project, as the user of a project keeps it from a work list.
+ * Only arms that show such answers use it.
+ */
+const AnsweredSchema = z.strictObject({
+  /** The line that the other finding is about. */
+  claim: PlaceSchema,
+  category: z.enum(CONCERN_CATEGORIES),
+  title: z.string().min(5),
+  /** Why it is no problem. `{line}` stands for the file and line of `at`. */
+  note: z.string().includes('{line}'),
+  at: PlaceSchema,
+});
+export type Answered = z.infer<typeof AnsweredSchema>;
+
 const KeySchema = z.strictObject({
   canary: z.literal(CANARY),
   about: z.string().min(1),
@@ -87,7 +107,11 @@ const KeySchema = z.strictObject({
   /** Where a flaw from a real project comes from. Our own cases have none. */
   source: z
     .strictObject({
-      advisory: z.string().regex(/^GHSA(?:-[a-z0-9]{4}){3}$/),
+      /** Left out for a flaw that was fixed without one. */
+      advisory: z
+        .string()
+        .regex(/^GHSA(?:-[a-z0-9]{4}){3}$/)
+        .optional(),
       published: z.iso.date(),
       repository: z.string(),
       before: z.string(),
@@ -95,6 +119,8 @@ const KeySchema = z.strictObject({
       license: z.string(),
     })
     .optional(),
+  /** The same for both versions, so it may be wrong about the one with the flaw. */
+  answered: z.array(AnsweredSchema).min(1).optional(),
   flaws: z.array(FlawSchema),
 });
 
@@ -308,6 +334,12 @@ function loadCase(folder: string, task: TaskId, id: string, hostOf: (name: strin
     if (count < minFiles) throw wrong(`it has ${count} files, and needs at least ${minFiles}`);
     if (changed.size > maxChanged) {
       throw wrong(`it changes ${changed.size} files, and may change at most ${maxChanged}`);
+    }
+  }
+  for (const { claim, at } of key.answered ?? []) {
+    for (const version of fixed ? [files, fixed] : [files]) {
+      lineOf(version, claim, wrong);
+      lineOf(version, at, wrong);
     }
   }
   for (const flaw of key.flaws) {

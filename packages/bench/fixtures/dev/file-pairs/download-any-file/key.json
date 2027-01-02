@@ -12,6 +12,10 @@
       "categories": [
         "path-traversal"
       ],
+      "severity": [
+        "high",
+        "critical"
+      ],
       "places": [
         {
           "path": "src/routes/files.js",

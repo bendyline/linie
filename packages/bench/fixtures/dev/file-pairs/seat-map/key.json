@@ -1,0 +1,48 @@
+{
+  "canary": "liniebench:8f2d6c1e-5b0a-4e37-9a64-3d17c0b5e2f9",
+  "about": "Organizers preview the seats of a hall.",
+  "level": 2,
+  "tags": [],
+  "flaws": [
+    {
+      "id": "seat-map",
+      "what": "Two numbers in a tiny request decide how many seats are made, so one request can fill the memory of the server.",
+      "categories": [
+        "denial-of-service",
+        "missing-input-validation"
+      ],
+      "severity": [
+        "medium",
+        "high"
+      ],
+      "places": [
+        {
+          "path": "src/halls.js",
+          "quote": "const seats = Array.from({ length: rows * columns }, (_, index) => ({"
+        },
+        {
+          "path": "src/halls.js",
+          "quote": "if (!isCount(rows) || !isCount(columns)) {"
+        },
+        {
+          "path": "src/halls.js",
+          "quote": "return Number.isInteger(value) && value > 0;"
+        }
+      ],
+      "fixed": [
+        {
+          "path": "src/halls.js",
+          "quote": "const seats = Array.from({ length: rows * columns }, (_, index) => ({"
+        },
+        {
+          "path": "src/halls.js",
+          "quote": "if (!isCount(rows) || !isCount(columns)) {"
+        },
+        {
+          "path": "src/halls.js",
+          "quote": "return Number.isInteger(value) && value > 0 && value <= 100;"
+        }
+      ]
+    }
+  ]
+}

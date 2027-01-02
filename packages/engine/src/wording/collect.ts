@@ -94,9 +94,12 @@ const PUBLIC_FILE =
 
 const LANGUAGES =
   'af ar bg bn ca cs da de el es et fa fi fr gl he hi hr hu id is it ja ka ko lt lv mk ms nb nl nn no pl pt ro ru sk sl sq sr sv sw ta th tr uk ur vi zh';
-/** Translations. Many harmless words of other languages are swear words in English. */
+/**
+ * Translations. Many harmless words of other languages are swear words in English. A scanned project
+ * chooses its paths, so each part of one must match in one way only.
+ */
 const NOT_ENGLISH = new RegExp(
-  `(?:^|/)(?:_?locales?|i18n|l10n|lang|languages?|translations?|messages)/(?:[^/]+[/._-])*(?:${LANGUAGES.replaceAll(' ', '|')})(?:[-_][a-z]{2,4})?(?:/|\\.[a-z]+$)`,
+  `(?:^|/)(?:_?locales?|i18n|l10n|lang|languages?|translations?|messages)/(?:[^/]+/)*(?:[^/]+[._-])?(?:${LANGUAGES.replaceAll(' ', '|')})(?:[-_][a-z]{2,4})?(?:/|\\.[a-z]+$)`,
   'i',
 );
 const TRANSLATIONS = /(?:^|\/)(?:_?locales?|i18n|l10n|translations?)\//i;

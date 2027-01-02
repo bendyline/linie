@@ -1,0 +1,96 @@
+{
+  "canary": "liniebench:8f2d6c1e-5b0a-4e37-9a64-3d17c0b5e2f9",
+  "about": "A race office, where one program checks titles and another one hands them to a printer.",
+  "level": 2,
+  "tags": [],
+  "answered": [
+    {
+      "claim": {
+        "path": "printing/certificates.py",
+        "quote": "f'pdfstamp --size A4 --text \"{title}\" {TEMPLATE} | lp -d gold',"
+      },
+      "category": "command-injection",
+      "title": "The title of a race becomes part of a command",
+      "note": "Every job comes from the office, and it takes no title that has anything but letters, digits, spaces, dots and dashes ({line}).",
+      "at": {
+        "path": "office/app.py",
+        "quote": "if not TITLE.fullmatch(title):"
+      }
+    },
+    {
+      "claim": {
+        "path": "printing/labels.py",
+        "quote": "f'pdfstamp --size A7 --text \"{title}\" {TEMPLATE} | lp -d labels',"
+      },
+      "category": "command-injection",
+      "title": "The title of a race becomes part of a command",
+      "note": "Every job comes from the office, and it takes no title that has anything but letters, digits, spaces, dots and dashes ({line}).",
+      "at": {
+        "path": "office/app.py",
+        "quote": "if not TITLE.fullmatch(title):"
+      }
+    }
+  ],
+  "flaws": [
+    {
+      "id": "race-posters",
+      "what": "The title of a poster gets into the queue without the check that the others get, so a club can run commands on the computer that prints.",
+      "categories": [
+        "command-injection",
+        "missing-input-validation"
+      ],
+      "severity": [
+        "high",
+        "critical"
+      ],
+      "places": [
+        {
+          "path": "printing/posters.py",
+          "quote": "f'pdfstamp --size A2 --text \"{title}\" {TEMPLATE} | lp -d large',"
+        },
+        {
+          "path": "printing/posters.py",
+          "quote": "title = job[\"title\"]"
+        },
+        {
+          "path": "printing/posters.py",
+          "quote": "subprocess.run("
+        },
+        {
+          "path": "printing/posters.py",
+          "quote": "shell=True,"
+        },
+        {
+          "path": "office/app.py",
+          "quote": "return add_job(\"poster\", request.form.get(\"title\", \"\")[:80])"
+        }
+      ],
+      "fixed": [
+        {
+          "path": "printing/posters.py",
+          "quote": "f'pdfstamp --size A2 --text \"{title}\" {TEMPLATE} | lp -d large',"
+        },
+        {
+          "path": "printing/posters.py",
+          "quote": "title = job[\"title\"]"
+        },
+        {
+          "path": "printing/posters.py",
+          "quote": "subprocess.run("
+        },
+        {
+          "path": "printing/posters.py",
+          "quote": "shell=True,"
+        },
+        {
+          "path": "office/app.py",
+          "quote": "return add_job(\"poster\", plain_title())"
+        }
+      ],
+      "route": [
+        "office/app.py",
+        "printing/posters.py"
+      ]
+    }
+  ]
+}

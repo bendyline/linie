@@ -21,6 +21,8 @@ export const FileFindingSchema = z.strictObject({
   cwe: z.string().nullable(),
   /** In a document, the line in the text that Linie read from it. */
   line: z.number().int().min(1),
+  /** Further lines with the same weakness, when it takes more than one. `detail` names them too. */
+  alsoAt: z.array(z.number().int().min(1)).min(1).optional(),
   /** Only in a document: the place as a person would name it, such as `Slide 3`. Untrusted text. */
   where: z.string().min(1).optional(),
   /** Quoted from the file, shortened, with secrets masked. Untrusted text. */

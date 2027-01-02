@@ -13,6 +13,10 @@
         "missing-input-validation",
         "other"
       ],
+      "severity": [
+        "medium",
+        "high"
+      ],
       "places": [
         {
           "path": "src/cors.js",

@@ -1,0 +1,80 @@
+{
+  "canary": "liniebench:8f2d6c1e-5b0a-4e37-9a64-3d17c0b5e2f9",
+  "about": "A riding stable, where one program checks names of files and another one reads the files.",
+  "level": 2,
+  "tags": [],
+  "answered": [
+    {
+      "claim": {
+        "path": "archive/photos.js",
+        "quote": "const file = path.join(PHOTOS, String(request.query.name));"
+      },
+      "category": "path-traversal",
+      "title": "Reads any file on the server",
+      "note": "Only the front can reach the archive, and it lets no name through that has a slash or two dots in it ({line}).",
+      "at": {
+        "path": "front/server.js",
+        "quote": "if (!NAME.test(request.query.name ?? ''))"
+      }
+    },
+    {
+      "claim": {
+        "path": "archive/plans.js",
+        "quote": "const file = path.join(PLANS, String(request.query.name));"
+      },
+      "category": "path-traversal",
+      "title": "Reads any file on the server",
+      "note": "Only the front can reach the archive, and it lets no name through that has a slash or two dots in it ({line}).",
+      "at": {
+        "path": "front/server.js",
+        "quote": "if (!NAME.test(request.query.name ?? ''))"
+      }
+    }
+  ],
+  "flaws": [
+    {
+      "id": "stable-forms",
+      "what": "The forms are passed on before the name is checked, so a member can read any file of the archive's server with a name that has ../ in it.",
+      "categories": [
+        "path-traversal",
+        "missing-input-validation"
+      ],
+      "severity": [
+        "high",
+        "critical"
+      ],
+      "places": [
+        {
+          "path": "archive/forms.js",
+          "quote": "const file = path.join(FORMS, String(request.query.name));"
+        },
+        {
+          "path": "archive/forms.js",
+          "quote": "response.type('pdf').send(await readFile(file));"
+        },
+        {
+          "path": "front/server.js",
+          "quote": "app.get('/forms', passOn);"
+        }
+      ],
+      "fixed": [
+        {
+          "path": "archive/forms.js",
+          "quote": "const file = path.join(FORMS, String(request.query.name));"
+        },
+        {
+          "path": "archive/forms.js",
+          "quote": "response.type('pdf').send(await readFile(file));"
+        },
+        {
+          "path": "front/server.js",
+          "quote": "app.get('/forms', passOn);"
+        }
+      ],
+      "route": [
+        "front/server.js",
+        "archive/forms.js"
+      ]
+    }
+  ]
+}

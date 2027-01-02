@@ -3,9 +3,12 @@ import type { Capability, FileFinding } from '@bendyline/linie';
 import { checkCode } from './code.ts';
 import { type DocumentFacts, closedDocument, isDocument } from './document.ts';
 import { type FileKind, isExecutable } from './file-kind.ts';
+import { checkGuards } from './guards.ts';
 import { checkInjection } from './injection.ts';
 import { checkProjectFile } from './project-files.ts';
+import { readCode } from './regex-literals.ts';
 import { checkSecrets } from './secrets.ts';
+import { checkRegexes } from './slow-regex.ts';
 import { SourceText } from './source-text.ts';
 import { checkUnicode } from './unicode.ts';
 
@@ -53,6 +56,11 @@ export function analyzeText(content: Buffer, kind: FileKind): FileAnalysis {
   checkInjection(source);
   checkSecrets(source, kind);
   checkProjectFile(source, kind);
+  if (kind === 'javascript') {
+    const code = readCode(source.text);
+    checkRegexes(source, code);
+    checkGuards(source, code);
+  }
   const capabilities = isExecutable(kind) ? checkCode(source, kind) : [];
   return {
     status: 'analyzed',

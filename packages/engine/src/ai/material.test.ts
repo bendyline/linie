@@ -11,7 +11,7 @@ const read = (path: string) => FILES[path] ?? null;
 
 describe('the code around a claim', () => {
   it('shows the lines it is about, and what fits around them', () => {
-    const { blocks, lines: shown } = showAround(read, [{ path: 'a.js', line: 200 }], 600);
+    const { blocks, lines: shown, byFile } = showAround(read, [{ path: 'a.js', line: 200 }], 600);
     expect(blocks).toHaveLength(1);
     const introduction = blocks[0]?.introduction ?? '';
     const [, from = 0, to = 0] =
@@ -21,6 +21,14 @@ describe('the code around a claim', () => {
     expect(blocks[0]?.text).toContain('200: a 200');
     expect(shown).toContain('a 200');
     expect(blocks[0]?.text.length).toBeLessThanOrEqual(600);
+    // At its own place, so that a quotation is found where it is in the file.
+    expect(byFile.get('a.js')?.[199]).toBe('a 200');
+    expect(
+      byFile
+        .get('a.js')
+        ?.slice(0, from - 1)
+        .join(''),
+    ).toBe('');
   });
 
   it('shows two places in one file together when they fit, and the first when not', () => {

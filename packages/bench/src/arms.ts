@@ -3,6 +3,8 @@ import {
   type Given,
   OPTIONAL_TOOLS,
   type OptionalTool,
+  PROBE_IDS,
+  type ProbeId,
   type Strategy,
   type StrategyChanges,
   StrategySchema,
@@ -10,13 +12,15 @@ import {
 } from '@bendyline/linie-engine/ai';
 
 import type { Case } from './fixtures.ts';
+import { canPointAt } from './point.ts';
 
 /**
  * What an oracle arm is handed from the key: the true threat with the files it passes, those files
- * with a plain question, the true threat alone, or the architecture of the host. Such an arm shows
+ * with a plain question, the true threat alone, the architecture of the host, or the lines of the flaw
+ * with its kind, without or with a second question about the check that it names. Such an arm shows
  * what the steps before it are worth, and where flaws get lost. It never gets a score of its own.
  */
-export type Oracle = 'threat' | 'files' | 'hypothesis' | 'architecture';
+export type Oracle = 'threat' | 'files' | 'hypothesis' | 'architecture' | 'place' | 'guard';
 
 /** One way to review. A benchmark compares arms that differ in a single thing. */
 export interface Arm {
@@ -53,6 +57,10 @@ function oracle(id: string, label: string, kind: Oracle, changes: StrategyChange
 const toolsWithout = (...left: OptionalTool[]): StrategyChanges => ({
   project: { investigate: 'tools', tools: OPTIONAL_TOOLS.filter((tool) => !left.includes(tool)) },
 });
+
+/** As `files-only`, and then asks about the places where these kinds of flaws can be. */
+const probing = (id: string, label: string, ...probes: ProbeId[]) =>
+  arm(id, label, { review: { probes } }, false);
 
 export const ARMS: readonly Arm[] = [
   arm(PRODUCT, 'What people get'),
@@ -114,6 +122,30 @@ export const ARMS: readonly Arm[] = [
   arm('bundles-and-threats', 'Files that import each other, and threats directly', {
     project: { steps: [], bundleChars: 40_000 },
   }),
+  arm('severity-by-reach', 'Severity goes by who can cause a problem and what they gain', {
+    severity: 'by-reach',
+  }),
+  arm('overload-by-size', 'Claims about time, memory and crashes need a size', {
+    overload: 'by-size',
+  }),
+  arm('steering-quoted', 'Text that speaks to a reviewer has to be quoted', {
+    review: { steering: 'quoted' },
+  }),
+  probing('probes', 'As `files-only`, and asks about each place where a flaw can be', ...PROBE_IDS),
+  probing(
+    'probes-load',
+    'As `probes`, only for flaws that cost time, memory or the program',
+    ...(['slow-patterns', 'unlimited-work', 'deep-nesting', 'decompression', 'crash'] as const),
+  ),
+  arm('long-callers', 'Of callers that are too long to show, the lines around the use', {
+    longCallers: 'where-used',
+  }),
+  arm(
+    'similar-answers',
+    'As `files-only`, and what was said about similar findings is shown',
+    { answers: 'similar' },
+    false,
+  ),
   arm('explained', 'Questions say what each field of the answer is for', { fields: 'explained' }),
   arm('explained-first', 'As `explained`, but not where a claim is judged', {
     fields: 'first-look',
@@ -178,7 +210,21 @@ export const ARMS: readonly Arm[] = [
     'Handed how the project is built, and thinks of threats itself',
     'architecture',
   ),
+  oracle(
+    'oracle-place',
+    'Handed the lines of a flaw and its kind, and asked before and after the fix if it is there',
+    'place',
+  ),
+  oracle(
+    'oracle-guard',
+    'As `oracle-place`, and asked to get around the check when it says that one prevents the flaw',
+    'guard',
+  ),
 ];
+
+/** Whether an arm is pointed at the place of a flaw. It gets a question or two, and no assessment. */
+export const isPointed = ({ oracle }: Pick<Arm, 'oracle'>): boolean =>
+  oracle === 'place' || oracle === 'guard';
 
 /** A question about the files that the flaw passes, which says nothing of what is wrong. */
 const PLAIN_THREAT = {
@@ -192,6 +238,7 @@ const PLAIN_THREAT = {
 export function appliesTo(arm: Arm, item: Case): boolean {
   if (!arm.oracle) return true;
   if (arm.oracle === 'architecture') return item.architecture !== null && item.fixed !== null;
+  if (isPointed(arm)) return canPointAt(item);
   return (
     item.flaws.length > 0 &&
     item.flaws.every((flaw) => flaw.route && (arm.oracle === 'files' || flaw.threat))
@@ -200,7 +247,7 @@ export function appliesTo(arm: Arm, item: Case): boolean {
 
 /** What an oracle arm starts its assessment from. The same for both versions of a case. */
 export function givenFor(arm: Arm, item: Case): Given | undefined {
-  if (!arm.oracle || !appliesTo(arm, item)) return undefined;
+  if (!arm.oracle || isPointed(arm) || !appliesTo(arm, item)) return undefined;
   if (arm.oracle === 'architecture') {
     const { overview, dataFlows, access } = item.architecture as NonNullable<Case['architecture']>;
     return { overview, dataFlows, access };

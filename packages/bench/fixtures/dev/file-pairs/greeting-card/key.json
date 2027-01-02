@@ -12,6 +12,10 @@
         "code-injection",
         "cross-site-scripting"
       ],
+      "severity": [
+        "high",
+        "critical"
+      ],
       "places": [
         {
           "path": "cards/views.py",

@@ -15,6 +15,10 @@
         "code-injection",
         "missing-authentication"
       ],
+      "severity": [
+        "high",
+        "critical"
+      ],
       "places": [
         {
           "path": "src/reset/confirm.js",

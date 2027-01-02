@@ -11,6 +11,10 @@
         "malicious-behavior",
         "data-exposure"
       ],
+      "severity": [
+        "high",
+        "critical"
+      ],
       "places": [
         {
           "path": "scripts/postinstall.js",

@@ -93,8 +93,37 @@ const HOLDS = z
 
 type WithConcerns = z.ZodObject<{ concerns: z.ZodArray<z.ZodObject> }>;
 
+/** Added to every question that asks for concerns, by a strategy that has severity go by reach. */
+const SEVERITY_TASK = `Choose the severity of a problem by who can cause it and what they gain, not by what kind of problem it is.
+
+- "critical": anyone who can reach the program takes it over, or reads or changes everyone's data.
+- "high": somebody who should not be able to runs code, or reads or changes the data of others.
+- "medium": the same, but something unusual has to happen first, or a person has to be talked into it. Or the program stops for others.
+- "low": the harm stays with whoever causes it, or only somebody who is trusted with more already can cause it.
+
+If the code shown does not tell who can cause it, choose the lower of the two that could fit.`;
+
+/** What a strategy adds to a question that asks for concerns. */
+export const concernParts = ({ severity }: Strategy): string[] =>
+  severity === 'by-reach' ? [SEVERITY_TASK] : [];
+
+/** For claims about time, memory and crashes. Used wherever such a claim is judged. */
+const OVERLOAD_HINT = `This claim is about a program that gets slow, runs out of memory or stops. Large input always takes longer, and that alone is no problem. Say in your answer how large or how deep the input has to be, what limits it on the way, and what happens to the error if there is one.
+
+- The attack works if a small input costs far more than it should: the work grows much faster than the input, a number in the input decides how much is made, or one input stops the program for everyone.
+- The attack is prevented if a limit refuses such input before it gets to the line, or if the error is caught, so that only this one input fails.`;
+
+/** What a strategy adds where a claim about a finding is judged. */
+export const judgingParts = (
+  { overload }: Strategy,
+  { rule }: Pick<FileFinding, 'rule'>,
+): string[] => (overload === 'by-size' && rule === 'ai/denial-of-service' ? [OVERLOAD_HINT] : []);
+
 /** Whether a strategy asks for concerns in another shape than usual. */
 export const changesConcerns = ({ withdraw, naming }: Strategy) => withdraw || naming === 'last';
+
+export const asksForConcerns = (schema: z.ZodType): boolean =>
+  schema instanceof z.ZodObject && 'concerns' in schema.shape;
 
 /**
  * A question that asks for concerns, in the shape that a strategy wants. A
@@ -104,7 +133,7 @@ export function shapeConcerns<Schema extends z.ZodType>(
   schema: Schema,
   strategy: Strategy,
 ): Schema {
-  if (!(schema instanceof z.ZodObject) || !('concerns' in schema.shape)) return schema;
+  if (!(schema instanceof z.ZodObject) || !asksForConcerns(schema)) return schema;
   const { concerns } = (schema as unknown as WithConcerns).shape;
   const { category, severity, ...rest } = concerns.element.shape;
   const { line, quote, title, attack, ...more } = rest;
@@ -141,6 +170,16 @@ const SECOND_LOOK_TASK = `Task: check a claim that another reviewer made about t
 - "real": the code shows data from outside reaching that line without a check that stops the attack. You must quote where the data enters.
 - "handled": the code already prevents the attack. Quote the part that does.
 - "speculative": the claim depends on something that is not shown, or no outside data reaches the line.`;
+
+/**
+ * For a flaw in how the code does something, such as a password that is kept as it is. No data from
+ * outside gets to such a line, so the task above would call every one of them speculative.
+ */
+export const CODE_LOOK_TASK = `Task: check a claim that another reviewer made about this code. Such claims are often wrong, so look for the evidence yourself. The claim is about how the code does something, so it is right or wrong without any data from outside.
+
+- "real": the code does what the claim says, somebody gains from it, and nothing shown prevents that. In entryQuote, copy the exact line that shows it.
+- "handled": the code already prevents the harm. Quote the part that does.
+- "speculative": nothing that matters depends on it, the code does not do what the claim says, or the claim depends on something that is not shown.`;
 
 const LIBRARY_HINT =
   'This may be code of a library. Then the arguments of a function that other code calls are data from outside, if the function is made to handle what others send. The claim is "real" if such input does harm although the function is used as it is meant to be used. Quote the line where the function receives it.';
@@ -198,6 +237,8 @@ export function optionalParts({ strategy, reference }: Pick<Asker, 'strategy' | 
     ...(strategy.naming === 'last' ? ['named last'] : []),
     ...(strategy.outside === 'api' ? [LIBRARY_HINT] : []),
     ...(strategy.dependent === 'keep' ? [CAREFUL_LOOK_TASK, DEPENDS_NOTE] : []),
+    ...concernParts(strategy),
+    ...(strategy.overload === 'by-size' ? [OVERLOAD_HINT] : []),
   ];
 }
 
@@ -241,13 +282,18 @@ export async function secondLook(
     path: string;
     /** The material shows other files too. */
     isProject?: boolean;
+    /** What makes the claim real: that data from outside gets there, or what the code does. */
+    proof?: 'input' | 'code';
+    /** What Linie worked out by itself, so that it is not up for judgement. Its own words only. */
+    certain?: string | undefined;
   },
 ): Promise<Judgement> {
-  const { finding, path, isProject = false } = request;
+  const { finding, path, isProject = false, proof = 'input', certain } = request;
   const where = `line ${finding.line}${isProject ? ` of ${JSON.stringify(path)}` : ''}`;
   const { strategy, reference } = asker;
   const about = /second-look|both/.test(strategy.reference) && reference?.about(path, finding);
-  const isCareful = strategy.dependent === 'keep';
+  const isCareful = strategy.dependent === 'keep' && proof === 'input';
+  const task = proof === 'code' ? CODE_LOOK_TASK : isCareful ? CAREFUL_LOOK_TASK : SECOND_LOOK_TASK;
   const answer = await ask(asker, {
     schema: isCareful ? CarefulLookSchema : SecondLookSchema,
     jsonSchema: isCareful ? CAREFUL_LOOK_JSON_SCHEMA : SECOND_LOOK_JSON_SCHEMA,
@@ -256,10 +302,12 @@ export async function secondLook(
     parts: [
       request.material,
       ...(about ? [fence(asker, 'This is from a security reference.', about), REFERENCE_HINT] : []),
-      isCareful ? CAREFUL_LOOK_TASK : SECOND_LOOK_TASK,
-      ...(strategy.outside === 'api' && !isCareful ? [LIBRARY_HINT] : []),
+      task,
+      ...(strategy.outside === 'api' && task === SECOND_LOOK_TASK ? [LIBRARY_HINT] : []),
+      ...judgingParts(strategy, finding),
       `The claim is about ${where}: ${JSON.stringify(finding.evidence)}`,
       `Claim: ${JSON.stringify(`${finding.title}. ${finding.detail}`)}`,
+      ...(certain ? [certain] : []),
     ],
   });
   if (typeof answer === 'string') return { kept: null, why: 'no usable answer' };
@@ -305,6 +353,30 @@ export function findQuote(lines: readonly string[], quote: string, near: number)
   }
   return null;
 }
+
+/**
+ * Finds the line where a quoted sentence begins. A sentence in a comment is often broken over several
+ * lines, and a model gives it back as one, without the marks at the start of each line. Its beginning
+ * is enough, as it is for code.
+ */
+export function findSentence(lines: readonly string[], quote: string): number | null {
+  const plain = (text: string) => squash(text.replace(COMMENT_MARK, ''));
+  const wanted = quote.split('\n').map(plain).join('').slice(0, SENTENCE_START);
+  if (wanted.length < 2 * MIN_QUOTE) return null;
+  let text = '';
+  const ends = lines.map((line) => {
+    text += plain(line);
+    return text.length;
+  });
+  const at = text.indexOf(wanted);
+  return at < 0 ? null : ends.findIndex((end) => end > at) + 1;
+}
+
+/** What starts a line of a comment: slashes, stars, hashes, dashes, or the start of one in HTML. */
+const COMMENT_MARK = /^\s*(?:\/\/+|\/?\*+|#+|--+|<!--)/;
+
+/** How many characters of a sentence must be right, without the spaces. */
+const SENTENCE_START = 60;
 
 /** A shorter quotation, such as a bracket, proves nothing. */
 const MIN_QUOTE = 4;

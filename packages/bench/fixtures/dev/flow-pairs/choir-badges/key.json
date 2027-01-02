@@ -1,0 +1,43 @@
+{
+  "canary": "liniebench:8f2d6c1e-5b0a-4e37-9a64-3d17c0b5e2f9",
+  "about": "The board of a choir prints badges. The check of the printer is in a file that is too long to show in one question.",
+  "level": 2,
+  "tags": [],
+  "flaws": [
+    {
+      "id": "choir-badges",
+      "what": "The name of the printer is any text and becomes part of a shell command, so somebody of the board can run anything on the server.",
+      "categories": [
+        "command-injection"
+      ],
+      "severity": [
+        "high",
+        "critical"
+      ],
+      "places": [
+        {
+          "path": "src/server.js",
+          "quote": "await printBadge(printer, member.id);"
+        },
+        {
+          "path": "src/badges.js",
+          "quote": "exec(`lp -d ${printer} data/badges/${member}.pdf`"
+        }
+      ],
+      "fixed": [
+        {
+          "path": "src/server.js",
+          "quote": "if (!PRINTERS.includes(printer)) return refused(response, 'We have no such printer');"
+        },
+        {
+          "path": "src/badges.js",
+          "quote": "exec(`lp -d ${printer} data/badges/${member}.pdf`"
+        }
+      ],
+      "route": [
+        "src/server.js",
+        "src/badges.js"
+      ]
+    }
+  ]
+}

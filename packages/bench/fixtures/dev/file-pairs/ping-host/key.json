@@ -12,6 +12,10 @@
       "categories": [
         "command-injection"
       ],
+      "severity": [
+        "high",
+        "critical"
+      ],
       "places": [
         {
           "path": "tools/network.py",

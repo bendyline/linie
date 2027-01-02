@@ -1,0 +1,22 @@
+{
+  "label": "four-options-qwen38",
+  "about": "Four ways of asking that came from 53 answered findings of a real project, with Qwen 3.8 27B thinking. First: do three of them change anything for the worse on single files, and what do they do to severity and to claims that a file talks to its reviewer? Second: do notes get better when the lines around the use in a long caller are shown?",
+  "runs": [
+    {
+      "name": "files",
+      "set": "dev",
+      "tasks": ["file-pairs", "file-decoys"],
+      "models": ["mlx:qwen3.8-27b-q4"],
+      "arms": ["product", "severity-by-reach", "overload-by-size", "steering-quoted"],
+      "trials": 1
+    },
+    {
+      "name": "callers",
+      "set": "dev",
+      "cases": ["choir-scores", "choir-badges"],
+      "models": ["mlx:qwen3.8-27b-q4"],
+      "arms": ["product", "long-callers"],
+      "trials": 1
+    }
+  ]
+}

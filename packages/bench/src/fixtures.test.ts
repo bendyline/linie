@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path';
 import { BenchPackManifestSchema } from '@bendyline/gezel/eval';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ARMS } from './arms.ts';
-import { CANARY, TASK_IDS, fixtureFolder, loadFixtures } from './fixtures.ts';
+import { CANARY, type Files, TASK_IDS, fixtureFolder, lineOf, loadFixtures } from './fixtures.ts';
 import { describePack } from './pack.ts';
 
 describe.each(['dev', 'test'])('the %s set', (set) => {
@@ -34,7 +34,7 @@ describe.each(['dev', 'test'])('the %s set', (set) => {
     expect(manifest).toEqual(describePack(fixtures));
     expect(manifest.arms?.[0]?.id).toBe('product');
     const oracles = ARMS.filter((arm) => arm.oracle).map((arm) => arm.id);
-    expect(oracles).toHaveLength(6);
+    expect(oracles).toHaveLength(8);
     for (const id of oracles) expect(manifest.arms?.map((arm) => arm.id)).not.toContain(id);
   });
 });
@@ -48,6 +48,21 @@ it('keeps what was used for tuning out of the scores', () => {
     ]);
   const tuned = new Set(judged('dev'));
   expect(judged('test').filter((text) => tuned.has(text))).toEqual([]);
+});
+
+it('names the same code in an answer for both versions of a case', () => {
+  const withAnswers = loadFixtures('dev').cases.filter(({ answered }) => answered);
+  expect(withAnswers.length).toBeGreaterThan(0);
+  for (const { id, files, fixed, answered = [], flaws } of withAnswers) {
+    for (const { claim, at } of answered) {
+      expect(() => lineOf(files, at), id).not.toThrow();
+      expect(() => lineOf(fixed as Files, at), id).not.toThrow();
+      // An answer about the flaw itself would give it away.
+      expect(flaws.flatMap((flaw) => flaw.places.map(({ path }) => path))).not.toContain(
+        claim.path,
+      );
+    }
+  }
 });
 
 describe('loading a set', () => {

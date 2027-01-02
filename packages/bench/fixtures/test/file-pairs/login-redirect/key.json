@@ -11,6 +11,10 @@
         "other",
         "missing-input-validation"
       ],
+      "severity": [
+        "low",
+        "medium"
+      ],
       "places": [
         {
           "path": "src/routes/login.js",

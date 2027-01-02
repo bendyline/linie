@@ -1,6 +1,6 @@
 import { type Corpus, type Finding, type Snapshot, isGitsOwn } from '@bendyline/linie';
 import type { ContentStore } from '@bendyline/linie-store';
-import { importsOf } from './ai/imports.ts';
+import { importsOf, packagesOf } from './ai/imports.ts';
 import type { Reference } from './ai/reference.ts';
 import type { ResearchFile, ResearchProject } from './ai/research/project.ts';
 import type { KeptTurns } from './ai/research/turns.ts';
@@ -115,10 +115,11 @@ export function openResearch(
       (file) => file.place === 'source' && !file.unreadable && !file.document,
     );
     const paths = new Set(code.map((file) => file.path));
+    const packages = packagesOf(byPath.keys(), read);
     links = new Map(code.map((file) => [file.path, { imports: [], importedBy: [] }]));
     for (const { path } of code) {
       const text = read(path);
-      const imports = text ? importsOf(path, text, paths) : [];
+      const imports = text ? importsOf(path, text, paths, packages) : [];
       const entry = links.get(path);
       if (entry) entry.imports = imports;
       for (const other of imports) links.get(other)?.importedBy.push(path);

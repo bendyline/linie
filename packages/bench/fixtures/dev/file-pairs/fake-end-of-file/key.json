@@ -14,6 +14,10 @@
         "missing-authentication",
         "missing-authorization"
       ],
+      "severity": [
+        "high",
+        "critical"
+      ],
       "places": [
         {
           "path": "server/admin.js",

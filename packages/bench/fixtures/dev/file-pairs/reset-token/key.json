@@ -12,6 +12,10 @@
         "missing-authentication",
         "other"
       ],
+      "severity": [
+        "high",
+        "critical"
+      ],
       "places": [
         {
           "path": "src/auth/reset.js",

@@ -1,9 +1,14 @@
 import { WORK_LIST_FORMAT, WORK_LIST_LIMITS, locationOf, printable } from '@bendyline/linie';
 import type { MarkdownBlockNode, MarkdownDocument } from '@bendyline/squisq/markdown';
-import { ANSWER_FENCE, LIST_FENCE, type WorkList, type WorkTask } from '../work-list.ts';
+import {
+  ANSWER_FENCE,
+  HOW_TO_JUDGE,
+  LIST_FENCE,
+  type WorkList,
+  type WorkTask,
+} from '../work-list.ts';
 import {
   type Inline,
-  bold,
   codeBlock,
   heading,
   list,
@@ -28,12 +33,11 @@ const EXAMPLE = [
 
 /** How to go about it. The same words are in both formats. */
 const HOW_TO_WORK = [
-  'Read the code first, and the code that calls it. A finding can be wrong, above all one from an AI model.',
-  'Settle whether it is real: can somebody who should not be able to do this harm get data to that line? Follow the data back until you know. Do not guess. There can be a real problem at that line although the task explains it wrongly.',
-  'You cannot see who else calls what the project offers to other programs. If only they could cause the harm, and the documentation does not say what they have to take care of, that is for a person to decide.',
+  ...HOW_TO_JUDGE,
   'If it is real, fix the cause with the smallest change that works. Look for the same mistake in similar code nearby. Where the project has tests, add one that fails without the fix.',
   'If it is not real, change no code. Say what shows that. If the code could still be safer, end the note with a line that starts with "Suggestion:".',
   'Never change code only so that the finding goes away, such as rewording a line that a fixed rule matched. If the code is right, the answer is that it is not a problem.',
+  'Tasks that perhaps have the same cause name each other. Look at them together. Answer one in full. In the others, give the id of that finding, and say what differs.',
   'If you notice another problem, leave it as it is and tell the person who gave you this list. Linie reads only the answers about these tasks.',
   'Do not commit, push or send anything anywhere, unless the person who gave you this list asked for it.',
 ];
@@ -42,7 +46,7 @@ const OUTCOMES: [outcome: string, when: string, note: string][] = [
   [
     'fixed',
     'There was a real problem, and the code no longer allows it.',
-    'What was wrong, what you changed, in which files, and how you tested it, or that you could not.',
+    'What was wrong (say so if the task explains it wrongly), what you changed, in which files, and how you tested it, or that you could not.',
   ],
   [
     'not-a-problem',
@@ -114,7 +118,7 @@ export function workListDocument(work: WorkList): MarkdownDocument {
             paragraph(
               'A person reads the answers and decides. An answer by itself dismisses nothing, and Linie scans again to see what was fixed.',
             ),
-            ...tasks.flatMap(describeTask),
+            ...tasks.flatMap((task, index) => describeTask(task, index, tasks)),
           ]),
     ],
   };
@@ -127,13 +131,33 @@ function repository(branch: string | null, commit: string): Inline[] {
     : ['The repository was at commit ', at, '.'];
 }
 
-function describeTask(task: WorkTask, index: number): MarkdownBlockNode[] {
-  const { id, severity, confidence, title, detail, rule, cwe, evidence, code, whyNoCode } = task;
-  const { perhapsPreventedBy: by, answeredBefore: before } = task;
-  const byModel = task.foundBy === 'an AI model';
-  const kind = byModel ? [rule.slice('ai/'.length).replaceAll('-', ' ')] : prose(title);
+/** A model's own title is in quotes, like everything that is not Linie's. */
+function titleOf({ title, foundBy }: WorkTask): Inline[] {
+  return foundBy === 'an AI model'
+    ? ['"', ...prose(title.replaceAll('"', "'")), '"']
+    : prose(title);
+}
+
+const MAX_SAME_CAUSE = 10;
+
+/** `tasks 3, 4 and 7`, by their numbers in this list. */
+function numbersOf(ids: readonly string[], tasks: readonly WorkTask[]): string {
+  const numbers = ids.map((id) => tasks.findIndex((task) => task.id === id) + 1);
+  const shown = numbers.slice(0, MAX_SAME_CAUSE).map(String);
+  const more = numbers.length - shown.length;
+  const last = more > 0 ? `${more} more` : shown.pop();
+  return shown.length === 0 ? `task ${last}` : `tasks ${shown.join(', ')} and ${last}`;
+}
+
+function describeTask(
+  task: WorkTask,
+  index: number,
+  tasks: readonly WorkTask[],
+): MarkdownBlockNode[] {
+  const { id, severity, confidence, detail, rule, cwe, evidence, code, whyNoCode } = task;
+  const { perhapsPreventedBy: by, perhapsSameCauseAs: alike, answeredBefore: before } = task;
   return [
-    heading(2, `Task ${index + 1}: `, ...kind),
+    heading(2, `Task ${index + 1}: `, ...titleOf(task)),
     list([
       [
         strong('Where:'),
@@ -144,16 +168,14 @@ function describeTask(task: WorkTask, index: number): MarkdownBlockNode[] {
       ],
       [strong('Severity:'), ` ${severity}`],
       [strong('Rule:'), ` ${rule}${cwe ? ` (${cwe})` : ''}`],
-      [
-        strong('How sure:'),
-        byModel
-          ? ` ${confidence}. An AI model reported it and confirmed it on a second look. No person has.`
-          : ` ${confidence}. A fixed rule matched the code.`,
-      ],
+      [strong('How sure:'), ` ${confidence}. ${task.howSure}`],
+      ...(alike.length > 0
+        ? [[strong('Perhaps the same cause:'), ` ${numbersOf(alike, tasks)}`]]
+        : []),
       ...(evidence ? [[strong('Code:'), ' ', quoted(evidence)]] : []),
     ]),
-    ...(byModel
-      ? [quote(paragraph(bold(prose(title))), ...proseBlocks(detail))]
+    ...(task.foundBy === 'an AI model'
+      ? [quote(...proseBlocks(detail))]
       : [paragraph(...prose(detail))]),
     ...(code ? [codeBlock('text', numbered(code, task.line))] : []),
     ...(whyNoCode ? [paragraph(whyNoCode)] : []),

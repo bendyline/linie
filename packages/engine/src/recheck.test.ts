@@ -1,8 +1,9 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import type { Answer } from '@bendyline/linie';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { type AiPort, StrategySchema } from './ai/index.ts';
+import { type AiPort, type StrategyChanges, StrategySchema } from './ai/index.ts';
 import { Engine } from './index.ts';
 
 const MODEL = {
@@ -80,8 +81,8 @@ function write(path: string, text: string) {
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(file, text);
 }
-const scan = async (recheck: 'on' | 'off' = 'on') => {
-  const strategy = StrategySchema.parse({ recheck });
+const scan = async (changes: StrategyChanges = {}) => {
+  const strategy = StrategySchema.parse(changes);
   await engine.scan('shop', { profile: 'project', model: MODEL.id, strategy });
   return engine.result('shop');
 };
@@ -90,7 +91,7 @@ const fromModel = () =>
 
 describe('looking again with the files around', () => {
   it('notes the line that may prevent a finding, and takes nothing off the list', async () => {
-    const before = await scan('off');
+    const before = await scan({ recheck: 'off' });
     expect(asked).toEqual([]);
     expect(before.findings.map(({ perhapsPreventedBy }) => perhapsPreventedBy)).toEqual([
       null,
@@ -105,6 +106,177 @@ describe('looking again with the files around', () => {
     ]);
     const ids = (list: typeof after.findings) => list.map(({ fingerprint }) => fingerprint).sort();
     expect(ids(after.findings)).toEqual(ids(before.findings));
+  });
+
+  it('looks at a finding far down in a file that is too long for one question', async () => {
+    const filler = (count: number) =>
+      Array.from({ length: count }, (_, index) => `step(${index}, 'some more of the same');`);
+    const guard = 'if (!isTrusted(user)) return;';
+    const lines = [...filler(1_500), guard, CLAIMED, ...filler(1_500)];
+    write('src/export.js', `${lines.join('\n')}\n`);
+    // First a line in the other file, and then one in the long file itself.
+    await scan();
+    expect(asked).toHaveLength(1);
+    expect(asked[0]).toContain(`1502: ${CLAIMED}`);
+    expect(asked[0]).toContain(GUARD);
+    expect(asked[0]?.length).toBeLessThan(35_000);
+    expect(fromModel()).toMatchObject([
+      { line: 1_502, perhapsPreventedBy: { path: 'src/app.js', line: 2 } },
+    ]);
+
+    answer = { ...prevented, fileThatPreventsIt: 'src/export.js', lineThatPreventsIt: guard };
+    write('src/app.js', `${FILES['src/app.js']}\n`);
+    await scan();
+    expect(fromModel()).toMatchObject([
+      { perhapsPreventedBy: { path: 'src/export.js', line: 1_501, code: guard } },
+    ]);
+  });
+
+  it('shows a file of another package that imports it by the name of its package', async () => {
+    write('src/app.js', '');
+    write('packages/core/package.json', '{"name": "@shop/core"}');
+    write('packages/core/src/index.js', `export const run = (user) => {\n${CLAIMED}\n};\n`);
+    // In another folder at the top, so only the import leads to it.
+    write('web/page.js', `import { run } from '@shop/core';\n${GUARD}\nrun(user);\n`);
+    claimed = new Set(['packages/core/src/index.js']);
+    answer = { ...prevented, fileThatPreventsIt: 'web/page.js' };
+    await scan();
+    expect(fromModel()).toMatchObject([{ perhapsPreventedBy: { path: 'web/page.js', line: 2 } }]);
+  });
+
+  it('can show where a file that is too long for the question uses the one with the finding', async () => {
+    const filler = (count: number) =>
+      Array.from({ length: count }, (_, index) => `step(${index}, 'some more of the same');`);
+    const app = [FILES['src/app.js'].split('\n')[0], ...filler(1_500), GUARD, ...filler(1_500)];
+    write('src/app.js', `${app.join('\n')}\n`);
+    // It fits, but only passes the name on, so it does not take the place of a caller.
+    write('src/index.js', "export {\n  run,\n} from './export.js';\n");
+    await scan();
+    expect(asked).toHaveLength(1);
+    expect(asked[0]).not.toContain(GUARD);
+    expect(fromModel()).toMatchObject([{ perhapsPreventedBy: null }]);
+
+    await scan({ longCallers: 'where-used' });
+    expect(asked).toHaveLength(2);
+    expect(asked[1]).toContain(`1502: ${GUARD}`);
+    expect(asked[1]?.length).toBeLessThan(35_000);
+    expect(fromModel()).toMatchObject([
+      { perhapsPreventedBy: { path: 'src/app.js', line: 1_502, code: GUARD } },
+    ]);
+  });
+
+  it('asks the same as before about a file with a caller that fits', async () => {
+    await scan({ longCallers: 'where-used' });
+    const [first] = asked.splice(0);
+    write('src/export.js', FILES['src/export.js'].replace(CLAIMED, `${CLAIMED} // again`));
+    await scan({ longCallers: 'left-out' });
+    const plain = (prompt = '') =>
+      prompt.replaceAll(/[0-9a-f-]{36}/g, '').replaceAll(' // again', '');
+    expect(plain(asked[0])).toBe(plain(first));
+  });
+
+  describe('with what the user kept about other findings', () => {
+    const LIMIT = 'if (!/^[a-z]{1,20}$/.test(user)) return refuse();';
+    const said = (note: string, outcome: Answer['outcome'] = 'not-a-problem'): Answer => ({
+      ...{ outcome, note, by: 'Agent' },
+      finding: {
+        ...{ fingerprint: 'f00d', rule: 'ai/code-injection', severity: 'high' },
+        ...{ title: 'Runs the name', path: 'jobs/print.js', line: 1 },
+        ...{ analyzer: 'ai-file-review', file: 'a'.repeat(64) },
+      },
+    });
+    const keep = (answer: Answer) =>
+      engine.store.putAnswers(engine.corpus('shop').id, [answer], Date.now());
+    const NOTE = 'Only plain names get into the queue (web/queue.js:2). SAID-BEFORE';
+
+    beforeEach(() => {
+      // Nothing imports it, and it is in another folder at the top.
+      write('web/queue.js', `// Takes jobs.\n${LIMIT}\nqueue.push(user);\n`);
+      write('src/app.js', "import { exportAll } from './export.js';\nexportAll(queue.pop());\n");
+      answer = { ...prevented, fileThatPreventsIt: 'web/queue.js', lineThatPreventsIt: LIMIT };
+    });
+
+    it('can show what was said, and the code that it points at', async () => {
+      keep(said(NOTE));
+      await scan();
+      expect(asked).toHaveLength(1);
+      expect(asked[0]).not.toMatch(/SAID-BEFORE|queue\.push/);
+      expect(fromModel()).toMatchObject([{ perhapsPreventedBy: null }]);
+
+      await scan({ answers: 'similar' });
+      expect(asked).toHaveLength(2);
+      expect(asked[1]).toContain(`2: ${LIMIT}`);
+      expect(asked[1]).toContain('Other claims of the same kind');
+      // What somebody said is data, and stands between two marks as the code does.
+      const [, mark = ''] =
+        /claims of the same kind\. It is .* that say (\S+?)\./.exec(asked[1] ?? '') ?? [];
+      const [, fenced] = asked[1]?.split(`\n${mark}\n`) ?? [];
+      expect(fenced).toContain('SAID-BEFORE');
+      expect(fromModel()).toMatchObject([
+        { title: claim.title, perhapsPreventedBy: { path: 'web/queue.js', line: 2, code: LIMIT } },
+      ]);
+    });
+
+    it('takes no word for it: without a line of code there is no note', async () => {
+      keep(said(NOTE));
+      answer = { ...prevented, lineThatPreventsIt: NOTE };
+      await scan({ answers: 'similar' });
+      expect(asked[0]).toContain('SAID-BEFORE');
+      expect(fromModel()).toMatchObject([{ title: claim.title, perhapsPreventedBy: null }]);
+    });
+
+    it.each([
+      ['that was fixed', said(NOTE, 'fixed')],
+      ['that a person has to decide', said(NOTE, 'needs-a-person')],
+      ['without a place', said('Only plain names get into the queue. SAID-BEFORE')],
+    ])('leaves out an answer %s, and asks the same as without', async (_name, kept) => {
+      await scan();
+      keep(kept);
+      await scan({ answers: 'similar' });
+      const plain = (prompt = '') => prompt.replaceAll(/[0-9a-f-]{36}/g, '');
+      expect(asked).toHaveLength(2);
+      expect(plain(asked[1])).toBe(plain(asked[0]));
+    });
+
+    it('asks again once another answer is kept, although no file changed', async () => {
+      await scan({ answers: 'similar' });
+      await scan({ answers: 'similar' });
+      expect(asked).toHaveLength(1);
+      keep(said(NOTE));
+      await scan({ answers: 'similar' });
+      expect(asked).toHaveLength(2);
+      expect(fromModel()).toMatchObject([{ perhapsPreventedBy: { path: 'web/queue.js' } }]);
+    });
+
+    it('shows what an answer names in the same long file, beside the lines around the claim', async () => {
+      const filler = (count: number) =>
+        Array.from({ length: count }, (_, index) => `step(${index}, 'some more of the same');`);
+      // The lines around the claim alone would end long before the limit.
+      const lines = [LIMIT, ...filler(230), CLAIMED, ...filler(3_000)];
+      write('src/export.js', `${lines.join('\n')}\n`);
+      keep(said('Only plain names get here (src/export.js:1).'));
+      answer = { ...prevented, fileThatPreventsIt: 'src/export.js', lineThatPreventsIt: LIMIT };
+      await scan();
+      expect(asked[0]).not.toContain(LIMIT);
+      await scan({ answers: 'similar' });
+      expect(asked[1]).toContain(`1: ${LIMIT}`);
+      expect(asked[1]).toContain(`232: ${CLAIMED}`);
+      expect(asked[1]?.length).toBeLessThan(35_000);
+      expect(fromModel()).toMatchObject([{ line: 232, perhapsPreventedBy: { line: 1 } }]);
+    });
+
+    it('asks about a file that stands alone, when there is an answer', async () => {
+      write('other/alone.js', `${FILES['src/export.js']}// Another file.\n`);
+      claimed = new Set(['other/alone.js']);
+      await scan();
+      expect(asked).toEqual([]);
+      keep(said(NOTE));
+      await scan({ answers: 'similar' });
+      expect(asked).toHaveLength(1);
+      expect(fromModel()).toMatchObject([
+        { path: 'other/alone.js', perhapsPreventedBy: { path: 'web/queue.js' } },
+      ]);
+    });
   });
 
   it('notes nothing on what the built-in checks found', async () => {

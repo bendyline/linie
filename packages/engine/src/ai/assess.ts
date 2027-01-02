@@ -12,7 +12,9 @@ import {
   CONCERN_VERSION_PARTS,
   type Concern,
   ConcernSchema,
+  asksForConcerns,
   changesConcerns,
+  concernParts,
   optionalParts,
   secondLook,
   shapeConcerns,
@@ -235,10 +237,14 @@ const MAX_SHOWN_FILES = 5;
 
 const MAX_ANSWER_TOKENS = 2500;
 
-const projectSettings = ({ project, review: _review, recheck: _recheck, ...shared }: Strategy) => ({
-  ...shared,
-  ...project,
-});
+const projectSettings = ({
+  project,
+  review: _review,
+  recheck: _recheck,
+  longCallers: _longCallers,
+  answers: _answers,
+  ...shared
+}: Strategy) => ({ ...shared, ...project });
 
 export function assessmentVersion(strategy: Strategy, reference: Reference | null = null): string {
   return versionOf(
@@ -302,6 +308,7 @@ export async function assessProject(
   ): Promise<z.infer<Schema>> => {
     signal?.throwIfAborted();
     const asked = changesConcerns(strategy) ? shapeConcerns(schema, strategy) : schema;
+    const extra = asksForConcerns(schema) ? concernParts(strategy) : [];
     const answer = await options.remember(
       hash('sha256', JSON.stringify([name, model, task, blocks])),
       () =>
@@ -309,7 +316,11 @@ export async function assessProject(
           schema: asked,
           jsonSchema: z.toJSONSchema(asked),
           maxTokens: MAX_ANSWER_TOKENS,
-          parts: [...blocks.map((block) => fence(asker, block.introduction, block.text)), task],
+          parts: [
+            ...blocks.map((block) => fence(asker, block.introduction, block.text)),
+            task,
+            ...extra,
+          ],
         }),
       (reply) => typeof reply !== 'string',
     );

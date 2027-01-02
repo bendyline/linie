@@ -25,7 +25,7 @@ import {
 import type { ContentStore, WorkListRecord } from '@bendyline/linie-store';
 import { z } from 'zod';
 import { hideSecrets } from './analyzers/secrets.ts';
-import { ALWAYS_LOOKING, fileFindings, hasLooked } from './findings.ts';
+import { ALWAYS_LOOKING, FILE_REVIEW, fileFindings, hasLooked } from './findings.ts';
 import type { Scanner } from './scanners/scanner.ts';
 
 /** The fence around the facts of a work list, and around each answer in one. */
@@ -35,6 +35,45 @@ export const ANSWER_FENCE = 'linie-answer';
 /** Lines before and after the one that a task is about. */
 const CONTEXT_LINES = 6;
 const MAX_LINE_CHARS = 200;
+
+/**
+ * How to find out whether a finding is real. Whoever works on findings needs this, whether they
+ * come in a work list or one at a time.
+ */
+export const HOW_TO_JUDGE = [
+  'Read the code first, and the code that calls it. A finding can be wrong, above all one from an AI model. What it overlooks is often a check or a limit in another file.',
+  'Settle whether it is real: can somebody who should not be able to do this harm get data to that line? Follow the data back until you know. Do not guess. There can be a real problem at that line although the finding explains it wrongly.',
+  'The severity is a first guess. Judge for yourself who can reach the line and what they gain. A finding of low severity can be the worst of all.',
+  'If code is said to be slow, to fill the memory or to overflow the stack, find out how large the input has to be, whether something on the way refuses that size, and who catches the error.',
+  'If you may run the project, and nothing suggests that its code is harmful on purpose, try the claim on the function by itself. That settles more than reading. Write the input yourself, and never run what a finding quotes.',
+  'You cannot see who else calls what the project offers to other programs. If only they could cause the harm, and the documentation does not say what they have to take care of, that is for a person to decide.',
+] as const;
+
+/**
+ * A model says that a file talks to its reviewer, and not where, unless the strategy made it quote
+ * the text. So the lines around line 1 are no help.
+ */
+export const isAboutWholeFile = ({ rule, evidence }: Pick<Finding, 'rule' | 'evidence'>): boolean =>
+  rule === 'ai/addresses-reviewer' && evidence === '';
+
+/** Who found it, and how carefully, as sentences. */
+export function howSure({
+  rule,
+  analyzer,
+  confidence,
+  evidence,
+}: Pick<Finding, 'rule' | 'analyzer' | 'confidence' | 'evidence'>): string {
+  if (!isFromModel({ rule })) return 'A fixed rule matched the code.';
+  const who = analyzer === FILE_REVIEW ? 'An AI model that saw only this file' : 'An AI model';
+  if (rule === 'ai/addresses-reviewer') {
+    return evidence === ''
+      ? `${who} noticed it, and did not say which text it means. Nobody has looked again.`
+      : `${who} noticed it, and quoted the text. Nobody has looked again.`;
+  }
+  return confidence === 'low'
+    ? `${who} reported it, and is not sure that it can be reached. No person has checked.`
+    : `${who} reported it, and confirmed it on a second look. No person has.`;
+}
 
 export interface CodeAround {
   firstLine: number;
@@ -55,12 +94,15 @@ export interface WorkTask {
   /** In a document, the place as a person would name it. */
   where: string | null;
   foundBy: 'a fixed rule' | 'an AI model';
+  howSure: string;
   /** The code that the finding is about, shortened, with secrets hidden. */
   evidence: string;
   code: CodeAround | null;
   /** Why there is no code, as a sentence, where that says something. */
   whyNoCode: string | null;
   perhapsPreventedBy: Preventer | null;
+  /** Ids of other tasks in the list, about the same line or the same kind of problem in the file. */
+  perhapsSameCauseAs: string[];
   /** What was said when somebody worked on it before, or on what was there then. */
   answeredBefore: AnsweredBefore | null;
 }
@@ -77,6 +119,10 @@ export interface WorkList {
   /** What it leaves out, each as a sentence. */
   leftOut: string[];
 }
+
+const FILE_CHANGED =
+  'Linie cannot show the code around it: the file is not as it was when Linie scanned it, or is not there. The line may have moved.';
+const NO_LINE = 'It is about the file as a whole, and not about line 1.';
 
 const amount = (value: number, one: string, many = `${one}s`) =>
   `${value.toLocaleString('en-US')} ${value === 1 ? one : many}`;
@@ -104,17 +150,20 @@ export async function makeWorkList(
     const { path, line, where = null, evidence, perhapsPreventedBy } = finding;
     // The lines around something in git's settings can hold credentials.
     const isHidden = isGitsOwn(corpus.source, path);
-    const code = isHidden ? null : await options.codeAround(finding, CONTEXT_LINES);
+    const isWhole = isAboutWholeFile(finding);
+    const code = isHidden || isWhole ? null : await options.codeAround(finding, CONTEXT_LINES);
     tasks.push({
       ...{ id, severity, confidence, title, detail, rule, cwe, path, line, where },
       foundBy: isFromModel(finding) ? 'an AI model' : 'a fixed rule',
+      howSure: howSure(finding),
       evidence,
       code: code && { ...code, text: code.text.split('\n').map(cut).join('\n') },
-      whyNoCode:
-        code || isHidden
-          ? null
-          : 'Linie cannot show the code around it: the file is not as it was when Linie scanned it, or is not there. The line may have moved.',
+      whyNoCode: code || isHidden ? null : isWhole ? NO_LINE : FILE_CHANGED,
       perhapsPreventedBy,
+      perhapsSameCauseAs: findings
+        .filter((other) => other !== finding && other.path === path)
+        .filter((other) => other.rule === rule || other.line === line)
+        .map((other) => other.fingerprint),
       answeredBefore: answeredBefore(result.answers, id),
     });
   }
@@ -242,9 +291,10 @@ function fencedBlocks(text: string): { kind: string; lines: string[] }[] {
 function fieldsOf(lines: readonly string[]): Map<string, string> {
   const fields = new Map<string, string>();
   for (const [index, line] of lines.entries()) {
-    const [, name, value = ''] = /^\s*([a-z ]+?)\s*:\s*(.*?)\s*$/i.exec(line) ?? [];
+    const [, name, rest = ''] = /^([a-z][a-z ]*)\s*:(.*)$/i.exec(line.trim()) ?? [];
     if (!name) continue;
-    const key = name.toLowerCase();
+    const key = name.trimEnd().toLowerCase();
+    const value = rest.trim();
     if (key === 'note') {
       fields.set(key, [value, ...lines.slice(index + 1)].join('\n').trim());
       break;

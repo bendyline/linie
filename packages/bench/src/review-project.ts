@@ -1,11 +1,12 @@
+import { hash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import type { ScanResult, Wording } from '@bendyline/linie';
+import type { Answer, ScanResult, Wording } from '@bendyline/linie';
 import { Engine } from '@bendyline/linie-engine';
 import type { AiPort, Given, KeptTurns, Reference, Strategy } from '@bendyline/linie-engine/ai';
 import { type Arm, strategyOf } from './arms.ts';
-import type { Files } from './fixtures.ts';
+import { type Answered, type Files, lineOf } from './fixtures.ts';
 
 export interface ReviewOptions {
   ai: AiPort;
@@ -20,6 +21,8 @@ export interface ReviewOptions {
   turns?: KeptTurns | undefined;
   /** What an oracle arm hands the assessment. */
   given?: Given | undefined;
+  /** What the user kept about other findings. */
+  answered?: readonly Answered[] | undefined;
 }
 
 export interface Reviewed extends ScanResult {
@@ -33,6 +36,7 @@ export interface Reviewed extends ScanResult {
 /** Review files as the product does, in a data folder that nothing else has touched. */
 export async function reviewProject(files: Files, options: ReviewOptions): Promise<Reviewed> {
   const { ai, model, seed, arm, assess, readWording = false, reference, turns, given } = options;
+  const { answered = [] } = options;
   // The security review comes along, and says nothing about wording. So it gets no time to think.
   const strategy: Strategy = readWording
     ? { ...strategyOf(arm, model), thinking: 'off', recheck: 'off' }
@@ -46,7 +50,8 @@ export async function reviewProject(files: Files, options: ReviewOptions): Promi
   const engine = new Engine({ home: join(scratch, 'home'), ai, seed, reference, turns });
   try {
     engine.settings = { ...engine.settings, reviewWording: readWording };
-    engine.addFolder(folder);
+    const { id } = engine.addFolder(folder);
+    engine.store.putAnswers(id, answered.map(toAnswer(files)), Date.now());
     await engine.scan('project', { profile: 'project', model, strategy });
     if (assess) await engine.assess('project', { model, strategy, given });
     const reviews = await Promise.all(
@@ -70,3 +75,19 @@ export async function reviewProject(files: Files, options: ReviewOptions): Promi
     rmSync(scratch, { recursive: true, force: true, maxRetries: 5 });
   }
 }
+
+/** An answer as Linie keeps it once the user has read a filled-in work list. */
+const toAnswer =
+  (files: Files) =>
+  ({ claim, category, title, note, at }: Answered): Answer => ({
+    outcome: 'not-a-problem',
+    note: note.replace('{line}', `${at.path}:${lineOf(files, at)}`),
+    by: null,
+    finding: {
+      fingerprint: hash('sha256', `${claim.path}\0${claim.quote}`).slice(0, 16),
+      rule: `ai/${category}`,
+      ...{ severity: 'high', title, path: claim.path, line: lineOf(files, claim) },
+      analyzer: 'ai-file-review',
+      file: hash('sha256', files[claim.path] ?? ''),
+    },
+  });

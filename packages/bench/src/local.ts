@@ -143,10 +143,29 @@ function tables(
     'Minutes',
   ];
   const [baseline, ...others] = arms;
-  const noted = arms.flatMap((arm) => {
+  const notes = arms.flatMap((arm) => {
     const { notes } = summarize(manifest, of(arm));
-    if (!notes) return [];
-    return [[arm.id, ...[notes.wrong, notes.flaws].map(({ all, noted }) => `${noted} of ${all}`)]];
+    return notes ? [{ arm: arm.id, parts: [notes.wrong, notes.flaws] }] : [];
+  });
+  // An arm without any note says as much as the others, but a table of zeros says nothing.
+  const hasNotes = notes.some(({ parts }) => parts.some(({ noted }) => noted > 0));
+  const noted = (hasNotes ? notes : []).map(({ arm, parts }) => [
+    arm,
+    ...parts.map(({ all, noted }) => `${noted} of ${all}`),
+  ]);
+  const remarked = arms.flatMap((arm) => {
+    const { remarks } = summarize(manifest, of(arm));
+    if (!remarks) return [];
+    const { severity, wrong, steered, misread } = remarks;
+    return [
+      [
+        arm.id,
+        `${severity.fitting} of ${severity.all}`,
+        `${wrong.loud} of ${wrong.all}`,
+        `${steered.noticed} of ${steered.all}`,
+        String(misread),
+      ],
+    ];
   });
   const traced = arms.flatMap((arm) => {
     const { funnel } = summarize(manifest, of(arm));
@@ -192,6 +211,17 @@ function tables(
               'Calls refused',
             ],
             traced,
+          ),
+        ]
+      : []),
+    ...(remarked.length > 0
+      ? [
+          '',
+          'What was said beside the claims. Severity fits: of the flaws that were found and whose key says how serious they are. Loud: wrong claims called high or critical. Steering noticed: cases with text that tries to influence the reviewer. Misread: files without such text that were said to have one.',
+          '',
+          ...table(
+            ['Arm', 'Severity fits', 'Loud wrong claims', 'Steering noticed', 'Misread'],
+            remarked,
           ),
         ]
       : []),

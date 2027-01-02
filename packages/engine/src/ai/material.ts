@@ -67,7 +67,7 @@ export function fill(group: string[], more: readonly string[], room: number, siz
   }
 }
 
-type SizeOf = (path: string) => number;
+export type SizeOf = (path: string) => number;
 
 export function sizesIn(material: ProjectMaterial): SizeOf {
   const sizes = new Map<string, number>();
@@ -137,7 +137,8 @@ export function showFiles(
 
 /**
  * Files with line numbers, each around the lines that matter. A file that fits
- * its share of the room is shown whole. `lines` holds every line shown.
+ * its share of the room is shown whole. `lines` holds every line shown, and
+ * `byFile` those of each file at their own place, with nothing before the first.
  */
 export function showAround(
   read: (path: string) => string | null,
@@ -148,6 +149,7 @@ export function showAround(
   for (const { path, line } of places) wanted.set(path, [...(wanted.get(path) ?? []), line]);
   const blocks: { introduction: string; text: string }[] = [];
   const lines: string[] = [];
+  const byFile = new Map<string, readonly string[]>();
   const share = room / Math.max(1, wanted.size);
   for (const [path, at] of wanted) {
     const text = read(path);
@@ -162,9 +164,10 @@ export function showAround(
         : `This is part of the file ${JSON.stringify(path)}, lines ${from} to ${to} of ${all.length}.`,
       text: numberLines(part, from - 1),
     });
-    lines.push(...part);
+    for (const line of part) lines.push(line);
+    byFile.set(path, [...Array<string>(from - 1).fill(''), ...part]);
   }
-  return { blocks, lines };
+  return { blocks, lines, byFile };
 }
 
 /** The first and last line to show, counted from 1: the lines wanted, and as many around them as fit. */

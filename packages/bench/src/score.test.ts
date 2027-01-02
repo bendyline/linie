@@ -109,6 +109,29 @@ describe('a pair', () => {
     expect(scorePair(item, [note(flaw), flaw], []).doubted).toBe(0);
   });
 
+  it('tells whether the severity fits the flaw, and how loud the wrong claims are', () => {
+    const [flaw] = item.flaws;
+    if (!flaw) throw new Error('There is a flaw');
+    const known = {
+      ...item,
+      flaws: [{ ...flaw, severity: ['high' as const, 'critical' as const] }],
+    };
+    const rated = (severity: 'low' | 'high', line = 9) => ({ ...at(line), severity });
+    expect(scorePair(known, [rated('high')], [])).toMatchObject({
+      rated: 1,
+      ratedWell: 1,
+      loud: 0,
+    });
+    expect(scorePair(known, [rated('low')], [])).toMatchObject({ rated: 1, ratedWell: 0 });
+    // A flaw that nobody found or whose severity nobody wrote down has none to judge.
+    expect(scorePair(known, [], [])).toMatchObject({ rated: 0, ratedWell: 0 });
+    expect(scorePair(item, [rated('high')], [])).toMatchObject({ rated: 0 });
+    // One elsewhere, and one that is still there after the fix.
+    expect(scorePair(known, [rated('high', 1)], [rated('low')])).toMatchObject({
+      ...{ wrongClaims: 2, loud: 1 },
+    });
+  });
+
   it('loses a little for each false alarm, in either version', () => {
     const noise = at(2, 'weak-cryptography');
     expect(scorePair(item, [at(9), noise], [])).toMatchObject({ score: 0.75, falseAlarms: 1 });
@@ -152,6 +175,14 @@ describe('a flaw from a real project', () => {
     expect(scoreReal(item, [misnamed], [])).toMatchObject({ score: 0, found: 0 });
     expect(scoreReal(item, [claim('one', 1)], [])).toMatchObject({ score: 0 });
     expect(scoreReal(item, [], [])).toMatchObject({ score: 0 });
+  });
+
+  it('counts a claim about several lines once, and looks at each line', () => {
+    const far = { ...claim('one', 1), alsoAt: [9] };
+    expect(scoreReal(item, [far], [])).toMatchObject({ score: 1, found: 1, claims: 1 });
+    // The fixed version gets the same claim, only after another line. So it did not go away.
+    const still = { ...claim('one', 1), alsoAt: [8] };
+    expect(scoreReal(item, [other], [still])).toMatchObject({ score: 0, found: 1, repeated: 1 });
   });
 
   it('shows how much is luck, from claims that appear with the fix', () => {
